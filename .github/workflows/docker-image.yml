@@ -68,7 +68,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
   # The Presidio analyzer for the private data check, English and German
-  # (docker/presidio), as ghcr.io/<owner>/<repo>-presidio. Cached, so a push
+  # (docker/presidio), as ghcr.io/<owner>/<repo>-presidio. Cached, so a release
   # that doesn't touch docker/presidio rebuilds nothing but a newer base image.
   presidio:
     runs-on: ubuntu-latest
@@ -99,10 +99,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}-presidio
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=branch
-            type=semver,pattern={{version}}
+          # The workflow runs on version tags: each is published as itself and `latest`.
+          tags: type=semver,pattern={{version}}
 
       - name: Build and push Presidio image
         uses: docker/build-push-action@v6
