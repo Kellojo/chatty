@@ -72,7 +72,10 @@ const schema = z.object({
 	// Google Maps Platform key (Places API (New) and Map Tiles API) for place search with
 	// photos and reviews, and Google map tiles. Optional: it can also be saved in
 	// Settings → Services; this one takes precedence when set.
-	GOOGLE_MAPS_API_KEY: z.string().min(1).optional()
+	GOOGLE_MAPS_API_KEY: z.string().min(1).optional(),
+	// Presidio analyzer URL, an optional self-hosted PII detector for the private data
+	// check. Optional: it can also be set in Settings → Services; this one takes precedence.
+	PRESIDIO_URL: z.string().url().optional()
 });
 
 export type Config = z.infer<typeof schema>;

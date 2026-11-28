@@ -51,6 +51,7 @@ function conv(id: string, title: string, patch: Partial<Conversation> = {}): Con
 		maxTokens: null,
 		pinned: false,
 		private: false,
+		privateReason: null,
 		agentId: null,
 		settledAt: null,
 		settledReason: null,

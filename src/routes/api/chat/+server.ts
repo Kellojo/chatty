@@ -44,7 +44,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			skill: parsed.data.skill
 		});
 	} catch (e) {
-		if (e instanceof ChatRequestError) error(e.status, { message: e.message });
+		if (e instanceof ChatRequestError) {
+			// Details (e.g. `code: 'private_data_detected'`) let the client offer the right action.
+			if (e.details) return json({ ...e.details, message: e.message }, { status: e.status });
+			error(e.status, { message: e.message });
+		}
 		throw e;
 	}
 };

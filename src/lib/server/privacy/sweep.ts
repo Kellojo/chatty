@@ -17,7 +17,7 @@ import {
 	type ConceptWriteGuard
 } from '../memory/bundle.js';
 import { ftsScope, type MemoryScope } from '../memory/paths.js';
-import { canClassify, classifySensitive, reviewUpdate } from './classify.js';
+import { canClassify, classifySensitive, MEMORY_PROFILE, reviewUpdate } from './classify.js';
 
 const log = createLogger('privacy');
 
@@ -97,7 +97,7 @@ export async function sweepMemoryPrivacy(
 		const last = lastHash.get(key, concept.path) as { content_hash: string } | undefined;
 		if (last?.content_hash === hash) continue;
 		result.checked++;
-		const labels = await classifySensitive(db, text);
+		const labels = await classifySensitive(db, text, MEMORY_PROFILE, { userId, source: 'agent' });
 		if (labels === null) {
 			// One note the model can't answer for mustn't hold up the rest; a model
 			// that is down or no longer trusted stops the run (the rest waits).

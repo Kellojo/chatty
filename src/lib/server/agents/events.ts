@@ -20,6 +20,7 @@ import {
 } from '../db/repo/agents.js';
 import { subscribeAllServerEvents } from '../events/bus.js';
 import { createLogger } from '../logger.js';
+import { settledChatCheck } from '../privacy/chat-check.js';
 import { isPrivateContext } from '../privacy/policy.js';
 import {
 	CLEANUP_EVENT_INSTRUCTIONS,
@@ -335,6 +336,10 @@ export async function emitAgentEvent(
 ): Promise<void> {
 	try {
 		const run = runFn ?? defaultRun;
+		// A chat's automatic privacy check may still be deciding whether it is private.
+		if (typeof payload.conversationId === 'string') {
+			await settledChatCheck(payload.conversationId);
+		}
 		if (fromRunConversation(db, payload)) return;
 		const isPrivate = fromPrivateContext(db, payload);
 		for (const agent of listEventAgents(db, event)) {

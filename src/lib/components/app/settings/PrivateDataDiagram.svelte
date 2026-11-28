@@ -7,6 +7,7 @@
 	import FolderLockIcon from '@lucide/svelte/icons/folder-lock';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
+	import MessageSquareLockIcon from '@lucide/svelte/icons/message-square-lock';
 	import SaveIcon from '@lucide/svelte/icons/save';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import ShieldXIcon from '@lucide/svelte/icons/shield-x';
@@ -21,10 +22,13 @@
 	 */
 	let {
 		trustedProviders,
+		chatDetection = false,
 		class: className
 	}: {
 		/** Names of the providers trusted with private data, when the page knows them. */
 		trustedProviders?: string[];
+		/** Public chats are checked for private data (Settings → Detect private data in chats). */
+		chatDetection?: boolean;
 		class?: string;
 	} = $props();
 
@@ -35,12 +39,15 @@
 		{ icon: BotIcon, label: 'Private agents', title: undefined }
 	];
 
-	const ways = [
+	const ways = $derived([
 		{ icon: LockIcon, text: 'You mark it private' },
 		{ icon: MessageSquareIcon, text: 'A chat reads something private' },
+		...(chatDetection
+			? [{ icon: MessageSquareLockIcon, text: 'A message or reply looks private' }]
+			: []),
 		{ icon: SaveIcon, text: 'A private chat saves a note or file' },
 		{ icon: ScanSearchIcon, text: 'A saved note has personal info' }
-	];
+	]);
 </script>
 
 {#snippet connector(ok: boolean, label: string)}
@@ -164,7 +171,13 @@
 	<!-- How something ends up in the private card. -->
 	<figcaption class="flex flex-col gap-2 border-t pt-3">
 		<span class="text-xs font-semibold">Something becomes private when</span>
-		<ul class="grid gap-x-6 gap-y-2 sm:grid-flow-col sm:grid-rows-2">
+		<!-- Two rows for four ways, three once the chat check adds a fifth. -->
+		<ul
+			class={cn(
+				'grid gap-x-6 gap-y-2 sm:grid-flow-col',
+				ways.length > 4 ? 'sm:grid-rows-3' : 'sm:grid-rows-2'
+			)}
+		>
 			{#each ways as way (way.text)}
 				{@const Icon = way.icon}
 				<li class="flex items-center gap-2 text-[13px] text-foreground/80">

@@ -8,7 +8,14 @@
 	 * (or tap) explains what a private chat means, so the rule is never more than a
 	 * glance away.
 	 */
-	let { class: className }: { class?: string } = $props();
+	let {
+		reason = null,
+		class: className
+	}: {
+		/** Why Chatty made the chat private on its own, if it did. */
+		reason?: string | null;
+		class?: string;
+	} = $props();
 
 	// Taps don't hover: a tap toggles the explanation too.
 	let open = $state(false);
@@ -35,6 +42,9 @@
 		</Tooltip.Trigger>
 		<Tooltip.Content class="max-w-64 text-left">
 			Private chat: only models trusted with private data can continue it.
+			{#if reason}
+				<span class="mt-1 block opacity-80">{reason}.</span>
+			{/if}
 		</Tooltip.Content>
 	</Tooltip.Root>
 </Tooltip.Provider>

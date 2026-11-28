@@ -43,6 +43,7 @@ const conv = (patch: Partial<Conversation> = {}): Conversation => ({
 	maxTokens: null,
 	pinned: false,
 	private: false,
+	privateReason: null,
 	agentId: null,
 	settledAt: null,
 	settledReason: null,

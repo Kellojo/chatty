@@ -53,7 +53,7 @@ vi.mock('../decisions/handler.js', async (importOriginal) => {
 });
 
 const { closeDb, getDb } = await import('../db/index.js');
-const { classifySensitive, canClassify, classificationWindows, verdictOf } =
+const { classifySensitive, canClassify, classificationWindows, verdictOf, CHAT_PROFILE } =
 	await import('./classify.js');
 const { sweepMemoryPrivacy, recordPrivacyCheck } = await import('./sweep.js');
 const { reviewUpdate, PRIVATE_REVIEW_NOTE } = await import('./classify.js');
@@ -139,6 +139,67 @@ describe('automatic privacy classification', () => {
 		decisions.weak = true;
 		expect(await classifySensitive(db, 'Send the invoice to Katharina Schulz')).toEqual([
 			'a full name'
+		]);
+	});
+
+	it('logs each call in the requests log when told whose it is', async () => {
+		const db = getDb();
+		setRole(db, 'decisions', fx.trusted);
+		const rows = () =>
+			db
+				.prepare(
+					`SELECT user_id, source, conversation_id, message_id, purpose, endpoint, status,
+					   provider_id, model_id, requested_model, error
+					 FROM proxy_requests WHERE purpose = 'privacy' ORDER BY started_at, rowid`
+				)
+				.all();
+		// Without a context (the eval script) nothing is logged.
+		await classifySensitive(db, 'I like teal');
+		expect(rows()).toEqual([]);
+
+		const context = { userId: fx.userId, conversationId: 'c1', messageId: 'm1' };
+		await classifySensitive(db, 'I like teal', CHAT_PROFILE, context);
+		decisions.failing = true;
+		await classifySensitive(db, 'I like teal', CHAT_PROFILE, context);
+		const logged = {
+			user_id: fx.userId,
+			source: 'chat',
+			conversation_id: 'c1',
+			message_id: 'm1',
+			purpose: 'privacy',
+			endpoint: 'decisions',
+			provider_id: fx.trusted.providerId,
+			model_id: fx.trusted.modelId,
+			requested_model: fx.trusted.modelId
+		};
+		expect(rows()).toEqual([
+			{ ...logged, status: 'complete', error: null },
+			{ ...logged, status: 'failed', error: 'model down' }
+		]);
+	});
+
+	it('asks chat text fewer questions, with a stricter bar', async () => {
+		const db = getDb();
+		setRole(db, 'decisions', fx.trusted);
+		decisions.yes = ['contact', 'name', 'people'];
+		decisions.weak = true;
+		// A weak yes (about 0.32) is no for chats, and they aren't asked about names or people.
+		expect(await classifySensitive(db, 'My colleague Anna Berg emailed', CHAT_PROFILE)).toEqual([]);
+		const asked = (
+			decisions.calls[0] as { request: { questions: { name: string; instructions: string }[] } }
+		).request.questions;
+		expect(asked.map((q) => q.name)).toEqual([
+			'health',
+			'money',
+			'contact',
+			'birthdate',
+			'secrets'
+		]);
+		// Its contact question leaves out company and example addresses.
+		expect(asked.find((q) => q.name === 'contact')?.instructions).toMatch(/example data/);
+		decisions.weak = false;
+		expect(await classifySensitive(db, 'Call me on 0171 2345678', CHAT_PROFILE)).toEqual([
+			'contact details'
 		]);
 	});
 

@@ -6,6 +6,7 @@ import {
 } from '$lib/coding-environments.js';
 import type { AgentRunStatus, ConversationOrigin } from '$lib/types.js';
 import type { Db } from '../index.js';
+import { inFlightChatChecks } from '../../privacy/in-flight.js';
 
 export interface ConversationRow {
 	id: string;
@@ -22,6 +23,12 @@ export interface ConversationRow {
 	pinned: number;
 	/** 1: private; its data may only reach providers trusted with private data. */
 	private: number;
+	/** 1: made private by the automatic check (privacy/chat-check.ts), not by a person or a tool. */
+	private_auto: number;
+	/** Why the automatic check made it private; null otherwise. */
+	private_reason: string | null;
+	/** A person made an automatically marked chat public again: the check leaves it alone. */
+	private_dismissed_at: number | null;
 	agent_id: string | null;
 	origin: string;
 	last_read_at: number | null;
@@ -68,6 +75,8 @@ export interface Conversation {
 	pinned: boolean;
 	/** Private: may only use providers trusted with private data. */
 	private: boolean;
+	/** Why Chatty made the chat private on its own (automatic check); null otherwise. */
+	privateReason: string | null;
 	agentId: string | null;
 	origin: ConversationOrigin;
 	agentRun: { id: string; status: AgentRunStatus } | null;
@@ -101,6 +110,7 @@ export function toPublic(row: ConversationRow): Conversation {
 		maxTokens: row.max_tokens,
 		pinned: row.pinned === 1,
 		private: row.private === 1,
+		privateReason: row.private === 1 ? (row.private_reason ?? null) : null,
 		agentId: row.agent_id,
 		origin: row.origin === 'dispatch' ? 'dispatch' : 'user',
 		agentRun:
@@ -231,7 +241,13 @@ export function countSettledConversations(db: Db, userId: string): number {
 export type PrivateScope = 'all' | 'public' | 'private';
 
 function privateClause(scope: PrivateScope): string {
-	return scope === 'all' ? '' : `AND c.private = ${scope === 'private' ? 1 : 0}`;
+	if (scope === 'all') return '';
+	if (scope === 'private') return 'AND c.private = 1';
+	// A chat whose privacy check is still running may turn out private: not public yet.
+	const checking = inFlightChatChecks();
+	if (checking.length === 0) return 'AND c.private = 0';
+	const ids = JSON.stringify(checking).replace(/'/g, "''");
+	return `AND c.private = 0 AND c.id NOT IN (SELECT value FROM json_each('${ids}'))`;
 }
 
 /**
@@ -399,11 +415,24 @@ export function setConversationTitle(db: Db, id: string, title: string): void {
  * Marks a conversation private or public. Without the activity bump, like a
  * title. Returns whether the flag changed.
  */
+/**
+ * Sets the private flag by hand or through a tool (the automatic chat check
+ * has its own guarded write, privacy/chat-check.ts). Making an automatically
+ * marked chat public dismisses the check for it; making a chat private this
+ * way clears that dismissal. Either way the chat is no longer "marked
+ * automatically".
+ */
 export function setConversationPrivate(db: Db, id: string, value: boolean): boolean {
 	return (
 		db
-			.prepare('UPDATE conversations SET private = ? WHERE id = ? AND private != ?')
-			.run(value ? 1 : 0, id, value ? 1 : 0).changes > 0
+			.prepare(
+				`UPDATE conversations SET private = ?,
+				   private_dismissed_at = CASE WHEN ? = 1 THEN NULL
+				     WHEN private_auto = 1 THEN ? ELSE private_dismissed_at END,
+				   private_auto = 0, private_reason = NULL
+				 WHERE id = ? AND private != ?`
+			)
+			.run(value ? 1 : 0, value ? 1 : 0, Date.now(), id, value ? 1 : 0).changes > 0
 	);
 }
 

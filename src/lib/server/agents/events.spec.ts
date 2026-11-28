@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** A chat's automatic privacy check: by default none is running. */
+const chatCheck = vi.hoisted(() => ({ running: null as Promise<void> | null }));
+vi.mock('../privacy/chat-check.js', () => ({
+	settledChatCheck: () => chatCheck.running ?? Promise.resolve()
+}));
 import { openDatabase, type Db } from '../db/index.js';
 import { createAgent, setAgentOverride } from '../db/repo/agents.js';
 import { createAgentRun, finishAgentRun } from '../db/repo/agent-runs.js';
@@ -584,6 +590,28 @@ describe('private conversations', () => {
 		await emitAgentEvent('chat.message_completed', 'u1', { conversationId: chat.id }, db, runFn);
 		expect(runFn.mock.calls.map((c) => c[0])).toEqual([privateAgent.id]);
 		expect(publicAgent.id).not.toBe(privateAgent.id);
+	});
+
+	it('wait for a running privacy check, which may make the chat private', async () => {
+		const publicAgent = seedEventAgent('u1', { event: 'chat.message_completed' });
+		const chat = createConversation(db, 'u1', { private: false });
+		let finish!: () => void;
+		chatCheck.running = new Promise<void>((resolve) => (finish = resolve));
+		const runFn = vi.fn().mockResolvedValue(undefined);
+		const emitted = emitAgentEvent(
+			'chat.message_completed',
+			'u1',
+			{ conversationId: chat.id },
+			db,
+			runFn
+		);
+		// The check finds private data while the event waits.
+		makePrivate('conversations', chat.id);
+		finish();
+		await emitted;
+		chatCheck.running = null;
+		expect(runFn).not.toHaveBeenCalled();
+		expect(publicAgent.id).toBeTruthy();
 	});
 
 	it("treat a private agent run's events as private", async () => {

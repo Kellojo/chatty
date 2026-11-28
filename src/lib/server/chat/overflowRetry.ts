@@ -45,6 +45,8 @@ export interface OverflowRetryOptions {
 		promptTokens: number;
 		contextLength: number;
 	}) => Promise<ModelMessage[] | null>;
+	/** Called when the provider rejected the prompt, so the rejected call is logged too. */
+	onRejected?: (error: unknown) => void;
 }
 
 function totalOf(value: unknown): number {
@@ -132,6 +134,7 @@ export function contextOverflowMiddleware(opts: OverflowRetryOptions): LanguageM
 				estimateValueTokens(params.prompt) + estimateValueTokens(params.tools ?? []);
 
 			const retry = async (error: unknown): Promise<StreamResult> => {
+				opts.onRejected?.(error);
 				const contextLength = await learn(error, promptTokens);
 				const messages = await opts.compact({
 					messages: params.prompt as unknown as ModelMessage[],

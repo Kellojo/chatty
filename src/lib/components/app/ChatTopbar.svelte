@@ -166,7 +166,10 @@
 						{displayTitle}
 					</h1>
 					{#if isPrivate}
-						<PrivateChatBadge class="max-sm:relative max-sm:z-10" />
+						<PrivateChatBadge
+							reason={conversation.privateReason}
+							class="max-sm:relative max-sm:z-10"
+						/>
 					{/if}
 					{#if personaLabel}
 						<Badge variant="secondary" class="shrink-0 max-sm:hidden" title="Persona">

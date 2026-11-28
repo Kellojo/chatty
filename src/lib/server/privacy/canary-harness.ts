@@ -33,10 +33,13 @@ export interface Recorded {
 	body: string;
 }
 
+/** What the fake chat models answer; a spec may change it (reset before each test). */
+export const replies = { text: 'ok' };
+
 const completion = (stream: boolean) =>
 	stream
 		? [
-				{ choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' } }] },
+				{ choices: [{ index: 0, delta: { role: 'assistant', content: replies.text } }] },
 				{
 					choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
 					usage: { prompt_tokens: 1, completion_tokens: 1 }
@@ -74,7 +77,20 @@ function respond(req: http.IncomingMessage, res: http.ServerResponse, body: stri
 	} else if (url.endsWith('/audio/voices')) {
 		send('application/json', JSON.stringify({ voices: ['alloy'] }));
 	} else if (url.endsWith('/decisions')) {
-		send('application/json', JSON.stringify({ decisions: [] }));
+		// Says yes to every question about a text holding the canary, as a privacy
+		// classifier would; other requests get no answers.
+		let answers: unknown[] = [];
+		try {
+			const request = JSON.parse(body) as { input?: string; questions?: { name: string }[] };
+			const hit = typeof request.input === 'string' && request.input.includes(CANARY);
+			answers = (request.questions ?? []).map((q) => ({
+				name: q.name,
+				probability: hit ? 0.95 : 0.02
+			}));
+		} catch {
+			// Not a decisions request body: no answers.
+		}
+		send('application/json', JSON.stringify({ decisions: [], answers }));
 	} else if (url.endsWith('/images/generations')) {
 		send(
 			'application/json',
@@ -139,6 +155,7 @@ export function useCanaryServer(opts: { keepMcpServers?: boolean } = {}): Canary
 	beforeEach(() => {
 		closeDb();
 		recorded.length = 0;
+		replies.text = 'ok';
 		const db = getDb();
 		fx = seedPrivacyFixture(db, (kind) => `${base}/${kind}/v1`);
 		if (!opts.keepMcpServers) db.prepare('UPDATE mcp_servers SET enabled = 0').run();

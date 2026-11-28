@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 process.env.DATABASE_PATH = ':memory:';
 
 const { closeDb, getDb } = await import('$lib/server/db/index.js');
-const { isPrivateDataEnabled } = await import('$lib/server/privacy/feature.js');
+const { chatCheckTimeoutMs, isChatDetectionEnabled, isPrivateDataEnabled } =
+	await import('$lib/server/privacy/feature.js');
 const { privateDataStatus } = await import('$lib/server/privacy/status.js');
 const { PUT } = await import('./+server.js');
 
@@ -43,5 +44,17 @@ describe('Settings → Private data', () => {
 		expect(await put('user', { privateDataEnabled: true })).toBe(403);
 		expect(isPrivateDataEnabled(getDb())).toBe(false);
 		expect(await put('admin', { privateDataEnabled: 'yes' })).toBe(400);
+	});
+
+	it('saves the chat check: on by default, and a time limit within bounds', async () => {
+		const db = getDb();
+		expect(isChatDetectionEnabled(db)).toBe(true);
+		expect(chatCheckTimeoutMs(db)).toBe(8000);
+		expect(await put('admin', { detectChats: false, chatCheckTimeoutMs: 15000 })).toBe(200);
+		expect(isChatDetectionEnabled(db)).toBe(false);
+		expect(chatCheckTimeoutMs(db)).toBe(15000);
+		expect(await put('admin', { chatCheckTimeoutMs: 500 })).toBe(400);
+		expect(await put('user', { detectChats: true })).toBe(403);
+		expect(isChatDetectionEnabled(db)).toBe(false);
 	});
 });

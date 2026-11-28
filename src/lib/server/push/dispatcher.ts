@@ -14,6 +14,7 @@ import {
 	markPushSuccess,
 	type PushSubscriptionRow
 } from '../db/repo/push-subscriptions.js';
+import { settledChatCheck } from '../privacy/chat-check.js';
 import { subscribeAllServerEvents } from '../events/bus.js';
 import { createLogger } from '../logger.js';
 import { isPushServiceEndpoint } from './endpoints.js';
@@ -176,6 +177,10 @@ export function createPushDispatcher(opts: DispatcherOptions = {}): PushDispatch
 		firstSeenAt: number,
 		recheck: boolean
 	): Promise<void> {
+		// A notice must not leave Chatty for a chat that is about to become private.
+		if ('conversationId' in event && typeof event.conversationId === 'string') {
+			await settledChatCheck(event.conversationId);
+		}
 		const db = (opts.db ?? getDb)();
 		const now = getNow();
 		const subscriptions = listPushSubscriptions(db, userId, now);

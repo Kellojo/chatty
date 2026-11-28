@@ -49,12 +49,14 @@ function setup(first: 'throw' | 'error-part' | 'other-error') {
 		...messages.slice(0, 1),
 		{ role: 'user' as const, content: [{ type: 'text' as const, text: 'compacted' }] }
 	]);
+	const onRejected = vi.fn();
 	const wrapped = withContextOverflowRetry(model, {
 		target,
 		reportedContextLength: async () => 75_000,
-		compact
+		compact,
+		onRejected
 	});
-	return { wrapped, prompts, compact };
+	return { wrapped, prompts, compact, onRejected };
 }
 
 async function run(model: ReturnType<typeof setup>['wrapped']) {
@@ -70,10 +72,12 @@ describe('withContextOverflowRetry', () => {
 	it.each(['throw', 'error-part'] as const)(
 		'learns the limit and retries compacted when the call is rejected (%s)',
 		async (mode) => {
-			const { wrapped, prompts, compact } = setup(mode);
+			const { wrapped, prompts, compact, onRejected } = setup(mode);
 			const { text } = await run(wrapped);
 			expect(text).toBe('ok');
 			expect(compact).toHaveBeenCalledOnce();
+			// The rejected call is reported, so it is logged with the others.
+			expect(onRejected).toHaveBeenCalledExactlyOnceWith(overflow);
 			expect(JSON.stringify(prompts[1])).toContain('compacted');
 			// The ~20k-token prompt did not fit; the 5010-token retry did.
 			const limit = learnedContextLength(target, 75_000);
@@ -83,11 +87,13 @@ describe('withContextOverflowRetry', () => {
 	);
 
 	it('leaves other errors alone', async () => {
-		const { wrapped, prompts, compact } = setup('other-error');
+		const { wrapped, prompts, compact, onRejected } = setup('other-error');
 		const { error } = await run(wrapped);
 		expect((error as Error).message).toBe('boom');
 		expect(prompts).toHaveLength(1);
 		expect(compact).not.toHaveBeenCalled();
+		// Logged by the caller's onError instead.
+		expect(onRejected).not.toHaveBeenCalled();
 		expect(learnedContextLength(target, 75_000)).toBeNull();
 	});
 });

@@ -118,6 +118,26 @@ describe('message queue dispatcher', () => {
 		expect(errors).toEqual(['No model']);
 	});
 
+	it('pauses, not wedges, when a queued message looks private on an untrusted model', async () => {
+		const reason =
+			'This message looks like it has health, so this chat is now private. Pick a model that may process private data.';
+		handleChatRequest.mockRejectedValueOnce(
+			new ChatRequestError(409, reason, { code: 'private_data_detected', labels: ['health'] })
+		);
+		enqueueMessage(getDb(), conversationId, { text: 'my diagnosis', files: [] });
+		const errors: string[] = [];
+		const off = subscribeServerEvents('u1', (_u, e) => {
+			if (e.type === 'chat.queue.updated' && e.error) errors.push(e.error);
+		});
+		finishTurn(true);
+		await settle();
+		off();
+		const state = getMessageQueue(getDb(), conversationId);
+		expect(state.items.map((m) => m.text)).toEqual(['my diagnosis']);
+		expect(state.paused).toBe(true);
+		expect(errors).toEqual([reason]);
+	});
+
 	it('sends a queued message now and resumes the queue', async () => {
 		const row = enqueueMessage(getDb(), conversationId, { text: 'later', files: [] });
 		setQueuePaused(getDb(), conversationId, true);

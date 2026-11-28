@@ -607,6 +607,9 @@
 			<Dialog.Description>
 				Making it public lets models that aren't trusted with private data see this chat's history,
 				including any private data it read.
+				{#if conversation.privateReason}
+					Chatty won't mark this chat private again automatically.
+				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Footer>

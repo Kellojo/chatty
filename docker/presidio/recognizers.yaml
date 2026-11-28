@@ -1,0 +1,74 @@
+# The recognizers Chatty's privacy check uses (see ENTITY_LABELS in
+# src/lib/server/privacy/presidio.ts). Recognizers without
+# supported_languages are created for every language below.
+supported_languages:
+  - en
+  - de
+global_regex_flags: 26
+
+recognizers:
+  # spaCy NER (names, places, dates); Chatty does not ask for these.
+  - name: SpacyRecognizer
+    type: predefined
+
+  - name: EmailRecognizer
+    type: predefined
+  - name: IbanRecognizer
+    type: predefined
+  - name: PhoneRecognizer
+    type: predefined
+    supported_languages:
+      - language: en
+        context: [phone, number, telephone, cell, cellphone, mobile, call]
+      - language: de
+        context: [telefon, telefonnummer, handy, handynummer, mobil, nummer, tel, anrufen, rufnummer]
+  - name: CreditCardRecognizer
+    type: predefined
+    supported_languages:
+      - language: en
+        context: [credit, card, visa, mastercard, cc, amex, discover, jcb, diners, maestro]
+      - language: de
+        context: [kreditkarte, karte, kartennummer, visa, mastercard, amex, maestro]
+
+  # United States and United Kingdom (English text)
+  - name: UsBankRecognizer
+    type: predefined
+    supported_languages: [en]
+  - name: UsLicenseRecognizer
+    type: predefined
+    supported_languages: [en]
+  - name: UsItinRecognizer
+    type: predefined
+    supported_languages: [en]
+  - name: UsPassportRecognizer
+    type: predefined
+    supported_languages: [en]
+  - name: UsSsnRecognizer
+    type: predefined
+    supported_languages: [en]
+  - name: NhsRecognizer
+    type: predefined
+    supported_languages: [en]
+
+  # Germany (German text)
+  - name: DeTaxIdRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DeTaxNumberRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DePassportRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DeIdCardRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DeSocialSecurityRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DeHealthInsuranceRecognizer
+    type: predefined
+    supported_languages: [de]
+  - name: DeFuehrerscheinRecognizer
+    type: predefined
+    supported_languages: [de]

@@ -53,7 +53,7 @@
 	import { CONVERSATIONS_KEY } from '$lib/load-keys.js';
 	import { askUserInput, askUserRequest, isAskUserPart, type AskUserPart } from '$lib/ask-user.js';
 	import { drafts } from '$lib/state/drafts.js';
-	import { registerChatShortcuts, shortcutLabel } from '$lib/state/shortcuts.js';
+	import { modelPicker, registerChatShortcuts, shortcutLabel } from '$lib/state/shortcuts.js';
 	import { registerCommands } from '$lib/state/commands.js';
 	import AudioLinesIcon from '@lucide/svelte/icons/audio-lines';
 	import {
@@ -174,8 +174,17 @@
 		const id = conversation.id;
 		return onServerEvent((event) => {
 			if (event.type !== 'conversation.privacy' || event.conversationId !== id) return;
-			// The reply itself shows where it became private (a notice part).
-			conversation = { ...conversation, private: event.private };
+			conversation = {
+				...conversation,
+				private: event.private,
+				privateReason: event.private ? (event.reason ?? conversation.privateReason) : null
+			};
+			if (!event.private || !event.reason) return;
+			// The chat shows where it became private (a notice part). A reply that is
+			// already saved got it afterwards, so show the saved version; while a reply
+			// streams, the notice arrives in it (reloadLatest leaves a busy view alone).
+			if (event.noticed) void reloadLatest(id);
+			else toast.info('This chat is now private', { description: event.reason });
 		});
 	});
 
@@ -332,6 +341,14 @@
 			onError: (error) => {
 				// Another tab's newer message took over; this tab follows that reply.
 				if (isSuperseded(error)) return;
+				// The message looked private and the chat's model may not see private data.
+				if (errorCode(error) === 'private_data_detected') {
+					conversation = { ...conversation, private: true };
+					toast.error(errorText(error), {
+						action: { label: 'Choose model', onClick: () => modelPicker()?.() }
+					});
+					return;
+				}
 				toast.error(errorText(error) || 'Something went wrong');
 			}
 		});
@@ -352,6 +369,16 @@
 			// Not JSON: already readable text.
 		}
 		return error.message;
+	}
+
+	/** The `code` of a JSON error body, e.g. 'private_data_detected'. */
+	function errorCode(error: Error | undefined): string | null {
+		try {
+			const code = (JSON.parse(error?.message ?? '') as { code?: unknown }).code;
+			return typeof code === 'string' ? code : null;
+		} catch {
+			return null;
+		}
 	}
 
 	/** The server's 409 for a request a newer one for this conversation replaced. */

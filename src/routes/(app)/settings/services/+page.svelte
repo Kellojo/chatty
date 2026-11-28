@@ -6,6 +6,7 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import MapIcon from '@lucide/svelte/icons/map';
+	import ScanSearchIcon from '@lucide/svelte/icons/scan-search';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
@@ -14,6 +15,7 @@
 	import ArtificialAnalysisDialog from '$lib/components/app/settings/services/ArtificialAnalysisDialog.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
 	import GoogleMapsDialog from '$lib/components/app/settings/services/GoogleMapsDialog.svelte';
+	import PresidioDialog from '$lib/components/app/settings/services/PresidioDialog.svelte';
 	import WebSearchDialog from '$lib/components/app/settings/services/WebSearchDialog.svelte';
 	import WebSearchModePanel from '$lib/components/app/settings/services/WebSearchModePanel.svelte';
 	import {
@@ -39,7 +41,8 @@
 		'searxng',
 		'brave',
 		'perplexity',
-		'google-maps'
+		'google-maps',
+		'presidio'
 	] as const;
 	type ServiceId = (typeof SERVICE_IDS)[number];
 	const isServiceId = (id: string | null): id is ServiceId =>
@@ -57,9 +60,11 @@
 	const braveDialog = dialogOpen('brave');
 	const perplexityDialog = dialogOpen('perplexity');
 	const googleMapsDialog = dialogOpen('google-maps');
+	const presidioDialog = dialogOpen('presidio');
 
 	const ws = $derived(data.webSearch);
 	const googleMaps = $derived(data.maps.google);
+	const presidio = $derived(data.presidio);
 	/** Modes, Default and Backup only only mean something with more than one provider. */
 	const wsSeveral = $derived(connectedProviders(ws).length > 1);
 
@@ -223,6 +228,41 @@
 	</ul>
 </SettingsSection>
 
+<SettingsSection
+	title="Private data"
+	description="Detectors the private data check asks besides the Decisions model."
+	flush
+>
+	<ul class="divide-y divide-border/60 border-t border-border/60">
+		<SettingsListItem title="Presidio">
+			{#snippet leading()}<ScanSearchIcon class="size-4" />{/snippet}
+			{#snippet badges()}
+				{#if presidio.source && presidio.languages}
+					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+				{:else if presidio.source}
+					<Badge variant="outline" class="font-normal text-destructive">Not reachable</Badge>
+				{/if}
+			{/snippet}
+			{#snippet meta()}
+				{#if presidio.url}
+					<span class="truncate font-mono">{presidio.url}</span>
+				{:else}
+					Your own PII detector for contact details, bank, card and ID numbers
+				{/if}
+			{/snippet}
+			{#snippet trailing()}
+				<Button
+					size="sm"
+					variant={presidio.source ? 'outline' : 'default'}
+					onclick={() => (configuring = 'presidio')}
+				>
+					{presidio.source ? 'Configure' : 'Connect'}
+				</Button>
+			{/snippet}
+		</SettingsListItem>
+	</ul>
+</SettingsSection>
+
 <ArtificialAnalysisDialog
 	bind:open={aaDialog.get, aaDialog.set}
 	aa={aa.aa}
@@ -238,3 +278,4 @@
 	info={ws}
 />
 <GoogleMapsDialog bind:open={googleMapsDialog.get, googleMapsDialog.set} info={googleMaps} />
+<PresidioDialog bind:open={presidioDialog.get, presidioDialog.set} info={presidio} />

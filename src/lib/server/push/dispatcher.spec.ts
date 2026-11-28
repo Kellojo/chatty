@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { PushDispatcher, PushSender } from './dispatcher.js';
 
+/** A chat's automatic privacy check: by default none is running. */
+const chatCheck = vi.hoisted(() => ({ running: null as Promise<void> | null }));
+vi.mock('../privacy/chat-check.js', () => ({
+	settledChatCheck: () => chatCheck.running ?? Promise.resolve()
+}));
+
 vi.resetModules();
 process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
@@ -138,6 +144,22 @@ describe('push dispatcher', () => {
 			kind: 'reply',
 			createdAt: now
 		});
+	});
+
+	it('waits for a running privacy check before saying anything about the chat', async () => {
+		subscribe(db, 'u1', 1);
+		const c = createConversation(db, 'u1', { title: 'Lab results', private: false });
+		let finish!: () => void;
+		chatCheck.running = new Promise<void>((resolve) => (finish = resolve));
+		const handled = dispatcher.handle('u1', {
+			type: 'chat.message_completed',
+			conversationId: c.id
+		});
+		db.prepare('UPDATE conversations SET private = 1 WHERE id = ?').run(c.id);
+		finish();
+		await handled;
+		chatCheck.running = null;
+		expect(payloads()[0]).toMatchObject({ title: 'Private chat', body: 'New reply' });
 	});
 
 	it('does not name a private agent, nor an agent asking in a private chat', async () => {

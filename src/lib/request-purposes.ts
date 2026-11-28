@@ -6,7 +6,8 @@ export const REQUEST_PURPOSE_LABEL: Record<Exclude<RequestPurpose, 'completion'>
 	compaction: 'Compaction',
 	transcription: 'Speech to text',
 	speech: 'Text to speech',
-	image: 'Image'
+	image: 'Image',
+	privacy: 'Privacy check'
 };
 
 export function requestPurposeLabel(purpose: RequestPurpose): string | null {

@@ -82,7 +82,9 @@ export class TurnPrivacy implements Privacy {
 				type: 'conversation.privacy',
 				conversationId: this.conversationId,
 				private: true,
-				reason
+				reason,
+				// The reply shows a notice for it when the chat service listens.
+				noticed: this.onPromoted !== undefined
 			});
 		} else if (first) {
 			log.info('Turn tainted', { conversationId: this.conversationId, reason });

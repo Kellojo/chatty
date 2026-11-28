@@ -48,19 +48,47 @@ export function modelValueTrusted(
 export const PRIVATE_CHAT_HINT = 'Private chat: only models trusted with private data see it.';
 
 /**
- * A part the server writes into a reply at the moment a tool handed the turn
- * private data and the chat became private, so the chat shows it in place.
+ * A part the server writes into a reply at the moment the chat became private,
+ * so the chat shows where it happened: a tool handed the turn private data, or
+ * the automatic check found private data in the message or the reply.
  * Data parts never reach the model.
  */
 export const PRIVACY_NOTICE_PART = 'data-privacy-notice';
 
+/** What made the chat private: the user's message or the reply looked private (automatic check). */
+export type PrivacyNoticeSource = 'message' | 'reply';
+
 export interface PrivacyNotice {
 	/** What the turn read, as a short noun phrase: "a private note", "a private chat". */
 	reason: string;
+	/** Set for the automatic check: which text looked private. Absent: a tool read private data. */
+	source?: PrivacyNoticeSource;
+	/** What it looked like, for the automatic check: "health", "contact details". */
+	labels?: string[];
+}
+
+/** The notice part for a chat the automatic check made private. */
+export function autoPrivacyNoticePart(
+	source: PrivacyNoticeSource,
+	labels: string[],
+	reason: string
+) {
+	return { type: PRIVACY_NOTICE_PART, data: { reason, source, labels } } as const;
 }
 
 export function readPrivacyNotice(part: { type: string }): PrivacyNotice | null {
 	if (part.type !== PRIVACY_NOTICE_PART) return null;
-	const reason = (part as { data?: { reason?: unknown } }).data?.reason;
-	return { reason: typeof reason === 'string' && reason.trim() ? reason.trim() : 'private data' };
+	const data = (part as { data?: { reason?: unknown; source?: unknown; labels?: unknown } }).data;
+	const reason =
+		typeof data?.reason === 'string' && data.reason.trim() ? data.reason.trim() : 'private data';
+	const source = data?.source === 'message' || data?.source === 'reply' ? data.source : undefined;
+	const labels = Array.isArray(data?.labels)
+		? data.labels.filter((l): l is string => typeof l === 'string' && l.trim() !== '')
+		: undefined;
+	return source ? { reason, source, labels } : { reason };
+}
+
+/** True when every part is a privacy notice: a refused turn's reply holds nothing else. */
+export function onlyPrivacyNotices(parts: readonly { type: string }[]): boolean {
+	return parts.length > 0 && parts.every((p) => p.type === PRIVACY_NOTICE_PART);
 }

@@ -46,37 +46,38 @@ services:
 
 ## Environment variables
 
-| Variable                        | Default                | Description                                                                             |
-| ------------------------------- | ---------------------- | --------------------------------------------------------------------------------------- |
-| `DATABASE_PATH`                 | `./data/ai-chat.db`    | SQLite database path (Docker image: `/data/ai-chat.db`)                                 |
-| `MEMORY_VOLUME`                 | `./memory`             | Memory storage directory (Docker image: `/memory`)                                      |
-| `SKILLS_VOLUME`                 | `./skills`             | Skills directory (Docker image: `/skills`)                                              |
-| `DOCUMENTS_VOLUME`              | `./documents`          | Documents directory (Docker image: `/documents`)                                        |
-| `WORKSPACES_VOLUME`             | `./workspaces`         | Agent workspaces directory (Docker image: `/workspaces`)                                |
-| `APP_SECRET`                    | —                      | Secret for session encryption (min 16 chars)                                            |
-| `TZ`                            | `UTC`                  | Timezone                                                                                |
-| `ORIGIN`                        | —                      | Public origin URL (e.g. `https://chat.example.com`)                                     |
-| `PORT`                          | `3000`                 | Server port                                                                             |
-| `ENABLE_SIGNUP`                 | `true`                 | Allow user registration                                                                 |
-| `ENABLE_PASSWORD_LOGIN`         | `true`                 | Allow password login                                                                    |
-| `OIDC_ONLY`                     | `false`                | Disable password login, require OIDC                                                    |
-| `OIDC_ISSUER`                   | —                      | OIDC issuer URL                                                                         |
-| `OIDC_CLIENT_ID`                | —                      | OIDC client ID                                                                          |
-| `OIDC_CLIENT_SECRET`            | —                      | OIDC client secret                                                                      |
-| `OIDC_SCOPES`                   | `openid profile email` | OIDC scopes                                                                             |
-| `AGENT_MAX_STEPS`               | `25`                   | Max model steps (tool rounds + final answer) per reply or run, unless set per chat      |
-| `MAX_ATTACHMENT_SIZE_MB`        | `50`                   | Max upload size                                                                         |
-| `WORKSPACE_GC_DAYS`             | `30`                   | Days before workspace cleanup                                                           |
-| `CONVERSATION_AUTO_SETTLE_DAYS` | `7`                    | Idle days before a chat is auto-settled (hidden from sidebar); `0` disables             |
-| `AGENT_QUESTION_TTL_DAYS`       | `7`                    | Days before an agent's unanswered question is dismissed; `0` disables                   |
-| `AGENT_RUN_CHAT_RETENTION_DAYS` | `30`                   | Days before settled agent-run chats you never replied to are deleted; `0` disables      |
-| `ALLOW_PRIVATE_NETWORK_FETCH`   | `false`                | Let agent fetch tools reach localhost, LAN and metadata addresses                       |
-| `AUTO_PROMOTE_FIRST_USER`       | `true`                 | First user becomes admin                                                                |
-| `ARTIFICIAL_ANALYSIS_API_KEY`   | —                      | Key for model Intelligence Index scores; overrides the key saved in Settings → Services |
-| `SEARXNG_URL`                   | —                      | SearXNG URL for the `web_search` tool; overrides the one saved in Settings → Services   |
-| `BRAVE_SEARCH_API_KEY`          | —                      | Brave Search API key for `web_search`; overrides the key saved in Settings → Services   |
-| `PERPLEXITY_API_KEY`            | —                      | Perplexity API key for `web_search`; overrides the key saved in Settings → Services     |
-| `GOOGLE_MAPS_API_KEY`           | —                      | Google Maps Platform key for `search_places` and map tiles; overrides Settings → Services |
+| Variable                        | Default                | Description                                                                                      |
+| ------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `DATABASE_PATH`                 | `./data/ai-chat.db`    | SQLite database path (Docker image: `/data/ai-chat.db`)                                          |
+| `MEMORY_VOLUME`                 | `./memory`             | Memory storage directory (Docker image: `/memory`)                                               |
+| `SKILLS_VOLUME`                 | `./skills`             | Skills directory (Docker image: `/skills`)                                                       |
+| `DOCUMENTS_VOLUME`              | `./documents`          | Documents directory (Docker image: `/documents`)                                                 |
+| `WORKSPACES_VOLUME`             | `./workspaces`         | Agent workspaces directory (Docker image: `/workspaces`)                                         |
+| `APP_SECRET`                    | —                      | Secret for session encryption (min 16 chars)                                                     |
+| `TZ`                            | `UTC`                  | Timezone                                                                                         |
+| `ORIGIN`                        | —                      | Public origin URL (e.g. `https://chat.example.com`)                                              |
+| `PORT`                          | `3000`                 | Server port                                                                                      |
+| `ENABLE_SIGNUP`                 | `true`                 | Allow user registration                                                                          |
+| `ENABLE_PASSWORD_LOGIN`         | `true`                 | Allow password login                                                                             |
+| `OIDC_ONLY`                     | `false`                | Disable password login, require OIDC                                                             |
+| `OIDC_ISSUER`                   | —                      | OIDC issuer URL                                                                                  |
+| `OIDC_CLIENT_ID`                | —                      | OIDC client ID                                                                                   |
+| `OIDC_CLIENT_SECRET`            | —                      | OIDC client secret                                                                               |
+| `OIDC_SCOPES`                   | `openid profile email` | OIDC scopes                                                                                      |
+| `AGENT_MAX_STEPS`               | `25`                   | Max model steps (tool rounds + final answer) per reply or run, unless set per chat               |
+| `MAX_ATTACHMENT_SIZE_MB`        | `50`                   | Max upload size                                                                                  |
+| `WORKSPACE_GC_DAYS`             | `30`                   | Days before workspace cleanup                                                                    |
+| `CONVERSATION_AUTO_SETTLE_DAYS` | `7`                    | Idle days before a chat is auto-settled (hidden from sidebar); `0` disables                      |
+| `AGENT_QUESTION_TTL_DAYS`       | `7`                    | Days before an agent's unanswered question is dismissed; `0` disables                            |
+| `AGENT_RUN_CHAT_RETENTION_DAYS` | `30`                   | Days before settled agent-run chats you never replied to are deleted; `0` disables               |
+| `ALLOW_PRIVATE_NETWORK_FETCH`   | `false`                | Let agent fetch tools reach localhost, LAN and metadata addresses                                |
+| `AUTO_PROMOTE_FIRST_USER`       | `true`                 | First user becomes admin                                                                         |
+| `ARTIFICIAL_ANALYSIS_API_KEY`   | —                      | Key for model Intelligence Index scores; overrides the key saved in Settings → Services          |
+| `SEARXNG_URL`                   | —                      | SearXNG URL for the `web_search` tool; overrides the one saved in Settings → Services            |
+| `BRAVE_SEARCH_API_KEY`          | —                      | Brave Search API key for `web_search`; overrides the key saved in Settings → Services            |
+| `PERPLEXITY_API_KEY`            | —                      | Perplexity API key for `web_search`; overrides the key saved in Settings → Services              |
+| `GOOGLE_MAPS_API_KEY`           | —                      | Google Maps Platform key for `search_places` and map tiles; overrides Settings → Services        |
+| `PRESIDIO_URL`                  | —                      | Presidio analyzer URL for the private data check; overrides the one saved in Settings → Services |
 
 Model Intelligence Index scores come from [Artificial Analysis](https://artificialanalysis.ai) (free API key, 100 requests a day). Save the key in **Settings → Services**, where it is stored encrypted, or set `ARTIFICIAL_ANALYSIS_API_KEY`. Scores are fetched only when you save the key, sync a provider's models (at most once an hour) or click Refresh; nothing runs in the background. A refresh costs 2–3 requests.
 
@@ -178,6 +179,7 @@ An admin turns on **Settings → Private data → Allow private data** to let us
 - **Making chats private.** _New chats are private_ (Settings → Private data) starts every new chat locked; the lock can still be turned off per chat. To make an existing chat private, use _Make private…_ in its menu, or _Select…_ in the chat list to make several private at once (coding chats can't be). The dialog can replace the title with a placeholder and lists the memory notes written after a memory run read the chat, to mark them private too (best effort). What models already received and push notifications already sent can't be recalled. Settings → Providers asks once whether existing LM Studio and Ollama providers may process private data.
 - **What a private chat can do.** It only runs on trusted models: the model picker greys out the rest, mapping fallbacks to untrusted providers are skipped, and title, compaction and summaries use a trusted model (the role model if trusted, else the chat's own) or a placeholder title. Image and speech tools only use trusted providers, agents it starts run privately (so on trusted models only), and a hand-off draft is written by a trusted model. All other tools work as usual, so anything a tool sends out (a web fetch URL, an MCP server, a coding task or hand-off) is up to you and the model. Notes it writes are private, and files it writes into documents go to `documents/<user>/private/`. Dictation and read-aloud only use trusted speech models or on-device browser voices; push notifications say "Private chat" without the title.
 - **Automatic marking.** When the _Decisions_ role (Settings → Defaults) is a model on a trusted provider, every memory note a chat or memory run saves is checked for personal information (names, contact details, birth dates, specific people such as family members) and for health, money, secrets and personal matters, and marked private if it has any (it says why in the memory editor, where you can turn it off). It only ever adds the flag; without a trusted Decisions model, nothing is checked.
+- **Presidio (optional).** A self-hosted [Presidio](https://github.com/data-privacy-stack/presidio) analyzer finds e-mail addresses, phone numbers, IBANs, card and ID numbers with patterns and checksums, which the Decisions model gets wrong both ways. Start the `presidio` service of `docker-compose.yml` with `docker compose --profile presidio up -d --build`, then connect `http://presidio:3000` in **Settings → Services → Private data** or set `PRESIDIO_URL`. Every check then asks it next to the Decisions model, and its hits (minus example data such as `example.com` addresses, 555-01xx numbers and test cards) mark the chat or note private even when the model fails. It only adds to the Decisions model's check, which still has to be set up, and it doesn't detect health or money topics. The text being checked is sent to it, so use your own instance; like SearXNG it may be on localhost or a private network. The compose service builds `docker/presidio`, which analyzes English and German text: on top of Presidio's stock image (English only) it adds a German spaCy model and the German recognizers (Steuer-ID and Steuernummer, Personalausweis, Reisepass, Sozialversicherungs- and Krankenversichertennummer, Führerschein; numbers with a check digit only count when it's valid). Chatty asks each instance which of the two languages it supports, so the stock image works too, for English only. The built image is about 1.6 GB.
 - **Chats that can reach an untrusted model** never see private items: memory and chat search hide them ("N private results hidden"). A mapping with one untrusted target counts as untrusted. The _strict memory privacy_ setting hides memory and past chats from untrusted models altogether.
 - **Private MCP servers.** Turn on _Returns private data_ in an MCP server's add or edit dialog (Settings → MCP servers) for a server whose tools hand out private data. Its tools are only offered to chats and agent runs whose every model is on a trusted provider, calling one makes the chat private, and API keys (the MCP gateway) never get it.
 - **API callers** (`/v1/*`, decisions, the MCP gateway) own their payload, so they are not private unless they use a mapping marked _Trusted providers only_ (Settings → Mappings).

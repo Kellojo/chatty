@@ -5,11 +5,12 @@ import { listModels, toPublic as modelToPublic } from '$lib/server/db/repo/model
 import { getKeyInfo, getStatus } from '$lib/server/benchmarks/artificial-analysis.js';
 import { matchScores } from '$lib/server/benchmarks/match.js';
 import { getMapsInfo } from '$lib/server/maps/service.js';
+import { loadPresidioInfo } from '$lib/server/privacy/presidio.js';
 import { getWebSearchInfo } from '$lib/server/websearch/service.js';
 import type { PageServerLoad } from './$types';
 
 /** Third-party services Chatty pulls data from; one entry per service as more are added. */
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 	const db = getDb();
 	const key = getKeyInfo(db);
@@ -22,6 +23,7 @@ export const load: PageServerLoad = ({ locals }) => {
 			total: models.length
 		},
 		webSearch: getWebSearchInfo(db),
-		maps: getMapsInfo(db)
+		maps: getMapsInfo(db),
+		presidio: await loadPresidioInfo(db)
 	};
 };

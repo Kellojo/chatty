@@ -14,6 +14,7 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"eval:tools": "vitest run --config vitest.eval.config.ts",
+		"eval:privacy": "vitest run --config vitest.eval.config.ts src/lib/server/privacy/chatPrivacy.eval.ts",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright install && playwright test",
 		"seed:playground": "node scripts/seed-design-playground.ts"

@@ -1,5 +1,11 @@
 import { TurnPrivacy } from '../privacy/taint.js';
-import { PRIVACY_NOTICE_PART } from '$lib/private-data.js';
+import { checkChatText, settledChatCheck } from '../privacy/chat-check.js';
+import {
+	autoPrivacyNoticePart,
+	onlyPrivacyNotices,
+	PRIVACY_NOTICE_PART
+} from '$lib/private-data.js';
+import { privateReasonFor } from '../privacy/classify.js';
 import {
 	assertModelAllowed,
 	filterTargets,
@@ -126,7 +132,9 @@ const log = createLogger('chat');
 export class ChatRequestError extends Error {
 	constructor(
 		public status: number,
-		message: string
+		message: string,
+		/** Extra fields for the error body, e.g. `{ code: 'private_data_detected' }`. */
+		public details?: Record<string, unknown>
 	) {
 		super(message);
 	}
@@ -558,17 +566,153 @@ function afterUserMessage(
 		queueThreadStatePush(db, userId, [conversation.id]);
 	}
 	if (conversation.title === '') {
-		const raw = extractText(message.parts).trim().replace(/\s+/g, ' ');
-		let provisional: string;
-		if (raw.length <= 50) {
-			provisional = raw;
-		} else {
-			const cut = raw.lastIndexOf(' ', 50);
-			provisional = (cut > 10 ? raw.slice(0, cut) : raw.slice(0, 50)) + '…';
-		}
-		setConversationTitle(db, conversation.id, provisional);
+		setConversationTitle(db, conversation.id, provisionalTitle(message));
 	}
 	touchConversation(db, conversation.id);
+}
+
+/** The title a new chat gets from its first message until a model writes one. */
+function provisionalTitle(message: UIMessage): string {
+	const raw = extractText(message.parts).trim().replace(/\s+/g, ' ');
+	if (raw.length <= 50) return raw;
+	const cut = raw.lastIndexOf(' ', 50);
+	return (cut > 10 ? raw.slice(0, cut) : raw.slice(0, 50)) + '…';
+}
+
+/**
+ * Adds a part to the end of a saved reply; false when it is gone or still
+ * being generated (its stream then owns its parts).
+ */
+function appendToSavedReply(db: Db, messageId: string, part: unknown): boolean {
+	const row = getMessage(db, messageId);
+	if (!row || row.status === 'partial') return false;
+	updateMessage(db, messageId, { parts: [...(JSON.parse(row.parts) as unknown[]), part] });
+	return true;
+}
+
+/**
+ * Where the notice for a turn's message check goes, whenever the check answers:
+ * before the reply streams (it opens the reply, or the refused turn's failed
+ * reply), while it streams (written live), or once it is saved (appended).
+ */
+class TurnNotice {
+	/** Waiting for the reply to start. */
+	pending: { type: string; data: unknown } | null = null;
+	/** The reply's stream, while it runs. */
+	writer: { write(chunk: UIMessageChunk): void } | null = null;
+	/** The saved reply, after the stream ended. */
+	savedReplyId: string | null = null;
+
+	constructor(private readonly db: Db) {}
+
+	place(part: { type: string; data: unknown }): boolean {
+		if (this.savedReplyId) return appendToSavedReply(this.db, this.savedReplyId, part);
+		if (this.writer) {
+			this.writer.write(part as UIMessageChunk);
+			return true;
+		}
+		this.pending = part;
+		return true;
+	}
+}
+
+/**
+ * Check 2: the saved reply. When it makes the chat private, the reply gets the
+ * privacy notice at its end, unless it was deleted or regenerated meanwhile.
+ * It is in place before the event goes out, so the open chat reloads with it.
+ */
+function checkReply(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	messageId: string,
+	reply: UIMessage
+): void {
+	// Started synchronously (a reply's check text is just its text), so the
+	// check is registered before the turn's events go out.
+	const text = extractText(reply.parts);
+	void checkChatText(db, userId, conversationId, {
+		messageId,
+		text,
+		kind: 'reply',
+		onPromoted: (labels) =>
+			appendToSavedReply(
+				db,
+				messageId,
+				autoPrivacyNoticePart('reply', labels, privateReasonFor(labels))
+			)
+	}).catch((e: unknown) =>
+		log.warn('Privacy check of a reply failed', {
+			conversationId,
+			error: e instanceof Error ? e.message : String(e)
+		})
+	);
+}
+
+/** Context from the previous user message, so details split over two messages are seen together. */
+const CHECK_CONTEXT_CHARS = 1000;
+/** Text read from each text attachment for the privacy check. */
+const CHECK_ATTACHMENT_BYTES = 64 * 1024;
+const isTextMime = (mime: string) => mime.startsWith('text/') || mime === 'application/json';
+
+/**
+ * What the privacy check reads of a stored message: its text and, for a user
+ * message, the previous user message on its path (capped) and its text
+ * attachments. Images, audio and PDFs aren't read: there is no text
+ * extraction for them on the server.
+ */
+async function privacyCheckText(
+	db: Db,
+	conversationId: string,
+	message: UIMessage
+): Promise<string> {
+	const texts = [extractText(message.parts)];
+	if (message.role !== 'user') return texts.join('\n');
+	// The path runs user → reply → user; the message before the reply is the previous one.
+	const reply = getMessage(db, message.id)?.parent_id;
+	const previousId = reply ? getMessage(db, reply)?.parent_id : null;
+	const previous = previousId ? getMessage(db, previousId) : undefined;
+	if (previous?.role === 'user') {
+		const parts = JSON.parse(previous.parts) as UIMessage['parts'];
+		texts.unshift(extractText(parts).slice(-CHECK_CONTEXT_CHARS));
+	}
+	for (const part of message.parts) {
+		if (part.type !== 'file' || !isTextMime(part.mediaType)) continue;
+		try {
+			if (part.url.startsWith('data:')) {
+				const comma = part.url.indexOf(',');
+				const payload = part.url.slice(comma + 1);
+				const isBase64 = part.url.slice(0, comma).endsWith(';base64');
+				const bytes = isBase64
+					? Buffer.from(payload, 'base64')
+					: Buffer.from(decodeURIComponent(payload));
+				texts.push(bytes.subarray(0, CHECK_ATTACHMENT_BYTES).toString('utf8'));
+				continue;
+			}
+			const id = attachmentIdFromUrl(part.url, conversationId);
+			const row = id ? getConversationAttachment(db, conversationId, id) : undefined;
+			if (!row || !isTextMime(row.mime)) continue;
+			const handle = await fs.open(await resolveAttachment(row.path), 'r');
+			try {
+				const { buffer, bytesRead } = await handle.read(
+					Buffer.alloc(CHECK_ATTACHMENT_BYTES),
+					0,
+					CHECK_ATTACHMENT_BYTES,
+					0
+				);
+				texts.push(buffer.subarray(0, bytesRead).toString('utf8'));
+			} finally {
+				await handle.close();
+			}
+		} catch (e) {
+			// An unreadable attachment is skipped; the rest is still checked.
+			log.warn('Could not read an attachment for the privacy check', {
+				conversationId,
+				error: e instanceof Error ? e.message : String(e)
+			});
+		}
+	}
+	return texts.filter((t) => t.trim() !== '').join('\n\n');
 }
 
 /**
@@ -605,10 +749,25 @@ function storeTurnMessage(
 	if (!parent || parent.id !== body.message.id || parent.role !== 'user') {
 		throw new ChatRequestError(400, 'A regenerated reply must follow the message it answers');
 	}
-	// A reply that failed without any output is no version worth keeping.
-	if (anchor.status !== 'partial' && anchor.parts === '[]') deleteMessage(db, anchor.id);
+	// A reply that failed without any output is no version worth keeping; nor is
+	// a refused turn's, which only holds the privacy notice (prepareTurn carries
+	// that notice over into the new reply).
+	if (anchor.status !== 'partial' && (anchor.parts === '[]' || refusedReplyNotice(anchor))) {
+		deleteMessage(db, anchor.id);
+	}
 	const stored = toPublic(parent);
 	return { id: stored.id, role: 'user', parts: stored.parts as UIMessage['parts'] };
+}
+
+/** A refused turn's failed reply holds only the privacy notice: that notice, else null. */
+function refusedReplyNotice(row: {
+	role: string;
+	status: string;
+	parts: string;
+}): { type: string; data: unknown } | null {
+	if (row.role !== 'assistant' || row.status !== 'failed') return null;
+	const parts = JSON.parse(row.parts) as { type: string; data: unknown }[];
+	return onlyPrivacyNotices(parts) ? parts[0] : null;
 }
 
 /**
@@ -650,9 +809,42 @@ async function prepareTurn(
 	run: RunTurnContext | undefined,
 	limits: TurnToolLimits = {}
 ) {
-	const conversation = ensureModel(db, userId, initial);
+	let conversation = ensureModel(db, userId, initial);
+	/** Decided before the check below can set a placeholder: a new chat still gets a real title. */
+	// Also a chat the check marked whose first turn was refused: it still has
+	// the placeholder and deserves a real title from a trusted model.
+	const isNewChat =
+		conversation.title === '' ||
+		(conversation.private_auto === 1 &&
+			db
+				.prepare(
+					"SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'assistant' AND status = 'complete' LIMIT 1"
+				)
+				.get(conversation.id) === undefined);
 	const agent = conversation.agent_id ? getAgent(db, conversation.agent_id) : undefined;
+	const notice = new TurnNotice(db);
+	// Retrying a refused turn: its notice moves into the new reply, so the chat
+	// still shows where it became private.
+	const anchor = body.branchFrom ? getMessage(db, body.branchFrom) : undefined;
+	const carried =
+		anchor && anchor.conversation_id === conversation.id ? refusedReplyNotice(anchor) : null;
+	if (carried) notice.pending = carried;
+	// Stored first, so a check that is aborted or crashes never loses the message.
 	const lastUserMessage = storeTurnMessage(db, conversation.id, body);
+	// The previous reply's check may still run; its answer decides this turn's targets.
+	await settledChatCheck(conversation.id);
+	// A message that looks private makes the chat private before anything uses it:
+	// the provisional title, the model call and everything after.
+	const check = await checkChatText(db, userId, conversation.id, {
+		messageId: lastUserMessage.id,
+		text: await privacyCheckText(db, conversation.id, lastUserMessage),
+		kind: 'message',
+		provisionalTitle: provisionalTitle(lastUserMessage),
+		onPromoted: (labels) =>
+			notice.place(autoPrivacyNoticePart('message', labels, privateReasonFor(labels)))
+	});
+	// The row is stale now (title, private flag): afterUserMessage must see the placeholder.
+	if (check.promoted) conversation = getConversation(db, userId, conversation.id) ?? conversation;
 	afterUserMessage(db, userId, conversation, lastUserMessage);
 
 	const ref = { providerId: conversation.provider_id!, modelId: conversation.model_id! };
@@ -691,6 +883,26 @@ async function prepareTurn(
 	// Before the retry loop: a private chat never falls back to an untrusted provider.
 	const allowed = filterTargets(db, available, snapshot);
 	if (allowed.length === 0) {
+		if (check.promoted && check.labels) {
+			// Said plainly: the chat changed under the user because of what they wrote.
+			const message = `This message looks like private data (${check.labels.join(', ')}), so this chat is now private. Pick a model that may process private data.`;
+			// A failed reply in the chat marks where it became private, says why the
+			// turn stopped, and can be regenerated once a trusted model is picked.
+			if (notice.pending) {
+				createMessage(db, {
+					conversationId: conversation.id,
+					role: 'assistant',
+					parts: [notice.pending],
+					status: 'failed',
+					error: message,
+					parentId: lastUserMessage.id
+				});
+			}
+			throw new ChatRequestError(409, message, {
+				code: 'private_data_detected',
+				labels: check.labels
+			});
+		}
 		throw new ChatRequestError(409, new PrivateDataBlockedError().message);
 	}
 	// Only a turn whose every target is trusted may be handed private items.
@@ -731,6 +943,9 @@ async function prepareTurn(
 	}
 	return {
 		conversation,
+		isNewChat,
+		/** Where this message's privacy notice goes: the reply opens with it, or gets it later. */
+		notice,
 		agent,
 		lastUserMessage,
 		ref,
@@ -1126,7 +1341,13 @@ export async function runChatTurn(
 							? withContextOverflowRetry(model, {
 									target,
 									reportedContextLength: () => reportedContextLength(target),
-									compact: compactSteps.overflow
+									compact: compactSteps.overflow,
+									// The rejected call reached the provider: it is logged as a failed step.
+									onRejected: (error) => {
+										recordStep({ status: 'failed', error: describe(error) });
+										// The compacted retry is a new call within the same step.
+										stepOpen = true;
+									}
 								})
 							: model,
 						...prompt,
@@ -1228,6 +1449,11 @@ export async function runChatTurn(
 							contentful = true;
 							for (const b of buffer) writer.write(b);
 							buffer.length = 0;
+							// The reply's first part: the message check made the chat private.
+							// Not before `start`, which would make the client add a second message.
+							if (turn.notice.pending) writer.write(turn.notice.pending as UIMessageChunk);
+							turn.notice.pending = null;
+							turn.notice.writer = writer;
 						}
 						writer.write(chunk);
 						reportProgress();
@@ -1297,6 +1523,15 @@ export async function runChatTurn(
 				const status = isAborted || errorText ? 'failed' : 'complete';
 				// A failure is kept even without output so the error stays visible in the
 				// conversation; only an empty interrupted response is dropped.
+				// The stream is done: a message check answering from now on appends its
+				// notice to the saved reply (or, with no reply kept, has nowhere to go).
+				turn.notice.writer = null;
+				// No output reached the client (every target failed first): the notice
+				// still belongs at the start of the saved reply.
+				if (turn.notice.pending) {
+					responseMessage.parts.unshift(turn.notice.pending as UIMessage['parts'][number]);
+					turn.notice.pending = null;
+				}
 				if (responseMessage.parts.length > 0 || status === 'complete' || errorText) {
 					updateMessage(db, assistantMessageId, {
 						parts: responseMessage.parts,
@@ -1304,8 +1539,16 @@ export async function runChatTurn(
 						error: isAborted ? 'Response interrupted' : errorText,
 						usage: usageMeta
 					});
+					turn.notice.savedReplyId = assistantMessageId;
 				} else {
 					deleteMessage(db, assistantMessageId);
+				}
+				// The reply may restate private data the message didn't show. Checked
+				// detached, so the stream and the next send aren't held up; it is
+				// registered before the events below, and everything that reads the
+				// chat's privacy after the turn waits for it (settledChatCheck).
+				if (status === 'complete') {
+					checkReply(db, userId, conversation.id, assistantMessageId, responseMessage);
 				}
 				if (status === 'complete' && visibleChat) {
 					publishServerEvent(userId, {
@@ -1314,21 +1557,30 @@ export async function runChatTurn(
 						...(run ? { agentRunId: run.runId } : {})
 					});
 				}
-				if (conversation.title === '') {
+				const afterCheck = settledChatCheck(conversation.id);
+				if (turn.isNewChat) {
 					const assistantText = extractText(responseMessage.parts);
 					const userText = extractText(lastUserMessage.parts);
-					generateConversationTitle(
-						conversation.id,
-						userId,
-						ref,
-						userText,
-						assistantText,
-						privacy
-					).catch(() => undefined);
+					// A promoted chat gets its title from a trusted model (backgroundTarget
+					// re-reads the flag), or keeps the placeholder.
+					afterCheck
+						.then(() =>
+							generateConversationTitle(
+								conversation.id,
+								userId,
+								ref,
+								userText,
+								assistantText,
+								privacy
+							)
+						)
+						.catch(() => undefined);
 				}
 				// Hidden runs are single turns: compacting them only costs a call.
 				if (status === 'complete' && visibleChat) {
-					maybeCompactConversation(conversation, userId, ref, privacy).catch(() => undefined);
+					afterCheck
+						.then(() => maybeCompactConversation(conversation, userId, ref, privacy))
+						.catch(() => undefined);
 				}
 			} catch (e) {
 				log.error('Failed to persist assistant message', {

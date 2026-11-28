@@ -31,6 +31,7 @@ const PROVIDER_FACTORY_FILES = new Set(['lib/server/llm/registry.ts']);
  */
 const FETCH_FILES: Record<string, string> = {
 	'lib/server/decisions/handler.ts': 'forwardDecisions: filterTargets + assertModelAllowed',
+	'lib/server/privacy/presidio.ts': "the admin's own Presidio instance, no model provider",
 	'lib/server/speech/transcriber.ts': 'resolveAudioEndpoint checks privacy',
 	'lib/server/speech/synthesizer.ts': 'resolveAudioEndpoint checks privacy',
 	'lib/server/speech/voices.ts': 'voice listing, no content',
@@ -106,6 +107,55 @@ describe('privacy static guard', { timeout: 30_000 }, () => {
 			if (!MODEL_CALL.test(text) && !PROVIDER_FACTORY.test(text) && !FETCH.test(text)) {
 				stale.push(name);
 			}
+		}
+		expect(stale).toEqual([]);
+	});
+});
+
+/**
+ * Server files that read a conversation's private flag, and why each sees a
+ * settled one. The automatic chat check (chat-check.ts) can make a chat private
+ * just after its turn: readers after a turn wait for `settledChatCheck`, and
+ * readers inside a turn are covered by prepareTurn waiting for it first.
+ */
+const PRIVACY_FLAG_READERS: Record<string, string> = {
+	'lib/server/privacy/policy.ts': 'the helpers themselves; callers re-read the flag when they act',
+	'lib/server/privacy/background.ts': 'title and compaction, chained behind settledChatCheck',
+	'lib/server/privacy/taint.ts': 'a turn, after prepareTurn waited for the check',
+	'lib/server/privacy/chat-check.ts': 'the check itself',
+	'lib/server/agents/events.ts': 'emitAgentEvent waits for settledChatCheck',
+	'lib/server/push/notices.ts': 'the push dispatcher waits for settledChatCheck',
+	'lib/server/agents/subagents.ts': 'runs inside a turn',
+	'lib/server/mcp/servers/agents.ts': 'a tool, inside a turn',
+	'lib/server/mcp/servers/fs.ts': 'a tool, inside a turn',
+	'lib/server/mcp/servers/memory.ts': 'a tool, inside a turn',
+	'lib/server/db/repo/conversations.ts':
+		'public searches leave out chats whose check is running (inFlightChatChecks)',
+	'lib/server/agents/builtin.ts': 'which memory pass ran last; a late flip only moves the window',
+	'lib/server/t3/thread-state.ts': 'coding chats only, which are never checked',
+	'lib/server/chat/export.ts': "the user's own download"
+};
+
+const FLAG_READ =
+	/\b(isPrivateContext|isConversationPrivate)\(|\bc\.private\b|\bconversations?\.private\b|FROM conversations WHERE[^']*private|SELECT private[^']*FROM conversations/;
+
+describe('readers of the conversation private flag', { timeout: 30_000 }, () => {
+	it('are all listed with why they see a settled flag', async () => {
+		const unlisted: string[] = [];
+		for (const file of await sourceFiles(path.join(SRC, 'lib/server'))) {
+			const name = rel(file);
+			if (FLAG_READ.test(await fs.readFile(file, 'utf8')) && !(name in PRIVACY_FLAG_READERS)) {
+				unlisted.push(name);
+			}
+		}
+		expect(unlisted).toEqual([]);
+	});
+
+	it('lists no file that no longer reads it', async () => {
+		const stale: string[] = [];
+		for (const name of Object.keys(PRIVACY_FLAG_READERS)) {
+			const text = await fs.readFile(path.join(SRC, name), 'utf8').catch(() => '');
+			if (!FLAG_READ.test(text)) stale.push(name);
 		}
 		expect(stale).toEqual([]);
 	});

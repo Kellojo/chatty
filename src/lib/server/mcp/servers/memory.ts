@@ -28,7 +28,12 @@ import {
 } from '../../memory/limits.js';
 import { ftsScope, normalizeConceptPath, type MemoryScope } from '../../memory/paths.js';
 import { commonWords, sharesSubject, subjectWords } from '../../memory/similar.js';
-import { classifySensitive, reviewUpdate, type PrivacyUpdate } from '../../privacy/classify.js';
+import {
+	classifySensitive,
+	MEMORY_PROFILE,
+	reviewUpdate,
+	type PrivacyUpdate
+} from '../../privacy/classify.js';
 import { recordPrivacyCheck } from '../../privacy/sweep.js';
 import { callerPrivacy, isPrivateContext } from '../../privacy/policy.js';
 import type { CallerContext } from '../types.js';
@@ -261,7 +266,12 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 			(fields.tags ?? []).join(', '),
 			fields.body
 		].join('\n');
-		const labels = await classifySensitive(getDb(), text);
+		const labels = await classifySensitive(getDb(), text, MEMORY_PROFILE, {
+			userId: ctx.userId,
+			source: ctx.agentRunId ? 'agent' : 'chat',
+			conversationId: ctx.conversationId ?? null,
+			runId: ctx.agentRunId ?? null
+		});
 		if (labels === null) return { update: {}, checked: false };
 		return { update: reviewUpdate(fm, labels) ?? {}, checked: true };
 	};
