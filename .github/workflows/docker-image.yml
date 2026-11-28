@@ -99,8 +99,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}-presidio
-          # The workflow runs on version tags: each is published as itself and `latest`.
-          tags: type=semver,pattern={{version}}
+          # The workflow runs on version tags: each is published as the tag itself
+          # (v0.0.56, like the app image) and as `latest`.
+          tags: |
+            type=ref,event=tag
+            type=raw,value=latest
 
       - name: Build and push Presidio image
         uses: docker/build-push-action@v6
