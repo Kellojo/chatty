@@ -1030,28 +1030,42 @@ export async function runChatTurn(
 					const priceRow = findModel(db, target.providerId, target.modelId);
 					// Summed over the reply's model calls, for its tokens/sec.
 					let turnTiming: InferenceTiming = NO_TIMING;
+					// A step whose model call started and has no row yet (for onAbort).
+					let stepOpen = false;
+					// A provider `error` chunk fires onError, then onStepEnd for the same
+					// call: onStepEnd adds the usage to onError's row instead of a second one.
+					let failedStep: { id: string; startedAt: number; error: string | null } | null = null;
 					const recordStep = (patch: {
 						status: 'complete' | 'failed';
 						usage?: { inputTokens?: number | null; outputTokens?: number | null };
 						timing?: InferenceTiming;
 						error?: string | null;
+						/** Amend the row onError wrote for this step, if any. */
+						amend?: boolean;
 					}) => {
 						const now = Date.now();
-						const row = createProxyRequest(db, {
-							userId,
-							// A run's turns count as the run's cost, replies included.
-							source: run ? 'agent' : 'chat',
-							conversationId: conversation.id,
-							messageId: assistantMessageId,
-							runId: run?.runId,
-							stepIndex: stepIndex++,
-							endpoint: 'streamText',
-							requestedModel: target.modelId,
-							stream: true
-						});
-						finalizeProxyRequest(db, row.id, {
-							status: patch.status,
-							latencyMs: now - lastStepAt,
+						const amended = patch.amend ? failedStep : null;
+						failedStep = null;
+						stepOpen = false;
+						const id =
+							amended?.id ??
+							createProxyRequest(db, {
+								userId,
+								// A run's turns count as the run's cost, replies included.
+								source: run ? 'agent' : 'chat',
+								conversationId: conversation.id,
+								messageId: assistantMessageId,
+								runId: run?.runId,
+								stepIndex: stepIndex++,
+								endpoint: 'streamText',
+								requestedModel: target.modelId,
+								stream: true
+							}).id;
+						const startedAt = amended?.startedAt ?? lastStepAt;
+						const error = patch.error ?? amended?.error ?? null;
+						finalizeProxyRequest(db, id, {
+							status: amended ? 'failed' : patch.status,
+							latencyMs: now - startedAt,
 							providerId: target.providerId,
 							modelId: target.modelId,
 							inputTokens: patch.usage?.inputTokens ?? null,
@@ -1059,10 +1073,11 @@ export async function runChatTurn(
 							...cacheTokens(patch.usage),
 							costUsd: computeUsageCostUsd(priceRow, patch.usage),
 							...(patch.timing ?? NO_TIMING),
-							error: patch.error ?? null
+							error
 						});
 						if (patch.timing) turnTiming = addTiming(turnTiming, patch.timing);
 						lastStepAt = now;
+						return { id, startedAt, error };
 					};
 					log.info('LLM inference started', {
 						conversationId: conversation.id,
@@ -1136,11 +1151,15 @@ export async function runChatTurn(
 						...(conversation.max_tokens != null
 							? { maxOutputTokens: conversation.max_tokens }
 							: {}),
+						onStepStart: () => {
+							stepOpen = true;
+						},
 						onStepEnd: (step) => {
 							recordStep({
 								status: 'complete',
 								usage: step.usage,
-								timing: stepTiming(step.performance)
+								timing: stepTiming(step.performance),
+								amend: true
 							});
 							for (const tr of step.toolResults) {
 								if (tr.toolName === 'generate_image' || tr.toolName === 'edit_image') {
@@ -1171,7 +1190,16 @@ export async function runChatTurn(
 								modelId: target.modelId,
 								error: errorText
 							});
-							recordStep({ status: 'failed', error: errorText });
+							failedStep = recordStep({ status: 'failed', error: errorText });
+						},
+						// Stop, a superseding message or shutdown: the call in flight was
+						// still made, so it gets a row too.
+						onAbort: () => {
+							if (!stepOpen) return;
+							recordStep({
+								status: 'failed',
+								error: `Aborted (${abortReasonOf(controller.signal) ?? 'aborted'})`
+							});
 						}
 					});
 					const uiStream = result.toUIMessageStream({
