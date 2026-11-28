@@ -13,10 +13,12 @@ services:
     restart: unless-stopped
 
   # Optional PII detector for the private data check, for English and German
-  # text (docker/presidio). Off unless the profile is enabled:
-  # `docker compose --profile presidio up -d`. Then connect it in
+  # text (docker/presidio, published by the Docker workflow). Off unless the
+  # profile is enabled: `docker compose --profile presidio up -d` (add
+  # `--build` to build it locally instead). Then connect it in
   # Settings → Services, or set PRESIDIO_URL=http://presidio:3000 in .env.
   presidio:
+    image: ghcr.io/kellojo/chatty-presidio:latest
     build: ./docker/presidio
     profiles: [presidio]
     restart: unless-stopped
