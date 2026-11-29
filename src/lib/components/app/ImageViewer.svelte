@@ -6,6 +6,8 @@
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import { settledAfterPaint } from '$lib/after-paint.svelte.js';
 	import { fitRotated, normalizeRotation } from '$lib/image-fit.js';
+	import { imageFileSize } from '$lib/image-bytes.js';
+	import { formatBytes } from '$lib/formats.js';
 	import { cn } from '$lib/utils.js';
 	import XIcon from '@lucide/svelte/icons/x';
 	import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
@@ -46,6 +48,8 @@
 	let stageH = $state(0);
 	let natural = $state<{ w: number; h: number } | null>(null);
 	let failed = $state(false);
+	/** Bytes on disk, looked up once the viewer opens and the image has loaded. */
+	let bytes = $state<number | null>(null);
 	let zoom = $state(1);
 	let panX = $state(0);
 	let panY = $state(0);
@@ -100,6 +104,18 @@
 		void src;
 		natural = null;
 		failed = false;
+		bytes = null;
+	});
+
+	// After the load, so resource timing already holds the size and nothing is fetched twice.
+	$effect(() => {
+		if (!open || !natural || bytes !== null) return;
+		const ctrl = new AbortController();
+		const from = src;
+		void imageFileSize(from, ctrl.signal).then((n) => {
+			if (!ctrl.signal.aborted && from === src) bytes = n;
+		});
+		return () => ctrl.abort();
 	});
 
 	// A cached image can finish loading before its onload handler is attached.
@@ -343,7 +359,9 @@
 					>
 					{#if natural}
 						<span class="hidden shrink-0 text-xs text-white/60 tabular-nums sm:inline"
-							>{turns % 180 ? `${natural.h} × ${natural.w}` : `${natural.w} × ${natural.h}`}</span
+							>{turns % 180 ? `${natural.h} × ${natural.w}` : `${natural.w} × ${natural.h}`}{bytes
+								? ` · ${formatBytes(bytes)}`
+								: ''}</span
 						>
 					{/if}
 				</div>

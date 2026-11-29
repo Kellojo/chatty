@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	formatBytes,
 	formatCost,
 	formatCount,
 	formatElapsed,
@@ -82,5 +83,13 @@ describe('formatElapsed', () => {
 		expect(formatElapsed(42_900, { coarse: true })).toBe('42s');
 		expect(formatElapsed(245_000, { coarse: true })).toBe('4m');
 		expect(formatElapsed(4_320_000, { coarse: true })).toBe('1h 12m');
+	});
+});
+
+describe('formatBytes', () => {
+	it('picks a unit by size', () => {
+		expect(formatBytes(512)).toBe('512 B');
+		expect(formatBytes(48 * 1024 + 100)).toBe('48 KB');
+		expect(formatBytes(3.2 * 1024 * 1024)).toBe('3.2 MB');
 	});
 });

@@ -4,6 +4,7 @@
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
 	import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { formatBytes } from '$lib/formats.js';
 
 	let { file, onremove }: { file: File; onremove: () => void } = $props();
 
@@ -35,12 +36,6 @@
 			return FileTextIcon;
 		return FileIcon;
 	});
-
-	function formatBytes(bytes: number): string {
-		if (bytes < 1024) return `${bytes} B`;
-		if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-		return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-	}
 </script>
 
 <div class="group relative">
