@@ -231,11 +231,16 @@ export class CodingTaskState {
 	readonly isRepo = $derived(
 		this.branches ? this.branches.isRepo : (this.project?.isGitRepo ?? false)
 	);
-	/** Checked-out branch first, then the default/main line, then the rest as T3 listed them. */
+	/** Default/main line first, then the checked-out branch, then the rest as T3 listed them. */
 	readonly branchList = $derived.by((): CodingBranch[] => {
 		if (this.branches) {
+			const hasDefault = this.branches.branches.some((b) => b.isDefault);
 			const rank = (b: CodingBranch) =>
-				b.current ? 0 : b.isDefault || b.name === 'main' || b.name === 'master' ? 1 : 2;
+				b.isDefault || (!hasDefault && (b.name === 'main' || b.name === 'master'))
+					? 0
+					: b.current
+						? 1
+						: 2;
 			return this.branches.branches
 				.map((b, i) => ({ b, i }))
 				.sort((x, y) => rank(x.b) - rank(y.b) || x.i - y.i)

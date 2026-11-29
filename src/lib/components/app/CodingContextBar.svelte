@@ -64,14 +64,20 @@
 	}
 
 	// Filled like the model picker inside the input, so they read as its settings
-	// rather than as more suggestion pills (which are outlined).
+	// rather than as more suggestion pills (which are outlined). No fixed width cap:
+	// project and branch share whatever the row has left and truncate only when it runs out.
 	const chip =
-		'relative h-8 shrink-0 max-w-60 min-w-0 gap-1.5 rounded-full max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1.5 border-transparent bg-input/40 px-3 text-sm text-muted-foreground shadow-none hover:bg-input/70 hover:text-foreground data-[state=open]:bg-input/70 data-[state=open]:text-foreground dark:bg-input/30 dark:hover:bg-input/60 max-sm:px-2 max-sm:[&>svg:last-child]:hidden sm:max-w-64 [&>svg]:text-muted-foreground [&>svg:last-child]:size-3.5';
+		'relative h-8 min-w-0 gap-1.5 rounded-full max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1.5 border-transparent bg-input/40 px-3 text-sm text-muted-foreground shadow-none hover:bg-input/70 hover:text-foreground data-[state=open]:bg-input/70 data-[state=open]:text-foreground dark:bg-input/30 dark:hover:bg-input/60 max-sm:px-2 max-sm:[&>svg:last-child]:hidden [&>svg]:text-muted-foreground [&>svg:last-child]:size-3.5';
+
+	// Project and branch take what's left of the row. On phones they split it, the project a
+	// little more since branch names are already shortened. Wider up they keep their natural
+	// width and truncate only once the row runs out.
+	const flexChip = 'min-w-24 max-sm:basis-0 max-sm:justify-start';
 
 	const AutonomyIcon = $derived(AUTONOMY_ICONS[task.autonomy]);
 	// Same look as a chip, minus the hover/open affordances (for non-interactive states).
 	const staticChip =
-		'inline-flex h-8 shrink-0 max-w-60 min-w-0 cursor-default items-center gap-1.5 rounded-full bg-input/40 px-3 text-sm text-muted-foreground dark:bg-input/30 max-sm:px-2 [&>svg]:text-muted-foreground';
+		'inline-flex h-8 min-w-0 cursor-default items-center gap-1.5 rounded-full bg-input/40 px-3 text-sm text-muted-foreground dark:bg-input/30 max-sm:px-2 [&>svg]:text-muted-foreground';
 	const warnFullAccess = `${FULL_ACCESS_TONE} [&>svg]:text-current!`;
 	// On the chip only the icon turns amber, so the row doesn't read as an error.
 	const warnIconOnly =
@@ -170,7 +176,7 @@
 			onValueChange={(v) => void task.selectEnvironment(v)}
 		>
 			<Select.Trigger
-				class={chip}
+				class={[chip, 'max-w-40 shrink-0']}
 				{disabled}
 				aria-label="Environment: {task.environment?.name ?? 'none'}"
 				title="Where the coding agent runs"
@@ -190,7 +196,7 @@
 	{/if}
 {/snippet}
 
-<div class="flex flex-col gap-2">
+<div class="flex max-w-full min-w-0 flex-col gap-2">
 	{#if task.optionsError}
 		{#if task.environments.length > 1}<div>{@render environmentPicker()}</div>{/if}
 		<!-- Calm card rather than a red banner: an offline machine is a state, not a crash. -->
@@ -252,7 +258,11 @@
 				</Button>
 			</div>
 		{/if}
-		<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Coding task options">
+		<div
+			class="flex flex-wrap items-center gap-2 sm:flex-nowrap"
+			role="group"
+			aria-label="Coding task options"
+		>
 			{@render environmentPicker()}
 
 			{#if task.optionsLoading || !task.options}
@@ -276,10 +286,10 @@
 					}}
 				>
 					<Select.Trigger
-						class={chip}
+						class={[chip, flexChip, 'max-sm:grow-[4]']}
 						{disabled}
 						aria-label="Project: {task.project?.title ?? 'none'}"
-						title="Switch or add a project"
+						title="{task.project?.title ?? 'Project'} · switch or add a project"
 					>
 						{#if task.project?.scratch}
 							<MessageSquareDashedIcon class="size-4" />
@@ -295,7 +305,7 @@
 						align="start"
 						avoidCollisions={narrow.current}
 						id={projectListboxId}
-						class="max-h-[min(26rem,var(--bits-select-content-available-height))] min-w-64"
+						class="max-h-[min(26rem,var(--bits-select-content-available-height))] min-w-[max(16rem,var(--bits-select-anchor-width))]"
 					>
 						{#if projects.length > SEARCH_THRESHOLD}
 							{@render searchBox(
@@ -387,7 +397,7 @@
 							}}
 						>
 							<Select.Trigger
-								class={[chip, 'sm:max-w-80']}
+								class={[chip, flexChip, 'max-sm:grow-[3]']}
 								{disabled}
 								aria-label={task.branchValue === LOCAL_CHECKOUT
 									? 'Project checkout, no worktree'
@@ -396,14 +406,18 @@
 									? 'Works directly in the project checkout'
 									: `Works in a new worktree branched from ${task.branchValue}`}
 							>
-								<GitBranchIcon class="size-4 max-sm:hidden" />
+								<GitBranchIcon class="size-4" />
 								{#if task.branchValue !== LOCAL_CHECKOUT}
-									<span class="max-sm:hidden">from</span>
+									<!-- Left out when an environment chip shares the row; the icon still marks it. -->
+									{#if task.environments.length <= 1}<span class="max-sm:hidden">from</span>{/if}
 								{/if}
 								<!-- Shorter on phones so all chips fit on one row. -->
-								<span class="truncate text-foreground max-sm:hidden">{branchLabel}</span>
+								<!-- Very long names keep their (most specific) tail; CSS truncation handles the rest. -->
+								<span class="truncate text-foreground max-sm:hidden"
+									>{shortBranch(branchLabel, task.environments.length > 1 ? 18 : 26)}</span
+								>
 								<span class="truncate text-foreground sm:hidden"
-									>{shortBranch(branchLabel, 12)}</span
+									>{shortBranch(branchLabel, 15)}</span
 								>
 							</Select.Trigger>
 							<Select.Content
@@ -411,7 +425,7 @@
 								align="start"
 								avoidCollisions={narrow.current}
 								id={branchListboxId}
-								class="max-h-[min(24rem,var(--bits-select-content-available-height))] min-w-72"
+								class="max-h-[min(24rem,var(--bits-select-content-available-height))] min-w-[max(18rem,var(--bits-select-anchor-width))]"
 							>
 								{#if task.branchList.length > SEARCH_THRESHOLD}
 									{@render searchBox(
@@ -421,15 +435,32 @@
 										branchListboxId
 									)}
 								{/if}
+								{#if !branchQuery.trim()}
+									<Select.Group>
+										<Select.Label>Without a worktree</Select.Label>
+										<Select.Item value={LOCAL_CHECKOUT} label="Project checkout">
+											<span class="flex flex-col">
+												<span>Project checkout</span>
+												<span class="text-xs text-muted-foreground"
+													>Works directly in the project folder</span
+												>
+											</span>
+										</Select.Item>
+									</Select.Group>
+									<Select.Separator />
+								{/if}
 								<Select.Group>
 									<Select.Label>New worktree from</Select.Label>
 									{#each filteredBranches as b (b.name)}
 										<Select.Item value={b.name} label={b.name}>
 											<span class="min-w-0 flex-1 truncate">{b.name}</span>
 											{#if b.isDefault}
-												<span class="shrink-0 pr-6 text-xs text-muted-foreground">default</span>
+												<span class="shrink-0 pr-6 pl-3 text-xs text-muted-foreground">default</span
+												>
 											{:else if b.current}
-												<span class="shrink-0 pr-6 text-xs text-muted-foreground">checked out</span>
+												<span class="shrink-0 pr-6 pl-3 text-xs text-muted-foreground"
+													>checked out</span
+												>
 											{/if}
 										</Select.Item>
 									{:else}
@@ -437,18 +468,6 @@
 											No branches match “{branchQuery}”.
 										</div>
 									{/each}
-								</Select.Group>
-								<Select.Separator />
-								<Select.Group>
-									<Select.Label>Without a worktree</Select.Label>
-									<Select.Item value={LOCAL_CHECKOUT} label="Project checkout">
-										<span class="flex flex-col">
-											<span>Project checkout</span>
-											<span class="text-xs text-muted-foreground"
-												>Edits the project folder in place</span
-											>
-										</span>
-									</Select.Item>
 								</Select.Group>
 							</Select.Content>
 						</Select.Root>
@@ -486,17 +505,17 @@
 					onValueChange={(v) => task.setAutonomy(v as CodingAutonomy)}
 				>
 					<Select.Trigger
-						class={[chip, 'sm:ml-auto', task.autonomy === 'full-access' && warnIconOnly]}
+						class={[chip, 'shrink-0 sm:ml-auto', task.autonomy === 'full-access' && warnIconOnly]}
 						{disabled}
 						aria-label="Permissions: {task.autonomyOption.label}"
 						title={task.autonomy === task.defaultAutonomy
-							? `${task.autonomyOption.hint} · default on ${task.environment?.name ?? 'the environment'}`
-							: task.autonomyOption.hint}
+							? `Permissions: ${task.autonomyOption.hint} · default on ${task.environment?.name ?? 'the environment'}`
+							: `Permissions: ${task.autonomyOption.hint}`}
 					>
 						<AutonomyIcon class="size-4" />
-						<span class="text-muted-foreground max-sm:hidden">Permissions:</span>
-						<span class="truncate text-foreground max-sm:hidden">{task.autonomyOption.label}</span>
-						<span class="text-foreground sm:hidden">{task.autonomyOption.short}</span>
+						<!-- Short label (full one in the menu and title), icon only on phones,
+						     so project and branch get the row. -->
+						<span class="text-foreground max-sm:hidden">{task.autonomyOption.short}</span>
 					</Select.Trigger>
 					<Select.Content
 						side="bottom"
