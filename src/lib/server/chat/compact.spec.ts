@@ -148,6 +148,24 @@ describe('maybeCompactConversation', () => {
 		expect(summary.through_rowid).toBe(messages[25].rowid);
 	});
 
+	it("budgets against the serving model's window when the chat's ref has none", async () => {
+		const { convId, providerId, modelId } = seedConversation(30, 200);
+		const db = getDb();
+		createModel(db, { providerId, modelId: 'big' });
+		db.prepare('UPDATE models SET context_length = ? WHERE model_id = ?').run(1_000_000, 'big');
+		const conv = getConversation(db, 'u1', convId)!;
+		// ~1500 tokens is over the 1000 fallback but far below the served model's window.
+		await compact.maybeCompactConversation(
+			conv,
+			'u1',
+			{ providerId, modelId },
+			{ tainted: false },
+			{ providerId, modelId: 'big' }
+		);
+		expect(generateTextMock).not.toHaveBeenCalled();
+		expect(latestSummary(db, convId)).toBeUndefined();
+	});
+
 	it('folds new messages into an existing summary incrementally', async () => {
 		const { convId, providerId, modelId } = seedConversation(30, 200);
 		const db = getDb();

@@ -1578,8 +1578,12 @@ export async function runChatTurn(
 				}
 				// Hidden runs are single turns: compacting them only costs a call.
 				if (status === 'complete' && visibleChat) {
+					// Budget against the model that answered: `ref` may be a mapping.
+					const servedRef = usageMeta
+						? { providerId: usageMeta.providerId, modelId: usageMeta.modelId }
+						: ref;
 					afterCheck
-						.then(() => maybeCompactConversation(conversation, userId, ref, privacy))
+						.then(() => maybeCompactConversation(conversation, userId, ref, privacy, servedRef))
 						.catch(() => undefined);
 				}
 			} catch (e) {

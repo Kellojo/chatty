@@ -130,12 +130,17 @@ export async function maybeCompactConversation(
 	conversation: ConversationRow,
 	userId: string,
 	fallbackRef: { providerId: string; modelId: string },
-	privacy: Privacy
+	privacy: Privacy,
+	/**
+	 * The model whose window the history has to fit: the one that served the
+	 * turn. `fallbackRef` can be a mapping, which has no window of its own.
+	 */
+	contextRef: { providerId: string; modelId: string } = fallbackRef
 ): Promise<void> {
 	const db = getDb();
 	const keep = config.CHAT_COMPACT_KEEP_MESSAGES;
 
-	const threshold = compactThreshold(conversation, await effectiveContextLength(fallbackRef), keep);
+	const threshold = compactThreshold(conversation, await effectiveContextLength(contextRef), keep);
 	if (threshold === null) return;
 
 	// 'partial' is a response still being generated; dead ones are settled at
