@@ -164,6 +164,15 @@
 	);
 }
 
+/* Just right of the centred 48rem (max-w-3xl) column, mirroring message-rail-left: where
+   the chat's floating subagent icons sit, moved with the column by center-in-viewport. */
+@utility message-rail-right {
+	left: calc(
+		50% + 24rem -
+			min(var(--sidebar-inset) / 2, max(0px, (100vw - var(--sidebar-inset) - 48rem) / 2 - 3.25rem))
+	);
+}
+
 @theme inline {
 	--font-sans: 'Inter Variable', sans-serif;
 	--color-sidebar-ring: var(--sidebar-ring);

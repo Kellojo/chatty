@@ -37,6 +37,8 @@
 	import CodingDraftCard from './CodingDraftCard.svelte';
 	import MessageTimeline from './MessageTimeline.svelte';
 	import MessageNav from './MessageNav.svelte';
+	import SubagentDock from './SubagentDock.svelte';
+	import { workingSubagents } from '$lib/subagent-overview.js';
 	import { hasVisibleContent } from './timeline.js';
 	import { readCompaction } from '$lib/coding-compaction.js';
 	import ThinkingIndicator from './ThinkingIndicator.svelte';
@@ -554,6 +556,10 @@
 		chat.status === 'streaming' || chat.status === 'submitted' || remoteGenerating
 	);
 	const lastAssistant = $derived(chat.messages.findLast((m) => m.role === 'assistant'));
+	/** The subagents at work, for the overview beside the timeline. */
+	const subagentCalls = $derived(
+		workingSubagents(chat.messages, streaming ? (lastAssistant?.id ?? null) : null)
+	);
 	/**
 	 * How full the model's context is, as of the latest reply that measured it.
 	 * Replies without usage (failed, stopped early) are skipped; one recorded
@@ -1792,6 +1798,14 @@
 			{scrollEl}
 			onjump={() => scroll?.stopScroll()}
 			class="message-rail-left! hidden @4xl/chat:block"
+		/>
+		<!-- The subagents at work whose rows are out of view, in the right gutter. -->
+		<SubagentDock
+			calls={subagentCalls}
+			conversationId={conversation.id}
+			{scrollEl}
+			onjump={() => scroll?.stopScroll()}
+			class="message-rail-right absolute top-8 z-10 hidden @min-[60rem]/chat:flex"
 		/>
 	</div>
 	<div role="status" class="sr-only">{replyAnnouncement}</div>

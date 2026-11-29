@@ -305,6 +305,7 @@
 				bind:open
 				leading={brand ? brandMark : undefined}
 				body={hasBody ? subagentDetails : undefined}
+				anchor={part.toolCallId}
 			/>
 		{:else}
 			<button

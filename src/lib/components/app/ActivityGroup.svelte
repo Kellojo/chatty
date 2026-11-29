@@ -38,6 +38,12 @@
 	const openReasoning = $state<Record<number, boolean>>({});
 
 	const summary = $derived(summarizeActivity(items));
+	const callIds = $derived(
+		items
+			.map((item) => (item.part as { toolCallId?: unknown }).toolCallId)
+			.filter((id): id is string => typeof id === 'string')
+			.join(' ')
+	);
 	const expanded = $derived(userOpen ?? live);
 	/** Short runs read better as plain rows than behind a summary header. */
 	const inline = $derived(summary.steps <= 2 && items.length <= 3);
@@ -128,7 +134,8 @@
 		{/each}
 	</div>
 {:else}
-	<div class="-mx-2 w-[calc(100%+1rem)]">
+	<!-- The calls folded in here, so the chat's subagent panel can open the group to reach one. -->
+	<div class="-mx-2 w-[calc(100%+1rem)]" data-tool-call-ids={callIds}>
 		<button
 			type="button"
 			class="group/head flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1 text-left text-sm text-foreground/80 transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:items-start pointer-coarse:py-2"
@@ -177,6 +184,7 @@
 				{#if hiddenCount > 0}
 					<button
 						type="button"
+						data-show-earlier
 						class="self-start rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 						onclick={() => (showAll = true)}
 					>

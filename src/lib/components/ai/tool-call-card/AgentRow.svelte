@@ -31,7 +31,8 @@
 		duration = null,
 		durationHint,
 		open = $bindable(false),
-		body
+		body,
+		anchor
 	}: {
 		tone: AgentRowTone;
 		/** The status word on the right ("Working", "Done"…). */
@@ -51,6 +52,8 @@
 		open?: boolean;
 		/** The details shown when the row is opened; without it the row doesn't open. */
 		body?: Snippet;
+		/** The tool call it shows, so the chat's subagent panel can scroll to it. */
+		anchor?: string;
 	} = $props();
 
 	const bodyId = $props.id();
@@ -128,7 +131,7 @@
 	</span>
 {/snippet}
 
-<div class="flex w-full min-w-0 flex-col text-sm">
+<div class="flex w-full min-w-0 flex-col rounded-md text-sm" data-tool-call-id={anchor}>
 	<div class="flex w-full min-w-0 items-start">
 		<!-- A row with nothing to open is plain text, not a disabled button. -->
 		{#if body}

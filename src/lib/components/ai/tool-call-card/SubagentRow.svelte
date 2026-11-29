@@ -4,6 +4,12 @@
 	import { replyPreview, toolRefusal } from '$lib/agent-run-tool.js';
 	import { formatElapsed } from '$lib/formats.js';
 	import { now } from '$lib/state/now.svelte.js';
+	import { shortenUrls } from '$lib/subagent-overview.js';
+	import {
+		followSubagent,
+		liveSubagent,
+		lookUpSubagentOnce
+	} from '$lib/state/subagent-live.svelte.js';
 	import { displayReport, parseSubagentToolResult, type SubagentInfo } from '$lib/subagent-tool.js';
 	import AgentRow, { type AgentRowTone } from './AgentRow.svelte';
 	import AgentRowLinks from './AgentRowLinks.svelte';
@@ -51,7 +57,9 @@
 	 * The subagent, looked up by this call: while it works (the call itself
 	 * returns only at the end), or once for a call cut off without a result.
 	 */
-	let live = $state<SubagentInfo | null>(null);
+	const live = $derived<SubagentInfo | null>(
+		chat ? liveSubagent(chat().conversationId, part.toolCallId) : null
+	);
 
 	type Phase = 'starting' | 'running' | 'done' | 'failed' | 'stopped' | 'refused' | 'interrupted';
 	const phase = $derived.by((): Phase => {
@@ -105,7 +113,7 @@
 			case 'running': {
 				const progress = live?.progress;
 				if (!progress?.current) return 'Working on it in its own context…';
-				return `Step ${progress.steps} · ${progress.current}`;
+				return `Step ${progress.steps} · ${shortenUrls(progress.current)}`;
 			}
 			case 'done':
 				return replyPreview(report) ?? 'Finished without a report';
@@ -140,26 +148,8 @@
 		const interrupted = phase === 'interrupted';
 		if ((!callRunning && !interrupted) || !chat) return;
 		const parent = chat().conversationId;
-		const toolCallId = part.toolCallId;
-		let cancelled = false;
-		let timer: ReturnType<typeof setTimeout>;
-		// Gentle on a local server: slower while not found yet, a steady pace once it works.
-		let delay = 1500;
-		const look = async () => {
-			const query = new URLSearchParams({ parent, toolCallId });
-			const res = await fetch(`/api/subagents?${query}`).catch(() => null);
-			const body = res?.ok ? ((await res.json()) as { subagent: SubagentInfo | null }) : null;
-			if (cancelled) return;
-			if (body?.subagent) live = body.subagent;
-			if (interrupted) return;
-			timer = setTimeout(look, body?.subagent ? 2500 : delay);
-			if (!body?.subagent) delay = Math.min(delay * 1.5, 5000);
-		};
-		timer = setTimeout(look, interrupted ? 0 : 400);
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
+		if (interrupted) lookUpSubagentOnce(parent, part.toolCallId);
+		else return followSubagent(parent, part.toolCallId);
 	});
 
 	/** Announce how it ended only to someone who saw it working, not for rows loaded finished. */
@@ -210,6 +200,7 @@
 	durationHint={duration ? (working ? `Running for ${duration}` : `Took ${duration}`) : undefined}
 	bind:open
 	body={hasBody ? details : undefined}
+	anchor={part.toolCallId}
 />
 <span class="sr-only" aria-live="polite">
 	{seenWorking && !working ? `Subagent ${description}: ${status}` : ''}
