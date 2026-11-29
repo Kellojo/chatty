@@ -9,9 +9,7 @@
 
 <SettingsSection title="Trigger" description="How this agent gets started.">
 	<SettingsRow label="Starts" description="Runs automatically on a schedule." stack>
-		<div
-			class="flex h-9 w-full items-center rounded-3xl bg-input/50 px-3 text-sm sm:w-56"
-		>
+		<div class="flex h-9 w-full items-center rounded-3xl bg-input/50 px-3 text-sm sm:w-56">
 			On a schedule
 		</div>
 	</SettingsRow>

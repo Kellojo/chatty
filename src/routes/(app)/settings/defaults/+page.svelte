@@ -227,26 +227,29 @@
 	<SettingsSection>
 		{#each roleDescriptions as { role, label, description } (role)}
 			<SettingsRow {label} {description} stack>
-				<ModelSelect
-					groups={enabledGroups}
-					mappings={data.mappings}
-					value={roleValue(data.roles[role])}
-					onselect={(value) => setRole(role, value)}
-					disabled={busy !== null}
-					noneValue=""
-					noneLabel="Not set"
-					capability={roleCapability[role]}
-					class="w-full sm:w-72 max-md:[&_[data-model-source]]:hidden"
-				/>
-				{#if data.untrustedRoles.includes(role)}
-					<p
-						class="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"
-						role="note"
-					>
-						<ShieldAlertIcon class="mt-px size-3.5 shrink-0" aria-hidden="true" />
-						<span>{PRIVATE_ROLE_NOTE[role]}</span>
-					</p>
-				{/if}
+				<!-- The privacy note goes under the select, as wide as it, so it doesn't crowd the label. -->
+				<div class="flex w-full flex-col sm:w-72">
+					<ModelSelect
+						groups={enabledGroups}
+						mappings={data.mappings}
+						value={roleValue(data.roles[role])}
+						onselect={(value) => setRole(role, value)}
+						disabled={busy !== null}
+						noneValue=""
+						noneLabel="Not set"
+						capability={roleCapability[role]}
+						class="w-full max-md:[&_[data-model-source]]:hidden"
+					/>
+					{#if data.untrustedRoles.includes(role)}
+						<p
+							class="mt-1.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"
+							role="note"
+						>
+							<ShieldAlertIcon class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+							<span>{PRIVATE_ROLE_NOTE[role]}</span>
+						</p>
+					{/if}
+				</div>
 			</SettingsRow>
 			{#if role === 'text-to-speech' && data.roles['text-to-speech']}
 				<!-- A setting of the Text to speech model above, so it hangs off that row. -->
