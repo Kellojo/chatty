@@ -47,6 +47,7 @@
 	import VoiceModeButton from '$lib/components/app/VoiceModeButton.svelte';
 	import { createFileDrop } from '$lib/state/file-drop.svelte.js';
 	import { clipboardFiles } from '$lib/state/clipboard-files.js';
+	import { fetchAttachments, pastedAttachments } from '$lib/message-clipboard.js';
 	import { DEFAULT_CODING_SUGGESTIONS, DEFAULT_SUGGESTIONS } from '$lib/user-settings.js';
 	import { START_MODE_COOKIE } from '$lib/coding-environments.js';
 	import { sharedDraft, takeSharedFiles } from '$lib/share-target.js';
@@ -200,11 +201,21 @@
 	});
 
 	// Ctrl+V with a copied file or image attaches it, like dropping it would.
+	// A message copied in a chat brings its attachments along with its text.
 	function pasteFiles(e: ClipboardEvent) {
 		const files = clipboardFiles(e.clipboardData);
-		if (files.length === 0) return;
-		e.preventDefault();
-		selectedFiles = [...selectedFiles, ...files];
+		if (files.length > 0) {
+			e.preventDefault();
+			selectedFiles = [...selectedFiles, ...files];
+			return;
+		}
+		const copied = pastedAttachments(e.clipboardData?.getData('text/html'));
+		if (copied.length === 0) return;
+		fetchAttachments(copied).then(
+			(fetched) => (selectedFiles = [...selectedFiles, ...fetched]),
+			(err: unknown) =>
+				toast.error(err instanceof Error ? err.message : 'Couldn’t attach the copied files')
+		);
 	}
 
 	function pickFiles() {

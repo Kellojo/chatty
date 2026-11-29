@@ -27,6 +27,7 @@
 	import CompactionRow from './CompactionRow.svelte';
 	import { groupParts, hasVisibleContent } from './timeline.js';
 	import { messageText } from '$lib/chat-history.js';
+	import { copyMessage as copyMessageToClipboard } from '$lib/message-clipboard.js';
 	import { readableErrorText } from '$lib/error-text.js';
 	import { canShare, shareText } from '$lib/web-share.js';
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -127,7 +128,7 @@
 
 	async function copyMessage(message: UIMessage) {
 		try {
-			await navigator.clipboard.writeText(messageText(message));
+			await copyMessageToClipboard(message);
 			toast.success('Copied to clipboard');
 		} catch {
 			toast.error('Failed to copy');

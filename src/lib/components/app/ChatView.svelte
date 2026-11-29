@@ -73,6 +73,7 @@
 	import { createFileDrop } from '$lib/state/file-drop.svelte.js';
 	import PendingAttachments from './PendingAttachments.svelte';
 	import { clipboardFiles } from '$lib/state/clipboard-files.js';
+	import { fetchAttachments, pastedAttachments } from '$lib/message-clipboard.js';
 	import { haptic } from '$lib/haptics.svelte.js';
 	import MicButton from '$lib/components/app/MicButton.svelte';
 	import { createSpeechRecognition } from '$lib/state/speech-recognition.svelte.js';
@@ -1656,11 +1657,19 @@
 	});
 
 	// Ctrl+V with a copied file or image attaches it, like dropping it would.
+	// A message copied here brings its attachments along with its text.
 	function pasteFiles(e: ClipboardEvent) {
 		const files = clipboardFiles(e.clipboardData);
-		if (files.length === 0) return;
-		e.preventDefault();
-		addFiles(files);
+		if (files.length > 0) {
+			e.preventDefault();
+			addFiles(files);
+			return;
+		}
+		const copied = pastedAttachments(e.clipboardData?.getData('text/html'));
+		if (copied.length === 0) return;
+		fetchAttachments(copied).then(addFiles, (err: unknown) =>
+			toast.error(err instanceof Error ? err.message : 'Couldn’t attach the copied files')
+		);
 	}
 
 	// Navigating away destroys this view (the page uses {#key}); make sure the
