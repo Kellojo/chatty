@@ -1,6 +1,8 @@
 // Client helpers shared by everything that sends a chat message: the chat view
 // and the background queue runner.
 
+import { compressImage } from './image-compress.js';
+
 export type FilePart = { type: 'file'; url: string; mediaType: string; filename: string };
 
 const SKILL_CMD = /^\/skill\s+([a-z0-9][a-z0-9-]{0,63})\s*/i;
@@ -20,7 +22,8 @@ export async function uploadAttachments(
 	files: File[]
 ): Promise<FilePart[]> {
 	const parts: FilePart[] = [];
-	for (const file of files) {
+	for (const original of files) {
+		const file = await compressImage(original);
 		const form = new FormData();
 		form.append('file', file);
 		const res = await fetch(`/api/conversations/${conversationId}/attachments`, {
