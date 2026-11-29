@@ -106,6 +106,11 @@ class LaunchState {
 		this.#armed = null;
 	}
 
+	/** Whether a launch waits for the next navigation into a chat. */
+	get armed(): boolean {
+		return this.#armed !== null;
+	}
+
 	take(): Armed | null {
 		const armed = this.#armed;
 		this.#armed = null;

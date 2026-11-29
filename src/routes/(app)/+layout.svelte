@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, goto, preloadData } from '$app/navigation';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
+	import { launch } from '$lib/launch-transition.js';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { FavoriteModels, setFavoriteModels } from '$lib/state/favorite-models.svelte.js';
@@ -141,6 +142,31 @@
 	afterNavigate(() => {
 		buttonHidden = false;
 		overContent = false;
+	});
+
+	// SvelteKit keeps the old page up until the next one has loaded, while the
+	// sidebar (and the phone drawer closing) already moved on; so the old page
+	// dims meanwhile. Followed through `complete` rather than `navigating.to`
+	// alone, which a cancelled navigation leaves set. Not for the new-chat launch,
+	// whose "before" snapshot is the start screen as it was.
+	let navigationPending = $state(false);
+	$effect(() => {
+		const { to, complete } = navigating;
+		const samePage = to?.url.pathname === untrack(() => page.url.pathname);
+		if (!to || !complete || samePage || launch.armed) {
+			navigationPending = false;
+			return;
+		}
+		navigationPending = true;
+		let current = true;
+		complete
+			.catch(() => undefined)
+			.finally(() => {
+				if (current) navigationPending = false;
+			});
+		return () => {
+			current = false;
+		};
 	});
 
 	// ── keyboard shortcuts and the command palette ───────────────────────────
@@ -489,7 +515,14 @@
 		</div>
 		<div class="h-full w-1/2 shrink-0 md:contents">
 			<!-- Every page starts below a phone's status bar / notch (zero elsewhere). -->
-			<main class="relative flex h-full min-w-0 flex-col pt-(--safe-top) md:flex-1">
+			<!-- Dims only after a moment, so quick navigations don't flicker; the new page shows at once. -->
+			<main
+				class={cn(
+					'relative flex h-full min-w-0 flex-col pt-(--safe-top) transition-opacity duration-0 md:flex-1',
+					navigationPending && 'opacity-50 delay-150 duration-200'
+				)}
+				aria-busy={navigationPending || undefined}
+			>
 				{@render children()}
 			</main>
 		</div>
