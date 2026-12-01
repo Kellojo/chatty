@@ -3,6 +3,13 @@ import type { AgentCodingTarget, CodingConversationSummary } from './coding-envi
 
 export type { UIMessage };
 
+/** Which text the automatic privacy check reads: the user's message or the reply. */
+export type PrivacyCheckKind = 'message' | 'reply';
+/** Where an automatic privacy check stands; see the `conversation.privacy_check` event. */
+export type PrivacyCheckState = 'checking' | 'late' | 'clear' | 'private' | 'failed' | 'paused';
+/** Attachments the privacy check can't read (it reads text only). */
+export type UnreadAttachment = 'images' | 'audio' | 'pdfs' | 'files';
+
 export interface Provider {
 	id: string;
 	name: string;
@@ -277,6 +284,25 @@ export type ServerEvent =
 			private: boolean;
 			reason?: string;
 			noticed?: boolean;
+	  }
+	/**
+	 * How the automatic privacy check of a message (`kind: 'message'`) or a
+	 * reply is going, so the chat can show it: `checking`, then `clear`,
+	 * `private` or `failed`; `late` in between when it ran out of time (the
+	 * turn went ahead, the check keeps going); `paused` when checks are paused.
+	 * For `private`: `promoted` (this check made the chat private) and `noticed`
+	 * (a notice is in the chat). `unread`: attachments the check couldn't read.
+	 */
+	| {
+			type: 'conversation.privacy_check';
+			conversationId: string;
+			messageId: string;
+			kind: PrivacyCheckKind;
+			state: PrivacyCheckState;
+			labels?: string[];
+			promoted?: boolean;
+			noticed?: boolean;
+			unread?: UnreadAttachment[];
 	  }
 	| { type: 'conversation.settle_changed'; conversationIds: string[]; settled: boolean }
 	| { type: 'conversation.snooze_changed'; conversationIds: string[]; snoozed: boolean }

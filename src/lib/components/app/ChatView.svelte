@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Chat } from '@ai-sdk/svelte';
-	import { PRIVATE_CHAT_HINT } from '$lib/private-data.js';
+	import { PRIVATE_CHAT_HINT, privacyCheckCopy } from '$lib/private-data.js';
 	import { DefaultChatTransport } from 'ai';
 	import { onMount, setContext, tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -42,6 +42,11 @@
 	import { hasVisibleContent } from './timeline.js';
 	import { readCompaction } from '$lib/coding-compaction.js';
 	import ThinkingIndicator from './ThinkingIndicator.svelte';
+	import {
+		pendingPrivacyCheck,
+		privacyCheckOf,
+		trackPrivacyChecks
+	} from '$lib/state/privacy-checks.svelte.js';
 	import WaitingIndicator from './WaitingIndicator.svelte';
 	import { activeChats } from '$lib/state/active-chats.svelte.js';
 	import {
@@ -188,6 +193,26 @@
 			// streams, the notice arrives in it (reloadLatest leaves a busy view alone).
 			if (event.noticed) void reloadLatest(id);
 			else toast.info('This chat is now private', { description: event.reason });
+		});
+	});
+
+	// The automatic privacy check of each message and reply shows where it runs
+	// (MessageTimeline) and on the "Thinking" line while it holds up the turn.
+	trackPrivacyChecks();
+	const privacyCheck = (messageId: string) => privacyCheckOf(conversation.id, messageId);
+	const pendingCheck = $derived(pendingPrivacyCheck(conversation.id));
+	/** Read out only when a check needs a look; a clean one isn't news. */
+	let privacyAnnouncement = $state('');
+	$effect(() => {
+		const id = conversation.id;
+		return onServerEvent((event) => {
+			if (event.type !== 'conversation.privacy_check' || event.conversationId !== id) return;
+			const check = privacyCheckOf(id, event.messageId);
+			const row = check ? privacyCheckCopy(check).row : null;
+			if (!row) return;
+			// Cleared first, so the same warning twice is read out twice.
+			privacyAnnouncement = '';
+			setTimeout(() => (privacyAnnouncement = row.text), 50);
 		});
 	});
 
@@ -1789,10 +1814,12 @@
 					{dispatch}
 					{dispatchMessageId}
 					speech={playback}
+					{privacyCheck}
 				/>
 				{#if waiting}
 					<ThinkingIndicator
 						since={waitingSince}
+						checking={pendingCheck?.kind ?? null}
 						class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4"
 					/>
 				{:else if backgroundWaiting}
@@ -1814,11 +1841,12 @@
 			conversationId={conversation.id}
 			{scrollEl}
 			onjump={() => scroll?.stopScroll()}
-			class="message-rail-right absolute top-8 z-10 hidden @min-[60rem]/chat:flex"
+			class="absolute top-8 message-rail-right z-10 hidden @min-[60rem]/chat:flex"
 		/>
 	</div>
 	<div role="status" class="sr-only">{replyAnnouncement}</div>
 	<div class="sr-only" aria-live="polite">{voiceAnnouncement}</div>
+	<div class="sr-only" aria-live="polite">{privacyAnnouncement}</div>
 
 	<div
 		class="relative mx-auto w-full max-w-3xl center-in-viewport px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"

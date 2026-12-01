@@ -15,6 +15,11 @@
  *   left alone, as are coding chats, which can never be private.
  * - Each checked text is recorded with its hash, so it is checked once.
  *
+ * Every check that runs tells the chat as it goes (`conversation.privacy_check`
+ * events: checking → clear | private | failed, with `late` in between when it
+ * runs out of time), so the person sees what is being checked and what came
+ * of it. Skips that check nothing publish nothing.
+ *
  * Readers of a chat's private flag after a turn await `settledChatCheck`
  * first: title and compaction (chat/service.ts), agent events
  * (agents/events.ts), push notices (push/notices.ts) and the next turn
@@ -22,6 +27,7 @@
  * public scope leaves out chats in `inFlightChatChecks()`.
  */
 import { createHash } from 'node:crypto';
+import type { PrivacyCheckKind, PrivacyCheckState, UnreadAttachment } from '$lib/types.js';
 import type { Db } from '../db/index.js';
 import { getCodingConversation } from '../db/repo/coding-conversations.js';
 import { publishServerEvent } from '../events/bus.js';
@@ -53,7 +59,7 @@ const RETRY_DELAY_MS = 1000;
 /** Texts shorter than this (non-space characters) aren't worth a call ("ok", "yes"). */
 const MIN_CHARS = 4;
 
-export type ChatCheckKind = 'message' | 'reply';
+export type ChatCheckKind = PrivacyCheckKind;
 
 export interface ChatCheckInput {
 	/** The stored message the text belongs to (the record's key). */
@@ -61,6 +67,8 @@ export interface ChatCheckInput {
 	/** Everything to check: the message's text, its context and text attachments. */
 	text: string;
 	kind: ChatCheckKind;
+	/** Attachment kinds the text leaves out (the check can't read them), shown with the result. */
+	unread?: UnreadAttachment[];
 	/**
 	 * The provisional title this message gives a new chat. A late "yes" finds
 	 * it already written and replaces it, as it holds the message's text.
@@ -248,6 +256,25 @@ export function promoteChat(
 
 // ── the check ────────────────────────────────────────────────────────────────
 
+/** Tells the chat how its check is going; see `conversation.privacy_check`. */
+function announce(
+	userId: string,
+	conversationId: string,
+	input: ChatCheckInput,
+	state: PrivacyCheckState,
+	extra: { labels?: string[]; promoted?: boolean; noticed?: boolean } = {}
+): void {
+	publishServerEvent(userId, {
+		type: 'conversation.privacy_check',
+		conversationId,
+		messageId: input.messageId,
+		kind: input.kind,
+		state,
+		...extra,
+		...(input.unread && input.unread.length > 0 ? { unread: input.unread } : {})
+	});
+}
+
 interface ChatRow {
 	private: number;
 	private_dismissed_at: number | null;
@@ -287,6 +314,7 @@ export async function checkChatText(
 	if (alreadyChecked(db, input.messageId, hash)) return NOT_RUN;
 	if (paused()) {
 		log.info('Chat privacy check', { outcome: 'paused', conversationId });
+		announce(userId, conversationId, input, 'paused');
 		return NOT_RUN;
 	}
 
@@ -296,8 +324,11 @@ export async function checkChatText(
 	const budget = chatCheckTimeoutMs(db) * rounds * (input.kind === 'reply' ? 4 : 1);
 	const startedAt = Date.now();
 	let late = false;
+	/** The final event went out; `finally` sends `failed` when nothing did. */
+	let answered = false;
 
 	markCheckRunning(conversationId);
+	announce(userId, conversationId, input, 'checking');
 	const classify = () =>
 		classifySensitive(db, input.text, CHAT_PROFILE, {
 			userId,
@@ -320,6 +351,8 @@ export async function checkChatText(
 				// A late failure was counted as a timeout already.
 				if (!late) onFailed('failed');
 				log.info('Chat privacy check', { outcome: 'failed', conversationId, latencyMs: ms });
+				answered = true;
+				announce(userId, conversationId, input, 'failed');
 				return NOT_RUN;
 			}
 			onAnswered(ms);
@@ -330,11 +363,18 @@ export async function checkChatText(
 				conversationId,
 				latencyMs: ms
 			});
-			if (labels.length === 0) return { labels, promoted: false };
+			if (labels.length === 0) {
+				answered = true;
+				announce(userId, conversationId, input, 'clear');
+				return { labels, promoted: false };
+			}
+			let noticed = false;
 			const promoted = promoteChat(db, userId, conversationId, labels, {
 				provisionalTitle: input.provisionalTitle,
-				placeNotice: () => input.onPromoted?.(labels, late) ?? false
+				placeNotice: () => (noticed = input.onPromoted?.(labels, late) ?? false)
 			});
+			answered = true;
+			announce(userId, conversationId, input, 'private', { labels, promoted, noticed });
 			return { labels, promoted, reason: promoted ? privateReasonFor(labels) : undefined };
 		})
 		.catch((e: unknown): ChatCheckResult => {
@@ -344,13 +384,18 @@ export async function checkChatText(
 			});
 			return NOT_RUN;
 		})
-		.finally(() => markCheckDone(conversationId));
+		.finally(() => {
+			markCheckDone(conversationId);
+			// Never leaves the chat showing a check that ended without a word.
+			if (!answered) announce(userId, conversationId, input, 'failed');
+		});
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<ChatCheckResult>((resolve) => {
 		timer = setTimeout(() => {
 			late = true;
 			onFailed('timeout');
+			announce(userId, conversationId, input, 'late');
 			log.info('Chat privacy check timed out', { conversationId, budgetMs: budget });
 			resolve(NOT_RUN);
 		}, budget);

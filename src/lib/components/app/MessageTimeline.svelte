@@ -47,7 +47,9 @@
 	import type { SpeechPlayback } from '$lib/state/speech-playback.svelte.js';
 	import type { DispatchInfo, MessageUsage, UIMessage, UIMessageMetadata } from '$lib/types.js';
 	import PrivacyNoticeRow from './PrivacyNoticeRow.svelte';
-	import { readPrivacyNotice } from '$lib/private-data.js';
+	import { privacyCheckCopy, readPrivacyNotice, type PrivacyCheck } from '$lib/private-data.js';
+	import PrivacyCheckRow from './PrivacyCheckRow.svelte';
+	import PrivacyCheckMark from './PrivacyCheckMark.svelte';
 
 	let {
 		messages,
@@ -64,6 +66,7 @@
 		dispatch = null,
 		dispatchMessageId = null,
 		speech = null,
+		privacyCheck,
 		class: className
 	}: {
 		messages: UIMessage[];
@@ -87,6 +90,8 @@
 		dispatchMessageId?: string | null;
 		/** Reads replies aloud; no read-aloud button without it. */
 		speech?: SpeechPlayback | null;
+		/** The automatic privacy check of a message or reply, while this session saw it run. */
+		privacyCheck?: (messageId: string) => PrivacyCheck | undefined;
 		class?: string;
 	} = $props();
 
@@ -247,6 +252,7 @@
 						{/if}
 					{/if}
 				{/each}
+				{@const check = privacyCheck?.(message.id)}
 				{#if status.status === 'failed'}
 					<div
 						class="flex w-full items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
@@ -418,7 +424,19 @@
 								<InfoIcon class="size-3.5" />
 							</button>
 						{/if}
+						<!-- Last, so a running check's words never push the other actions around. -->
+						{@const mark = check ? privacyCheckCopy(check).mark : null}
+						{#if mark}
+							<PrivacyCheckMark {mark} />
+						{/if}
 					</MessageActions>
+				{/if}
+				<!-- Below the actions, so the message's time stays put when it appears. -->
+				{#if check}
+					<PrivacyCheckRow
+						{check}
+						class={cn('-mt-1', message.role === 'user' && 'flex-row-reverse text-right')}
+					/>
 				{/if}
 			</Message>
 		{/if}

@@ -78,6 +78,7 @@ import {
 	estimateValueTokens
 } from '../agents/stepCompaction.js';
 import { openAskUserCall } from '$lib/ask-user.js';
+import type { UnreadAttachment } from '$lib/types.js';
 import { ASK_USER_TOOL, askUserTool, withAskUserAnswers } from '../tools/askUser.js';
 import { withCodingTaskProposals } from './coding-proposals.js';
 import { getCodingConversation } from '../db/repo/coding-conversations.js';
@@ -659,15 +660,17 @@ const isTextMime = (mime: string) => mime.startsWith('text/') || mime === 'appli
  * What the privacy check reads of a stored message: its text and, for a user
  * message, the previous user message on its path (capped) and its text
  * attachments. Images, audio and PDFs aren't read: there is no text
- * extraction for them on the server.
+ * extraction for them on the server. `unread` names those, so the chat never
+ * says more was checked than was.
  */
 async function privacyCheckText(
 	db: Db,
 	conversationId: string,
 	message: UIMessage
-): Promise<string> {
+): Promise<{ text: string; unread: UnreadAttachment[] }> {
 	const texts = [extractText(message.parts)];
-	if (message.role !== 'user') return texts.join('\n');
+	if (message.role !== 'user') return { text: texts.join('\n'), unread: [] };
+	const unread = new Set<UnreadAttachment>();
 	// The path runs user → reply → user; the message before the reply is the previous one.
 	const reply = getMessage(db, message.id)?.parent_id;
 	const previousId = reply ? getMessage(db, reply)?.parent_id : null;
@@ -677,7 +680,11 @@ async function privacyCheckText(
 		texts.unshift(extractText(parts).slice(-CHECK_CONTEXT_CHARS));
 	}
 	for (const part of message.parts) {
-		if (part.type !== 'file' || !isTextMime(part.mediaType)) continue;
+		if (part.type !== 'file') continue;
+		if (!isTextMime(part.mediaType)) {
+			unread.add(unreadKind(part.mediaType));
+			continue;
+		}
 		try {
 			if (part.url.startsWith('data:')) {
 				const comma = part.url.indexOf(',');
@@ -712,7 +719,14 @@ async function privacyCheckText(
 			});
 		}
 	}
-	return texts.filter((t) => t.trim() !== '').join('\n\n');
+	return { text: texts.filter((t) => t.trim() !== '').join('\n\n'), unread: [...unread] };
+}
+
+function unreadKind(mime: string): UnreadAttachment {
+	if (mime.startsWith('image/')) return 'images';
+	if (mime.startsWith('audio/')) return 'audio';
+	if (mime === 'application/pdf') return 'pdfs';
+	return 'files';
 }
 
 /**
@@ -835,9 +849,11 @@ async function prepareTurn(
 	await settledChatCheck(conversation.id);
 	// A message that looks private makes the chat private before anything uses it:
 	// the provisional title, the model call and everything after.
+	const checked = await privacyCheckText(db, conversation.id, lastUserMessage);
 	const check = await checkChatText(db, userId, conversation.id, {
 		messageId: lastUserMessage.id,
-		text: await privacyCheckText(db, conversation.id, lastUserMessage),
+		text: checked.text,
+		unread: checked.unread,
 		kind: 'message',
 		provisionalTitle: provisionalTitle(lastUserMessage),
 		onPromoted: (labels) =>

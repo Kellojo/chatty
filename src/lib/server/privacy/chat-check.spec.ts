@@ -418,3 +418,95 @@ describe('chat privacy: dismissal and search', () => {
 		expect(listed()).toContain(chat.id);
 	});
 });
+
+describe('chat privacy check: what the chat is told', () => {
+	type CheckEvent = { type: string; state?: string; kind?: string; messageId?: string } & Record<
+		string,
+		unknown
+	>;
+	const checkEvents = () =>
+		(events as CheckEvent[]).filter((e) => e.type === 'conversation.privacy_check');
+	const states = () => checkEvents().map((e) => e.state);
+
+	it('says it is checking, then that nothing was found', async () => {
+		const chat = publicChat();
+		await checkChatText(getDb(), fx.userId, chat.id, {
+			messageId: chat.messageId,
+			text: HEALTH_TEXT,
+			kind: 'message',
+			unread: ['images']
+		});
+		expect(states()).toEqual(['checking', 'clear']);
+		expect(checkEvents()[1]).toMatchObject({
+			conversationId: chat.id,
+			messageId: chat.messageId,
+			kind: 'message',
+			unread: ['images']
+		});
+	});
+
+	it('tells the result once the chat is private, with whether a notice is in it', async () => {
+		const chat = publicChat();
+		decisions.yes = ['health'];
+		await check(chat, HEALTH_TEXT, { kind: 'reply', onPromoted: () => true });
+		expect(events.map((e) => e.type).filter((t) => t.startsWith('conversation.'))).toEqual([
+			'conversation.privacy_check',
+			'conversation.privacy',
+			'conversation.updated',
+			'conversation.privacy_check'
+		]);
+		expect(checkEvents()[1]).toMatchObject({
+			kind: 'reply',
+			state: 'private',
+			labels: ['health'],
+			promoted: true,
+			noticed: true
+		});
+	});
+
+	it('tells nothing for a chat a person made public', async () => {
+		const chat = publicChat();
+		getDb().prepare('UPDATE conversations SET private_dismissed_at = 1 WHERE id = ?').run(chat.id);
+		decisions.yes = ['health'];
+		// A dismissed chat isn't checked at all: nothing to tell.
+		await check(chat);
+		expect(states()).toEqual([]);
+	});
+
+	it('says when it runs late, then the late answer', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const chat = publicChat();
+		const release = slowModel();
+		const pending = check(chat);
+		await vi.advanceTimersByTimeAsync(8000);
+		await pending;
+		expect(states()).toEqual(['checking', 'late']);
+		release();
+		await vi.waitFor(() => expect(states()).toEqual(['checking', 'late', 'clear']));
+	});
+
+	it('says when it failed, and when checks are paused', async () => {
+		decisions.failing = true;
+		let now = Date.now();
+		const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+		for (let i = 0; i < BREAKER_FAILURES; i++) {
+			now += BREAKER_WINDOW_MS + 1;
+			await check(publicChat());
+		}
+		expect(states()).toEqual(Array(BREAKER_FAILURES).fill(['checking', 'failed']).flat());
+		events = [];
+		await check(publicChat());
+		expect(states()).toEqual(['paused']);
+		clock.mockRestore();
+	});
+
+	it('tells nothing for what it does not check', async () => {
+		const chat = publicChat();
+		await check(chat, 'ok');
+		await check(chat);
+		events = [];
+		// Checked already (a regenerate): the earlier answer stands.
+		await check(chat);
+		expect(states()).toEqual([]);
+	});
+});
