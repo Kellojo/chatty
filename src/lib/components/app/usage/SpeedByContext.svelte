@@ -4,6 +4,8 @@
 	export interface ContextRow {
 		key: string;
 		label: string;
+		/** Smaller text under the label (e.g. the provider of a model). */
+		sublabel?: string;
 		color: string;
 		stats: ContextSpeedStats;
 	}
@@ -129,9 +131,10 @@
 				: null;
 		}
 		const { row, delta } = worst;
+		const name = row.sublabel ? `${row.label} (${row.sublabel})` : row.label;
 		return metric === 'ttft'
-			? `Steepest slowdown: ${row.label} waits ${format(delta.from.value)} for its first token (${delta.from.band.label.toLowerCase()} context) and ${format(delta.to.value)} (${delta.to.band.label}), ${delta.text}.`
-			: `Steepest drop: ${row.label} goes from ${format(delta.from.value)} tok/s (${delta.from.band.label.toLowerCase()} context) to ${format(delta.to.value)} tok/s (${delta.to.band.label}), ${delta.text}.`;
+			? `Steepest slowdown: ${name} waits ${format(delta.from.value)} for its first token (${delta.from.band.label.toLowerCase()} context) and ${format(delta.to.value)} (${delta.to.band.label}), ${delta.text}.`
+			: `Steepest drop: ${name} goes from ${format(delta.from.value)} tok/s (${delta.from.band.label.toLowerCase()} context) to ${format(delta.to.value)} tok/s (${delta.to.band.label}), ${delta.text}.`;
 	});
 </script>
 
@@ -259,6 +262,9 @@
 					></span>
 					<span class="min-w-0 flex-1 truncate font-medium" title={row.label}>{row.label}</span>
 				</div>
+				{#if row.sublabel}
+					<p class="-mt-1.5 truncate pl-4.5 text-xs text-muted-foreground">{row.sublabel}</p>
+				{/if}
 				<div class="-mt-1 flex items-center justify-between gap-3 pl-4.5">
 					<p class="text-xs tabular-nums">
 						<span class="text-muted-foreground">Short → long:</span>
@@ -320,6 +326,11 @@
 							></span>
 							<span class="truncate" title={row.label}>{row.label}</span>
 						</span>
+						{#if row.sublabel}
+							<span class="block truncate pl-4.5 text-xs font-normal text-muted-foreground"
+								>{row.sublabel}</span
+							>
+						{/if}
 					</th>
 					{#each values as cell (cell.band.index)}
 						<td

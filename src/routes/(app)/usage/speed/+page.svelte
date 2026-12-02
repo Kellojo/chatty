@@ -60,14 +60,16 @@
 			stats: p
 		}))
 	);
+	// The provider is obvious with one provider, or with one picked in the filter.
+	const modelSublabel = (m: { providerId: string | null; providerName: string | null }) =>
+		speed.providers.length > 1 && !providerFilter ? providerName(m) : undefined;
 	const modelRows = $derived<SpeedRow[]>(
 		speed.models
 			.filter((m) => !providerFilter || (m.providerId ?? '') === providerFilter)
 			.map((m) => ({
 				key: `${m.providerId ?? ''}/${m.model}`,
 				label: m.model,
-				// The provider is obvious with one provider, or with one picked in the filter.
-				sublabel: speed.providers.length > 1 && !providerFilter ? providerName(m) : undefined,
+				sublabel: modelSublabel(m),
 				color: providerColor(m.providerId),
 				stats: m
 			}))
@@ -92,6 +94,7 @@
 			.map((m) => ({
 				key: `${m.providerId ?? ''}/${m.model}`,
 				label: m.model,
+				sublabel: modelSublabel(m),
 				color: providerColor(m.providerId),
 				stats: m
 			}))

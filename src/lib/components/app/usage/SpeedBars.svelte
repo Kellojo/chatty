@@ -96,7 +96,6 @@
 		return { text: `${Math.round((1 - ratio) * 100)}% slower`, tone: 'down' };
 	}
 
-	/** Sublabel, the other figures, context and sample count, for the line under the label. */
 	/**
 	 * Two short lines under the label: what the figure rests on (context it ran at, sample
 	 * count), then the row's other two figures.
@@ -155,10 +154,10 @@
 	>
 		{#each [d.basis, d.others] as line, l (l)}
 			{#if line.length > 0}
-				<!-- Breaks only between segments, never inside one. -->
+				<!-- Breaks only after a separator (the <wbr>), never inside a segment. -->
 				<span>
 					{#each line as segment, i (i)}{#if i > 0}<span class="mx-1.5" aria-hidden="true">·</span
-							>{/if}<span class="whitespace-nowrap">{segment}</span>{/each}
+							><wbr />{/if}<span class="whitespace-nowrap">{segment}</span>{/each}
 				</span>
 			{/if}
 		{/each}
