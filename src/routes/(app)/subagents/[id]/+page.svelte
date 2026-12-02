@@ -183,6 +183,7 @@
 					timeFormat={data.timeFormat}
 					{messageTimes}
 					conversationId={subagent.id}
+					centerInViewport={false}
 					class="max-w-4xl px-4 pt-4 md:px-6"
 				/>
 			{/if}

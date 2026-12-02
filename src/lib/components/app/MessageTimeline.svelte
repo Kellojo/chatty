@@ -67,6 +67,7 @@
 		dispatchMessageId = null,
 		speech = null,
 		privacyCheck,
+		centerInViewport = true,
 		class: className
 	}: {
 		messages: UIMessage[];
@@ -92,6 +93,9 @@
 		speech?: SpeechPlayback | null;
 		/** The automatic privacy check of a message or reply, while this session saw it run. */
 		privacyCheck?: (messageId: string) => PrivacyCheck | undefined;
+		/** Centre on the window rather than the pane (the chat). Off where a header above
+		 *  the timeline stays centred on the pane, so the two line up. */
+		centerInViewport?: boolean;
 		class?: string;
 	} = $props();
 
@@ -142,7 +146,11 @@
 </script>
 
 <div
-	class={cn('mx-auto flex w-full max-w-3xl center-in-viewport flex-col gap-6 px-4 py-6', className)}
+	class={cn(
+		'mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6',
+		centerInViewport && 'center-in-viewport',
+		className
+	)}
 >
 	{#each messages as message, index (message.id)}
 		{@const status = messageStatus(message)}
