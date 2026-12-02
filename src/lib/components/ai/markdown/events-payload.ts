@@ -1,12 +1,12 @@
 /**
  * Payload parsing for the ```events widget: concerts, festivals, games,
- * shows… anything with a date. Times are kept as the wall-clock time at the
+ * shows, calendar entries… anything with a date. Times are kept as the wall-clock time at the
  * venue: `2026-11-14T20:00` stays 20:00, while an instant with an offset
  * (`…Z`, `…+01:00`) is shown in the payload's `timeZone` (or the viewer's).
  */
 
 import { inlineImageUrl } from './image-url.js';
-import { isoDay } from './mealplan-payload.js';
+import { addDays, isoDay } from './mealplan-payload.js';
 
 export type EventStatus = 'soldout' | 'few' | 'cancelled' | 'postponed' | 'free';
 
@@ -29,9 +29,16 @@ export type EventItem = {
 	/** Only when the payload says so: a missing time means "unknown", not "all day". */
 	allDay: boolean;
 	notes: string | null;
+	/** The calendar an entry belongs to ("Work", "Family"), from a calendar tool. */
+	calendar: string | null;
+	/** The calendar's color as `#rrggbb`, drawn as a bar beside the entry. */
+	color: string | null;
 };
 
-export type EventMonth = { key: string; events: EventItem[] };
+/** Events starting on one day, so a busy day shows its date once. */
+export type EventDay = { date: string; events: EventItem[] };
+
+export type EventMonth = { key: string; days: EventDay[] };
 
 export type EventList = {
 	title: string | null;
@@ -42,7 +49,7 @@ export type EventList = {
 	timeZone: string | null;
 };
 
-const MAX_EVENTS = 30;
+const MAX_EVENTS = 50;
 const MAX_LINEUP = 6;
 
 const rec = (v: unknown): Record<string, unknown> | null =>
@@ -57,6 +64,16 @@ const str = (v: unknown): string | null =>
 function webUrl(v: unknown): string | null {
 	const s = str(v);
 	return s && URL.canParse(s) && /^https?:$/.test(new URL(s).protocol) ? new URL(s).href : null;
+}
+
+const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i;
+
+/** A hex color (`#abc`, `#aabbcc`, alpha ignored), normalized to `#aabbcc`. */
+export function hexColor(v: unknown): string | null {
+	const m = typeof v === 'string' ? HEX_RE.exec(v.trim()) : null;
+	if (!m) return null;
+	const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+	return `#${hex.toLowerCase()}`;
 }
 
 const TIME_RE = /^(\d{1,2}):(\d{2})/;
@@ -135,15 +152,20 @@ function parseEvent(v: unknown, i: number, timeZone: string | undefined): EventI
 	const title = str(e.title) ?? str(e.name);
 	const start = parseMoment(e.start ?? e.date ?? e.startDate, timeZone);
 	if (!title || !start) return null;
+	const allDay = e.allDay === true || e.isAllDay === true;
 	// A separate `time` field ("20:00") completes a date-only start.
-	if (!start.time && e.allDay !== true) start.time = hhmm(e.time ?? e.startTime);
-	if (e.allDay === true) start.time = null;
+	if (!start.time && !allDay) start.time = hhmm(e.time ?? e.startTime);
+	if (allDay) start.time = null;
 	let end = parseMoment(e.end ?? e.endDate, timeZone);
+	// All-day ends are often exclusive (`end` = the next midnight): keep the last day.
+	if (allDay && end?.time === '00:00') end = { date: addDays(end.date, -1), time: null };
+	else if (allDay && end) end.time = null;
 	if (!end && hhmm(e.endTime)) end = { date: start.date, time: hhmm(e.endTime) };
 	if (end && (end.date < start.date || (end.date === start.date && end.time === start.time)))
 		end = null;
 	const venueRec = rec(e.venue) ?? rec(e.location);
 	const price = str(e.price);
+	const calendarRec = rec(e.calendar);
 	return {
 		key: str(e.id) ?? `${start.date}-${i}`,
 		title,
@@ -160,8 +182,10 @@ function parseEvent(v: unknown, i: number, timeZone: string | undefined): EventI
 		price,
 		status: statusOf(e.status, price),
 		doors: hhmm(e.doors),
-		allDay: e.allDay === true,
-		notes: str(e.notes) ?? str(e.description)
+		allDay,
+		notes: str(e.notes) ?? str(e.description),
+		calendar: str(calendarRec?.title) ?? str(calendarRec?.name) ?? str(e.calendar),
+		color: hexColor(e.color ?? calendarRec?.color)
 	};
 }
 
@@ -191,8 +215,10 @@ export function parseEvents(code: string, viewerTimeZone?: string): EventList | 
 	const months: EventMonth[] = [];
 	for (const event of events) {
 		const key = event.start.date.slice(0, 7);
-		if (months.at(-1)?.key !== key) months.push({ key, events: [] });
-		months.at(-1)!.events.push(event);
+		if (months.at(-1)?.key !== key) months.push({ key, days: [] });
+		const days = months.at(-1)!.days;
+		if (days.at(-1)?.date !== event.start.date) days.push({ date: event.start.date, events: [] });
+		days.at(-1)!.events.push(event);
 	}
 	return { title: str(root?.title), events, months, total: all.length, timeZone: venueZone };
 }

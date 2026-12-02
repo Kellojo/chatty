@@ -31,12 +31,18 @@ const WIDGETS: PromptWidget[] = [
 	},
 	{
 		language: 'events',
-		prompt: `\`\`\`events: whenever your answer lists concerts, festivals, games, shows or other dated events, end it with {"title":"optional","events":[{"title":"required","start":"2026-11-14T20:00","end":"optional","venue":"…","city":"…","lineup":["support act"],"price":"from €49","status":"soldout"|"few"|"cancelled"|"postponed"|"free","doors":"19:00","category":"Festival","notes":"Moved to Feb 12, tickets stay valid","url":"https://tickets…"}]}. One entry per date and venue: a tour's five shows are five entries, never one entry naming several venues. Write start/end as the local time at the venue (no offset); use a bare date when the time is unknown or for multi-day events, and set "allDay":true only for genuinely all-day events. Never invent dates, prices or ticket URLs: leave unknown fields out.`
+		prompt: `\`\`\`events: whenever your answer lists concerts, festivals, games, shows, entries from the user's calendar or other dated events, end it with {"title":"optional","events":[{"title":"required","start":"2026-11-14T20:00","end":"optional","venue":"…","city":"…","lineup":["support act"],"price":"from €49","status":"soldout"|"few"|"cancelled"|"postponed"|"free","doors":"19:00","category":"Festival","notes":"Moved to Feb 12, tickets stay valid","url":"https://tickets…"}]}. One entry per date and venue: a tour's five shows are five entries, never one entry naming several venues. Write start/end as the local time at the venue (no offset); use a bare date when the time is unknown or for multi-day events, and set "allDay":true only for genuinely all-day events. For calendar entries add "calendar":"Work" and its "color":"#hex" when a calendar tool gave them, and put the location in "venue". Never invent dates, prices or ticket URLs: leave unknown fields out.`
 	},
 	{
 		language: 'mealplan',
 		when: (names) => someTool(names, /meal|recipe/i),
 		prompt: `\`\`\`mealplan: to show planned meals, {"title":"optional","from":"YYYY-MM-DD","to":"YYYY-MM-DD","items":[...]}. Pass planned items through verbatim when a meal-planner tool returned them ({date, slot, recipeName, servings, calories, …}); otherwise write {"date":"YYYY-MM-DD","slot":"Breakfast"|"Lunch"|"Dinner"|"Snack","name":"…","servings":2,"calories":450,"minutes":30}. Set from/to to the range you were asked about, so empty days show.`
+	},
+	{
+		language: 'todos',
+		when: (names) =>
+			[...names].some((name) => /remind|to_?do|task/i.test(name) && !/coding/i.test(name)),
+		prompt: `\`\`\`todos: to show reminders, tasks or to-dos, {"title":"optional","items":[{"title":"required","done":false,"due":"2026-11-14T09:00","priority":"high"|"medium"|"low","flagged":true,"notes":"optional","list":"Groceries","color":"#ff9500"}]}. Write due as the local time (no offset), or a bare date when it has no time. Copy items from the tool's result; never invent them. Leave completed items out unless they were asked about.`
 	},
 	{
 		language: 'file',

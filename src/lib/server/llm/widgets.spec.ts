@@ -13,6 +13,12 @@ describe('widgetsPrompt', () => {
 		expect(fences(widgetsPrompt(['add_to_plan', 'fetch']))).not.toContain('mealplan');
 	});
 
+	it('lists the todos widget when a reminders or task tool exists', () => {
+		expect(fences(widgetsPrompt(['apple__reminders']))).toContain('todos');
+		expect(fences(widgetsPrompt(['list_tasks']))).toContain('todos');
+		expect(fences(widgetsPrompt(['propose_coding_task', 'fetch']))).not.toContain('todos');
+	});
+
 	it('lists the file widget when the model can write workspace files', () => {
 		expect(fences(widgetsPrompt(['fs_write']))).toContain('file');
 		expect(fences(widgetsPrompt(['code_exec']))).toContain('file');

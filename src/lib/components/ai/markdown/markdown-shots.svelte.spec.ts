@@ -343,6 +343,63 @@ const WIDGETS_D = [
 			},
 			{ title: 'Jazzfest', start: '2026-11-20', end: '2026-11-22' }
 		]
+	}),
+	fence('events', {
+		title: 'Today',
+		events: [
+			{
+				title: 'Standup',
+				start: '2026-11-09T09:00',
+				end: '2026-11-09T09:15',
+				calendar: 'Work',
+				color: '#1badf8'
+			},
+			{
+				title: 'Design review',
+				start: '2026-11-09T10:30',
+				end: '2026-11-09T11:30',
+				venue: 'Room 4.12',
+				calendar: 'Work',
+				color: '#1badf8'
+			},
+			{
+				title: 'Dinner with Sam',
+				start: '2026-11-09T19:00',
+				venue: 'Lokal',
+				calendar: 'Family',
+				color: '#34c759'
+			},
+			{
+				title: 'Birthday: Laura',
+				start: '2026-11-10',
+				allDay: true,
+				calendar: 'Birthdays',
+				color: '#a2845e'
+			}
+		]
+	}),
+	fence('todos', {
+		items: [
+			{
+				title: 'Call the landlord',
+				due: '2026-11-06',
+				priority: 'high',
+				list: 'Personal',
+				color: '#ff9500'
+			},
+			{
+				title: 'Book flights to Lisbon',
+				due: '2026-11-12T18:00',
+				flagged: true,
+				notes: 'Check TAP and easyJet',
+				list: 'Personal',
+				color: '#ff9500'
+			},
+			{ title: 'Renew passport', list: 'Personal', color: '#ff9500' },
+			{ title: 'Pay electricity bill', done: true, list: 'Personal', color: '#ff9500' },
+			{ title: 'Oat milk', list: 'Groceries', color: '#34c759' },
+			{ title: 'Coffee beans', priority: 5, list: 'Groceries', color: '#34c759' }
+		]
 	})
 ].join('\n\n');
 

@@ -16,6 +16,7 @@
 	import AgentWidget from './agent-widget.svelte';
 	import MealplanWidget from './mealplan-widget.svelte';
 	import EventsWidget from './events-widget.svelte';
+	import TodosWidget from './todos-widget.svelte';
 	import { createCachedCodePlugin, streamdownHighlighter } from './code-highlight.js';
 	import { ALLOWED_IMAGE_PREFIXES } from './image-url.js';
 
@@ -63,7 +64,8 @@
 			{ language: 'memory', component: MemoryWidget },
 			{ language: 'agent', component: AgentWidget },
 			{ language: 'mealplan', component: MealplanWidget },
-			{ language: 'events', component: EventsWidget }
+			{ language: 'events', component: EventsWidget },
+			{ language: 'todos', component: TodosWidget }
 		]
 	};
 

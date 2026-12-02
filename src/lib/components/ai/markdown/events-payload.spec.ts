@@ -50,6 +50,32 @@ describe('events-payload', () => {
 		expect(list?.events[0].end).toBeNull();
 	});
 
+	it('reads calendar fields, groups by day and trims exclusive all-day ends', () => {
+		const list = parseEvents(
+			JSON.stringify([
+				{
+					title: 'Trip',
+					start: '2026-11-10',
+					end: '2026-11-12T00:00',
+					allDay: true,
+					color: '#F0A'
+				},
+				{ title: 'A', start: '2026-11-09T09:00', calendar: { name: 'Work', color: '#1badf8ff' } },
+				{ title: 'B', start: '2026-11-09T12:00', color: 'red' }
+			])
+		);
+		expect(list?.events[0]).toMatchObject({ calendar: 'Work', color: '#1badf8' });
+		expect(list?.events[1].color).toBeNull();
+		expect(list?.events[2]).toMatchObject({
+			color: '#ff00aa',
+			end: { date: '2026-11-11', time: null }
+		});
+		expect(list?.months[0].days.map((d) => [d.date, d.events.length])).toEqual([
+			['2026-11-09', 2],
+			['2026-11-10', 1]
+		]);
+	});
+
 	it('rejects payloads without a usable event', () => {
 		expect(parseEvents('nope')).toBeNull();
 		expect(parseEvents('[]')).toBeNull();
