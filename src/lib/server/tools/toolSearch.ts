@@ -225,7 +225,10 @@ export interface ToolSearchSetup {
 	activeTools: () => string[] | undefined;
 	/** The tools whose definitions are in the prompt right now (for the prompt breakdown). */
 	promptTools: () => Record<string, Tool>;
-	/** Pass to `convertToModelMessages` so earlier search results replay the same way. */
+	/**
+	 * Every tool, for `convertToModelMessages`: earlier results then replay
+	 * through their tool's `toModelOutput`, exactly as the model first saw them.
+	 */
 	historyTools: Record<string, Tool>;
 	/**
 	 * For `experimental_repairToolCall`: a call to a deferred tool that is not
@@ -248,7 +251,7 @@ export function withToolSearch(
 			tools,
 			activeTools: () => undefined,
 			promptTools: () => tools,
-			historyTools: {},
+			historyTools: tools,
 			repairToolCall: undefined
 		};
 	}
@@ -321,7 +324,7 @@ export function withToolSearch(
 			const names = opts.native ? [...core, SEARCH_TOOLS_NAME] : visible();
 			return Object.fromEntries(names.map((name) => [name, sent[name]]));
 		},
-		historyTools: { [SEARCH_TOOLS_NAME]: search },
+		historyTools: { ...tools, [SEARCH_TOOLS_NAME]: search },
 		// Anthropic only lets the model call tools it loaded, so only the
 		// activeTools path can see calls to tools that are not loaded yet.
 		repairToolCall: opts.native

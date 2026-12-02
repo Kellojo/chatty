@@ -306,6 +306,58 @@ describe('handleChatRequest', () => {
 		closeDb();
 	});
 
+	it('replays an earlier MCP tool result as the model first saw it', async () => {
+		const db = getDb();
+		const conversation = seed(db);
+		const first = await handleChatRequest('u1', {
+			conversationId: conversation.id,
+			message: { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'list them' }] }
+		});
+		await first.text();
+		await new Promise((r) => setTimeout(r, 50));
+		const assistant1 = listMessages(db, conversation.id).find((m) => m.role === 'assistant')!;
+		// A result of an MCP tool this turn doesn't have (its server is gone).
+		const toolPart = {
+			type: 'dynamic-tool',
+			toolName: 'list_items',
+			toolCallId: 'call-mcp-1',
+			state: 'output-available',
+			input: {},
+			output: {
+				content: [{ type: 'text', text: 'ITEM-TEXT' }],
+				structuredContent: { items: ['STRUCTURED-COPY'] },
+				isError: false
+			},
+			toolMetadata: { clientName: 'ai-sdk-mcp-client', toolName: 'list_items' }
+		};
+		db.prepare('UPDATE messages SET parts = ? WHERE id = ?').run(
+			JSON.stringify([toolPart, { type: 'text', text: 'Here they are.' }]),
+			assistant1.id
+		);
+
+		const res = await handleChatRequest('u1', {
+			conversationId: conversation.id,
+			message: { id: 'msg-2', role: 'user', parts: [{ type: 'text', text: 'and now?' }] }
+		});
+		await res.text();
+		await new Promise((r) => setTimeout(r, 50));
+
+		const prompt = registry.__getLastPrompt() as {
+			role: string;
+			content: { type: string; toolCallId?: string; output?: unknown }[];
+		}[];
+		const result = prompt
+			.filter((m) => m.role === 'tool')
+			.flatMap((m) => m.content)
+			.find((p) => p.toolCallId === 'call-mcp-1');
+		expect(result?.output).toEqual({
+			type: 'content',
+			value: [{ type: 'text', text: 'ITEM-TEXT' }]
+		});
+		expect(JSON.stringify(prompt)).not.toContain('STRUCTURED-COPY');
+		closeDb();
+	});
+
 	it('rejects with 400 when branchFrom references an unknown message', async () => {
 		const db = getDb();
 		const conversation = seed(db);

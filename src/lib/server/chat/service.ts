@@ -99,6 +99,7 @@ import { isRetryableModelError, resolveRefTargets } from '../llm/mapped.js';
 import { buildSystemPromptParts } from '../llm/systemPrompt.js';
 import { estimateMessagesChars, estimateToolChars } from '../llm/promptBreakdown.js';
 import { withAnthropicPromptCache } from '../llm/promptCache.js';
+import { replayHistoryTools } from '../tools/replayTools.js';
 import { resolveSkill } from '../skills/scanner.js';
 import { buildTools } from '../tools/registry.js';
 import {
@@ -1328,7 +1329,7 @@ export async function runChatTurn(
 					// providers reject, so they are left out of the prompt.
 					const modelMessages = await convertToModelMessages(promptHistory, {
 						ignoreIncompleteToolCalls: true,
-						tools: toolSearch.historyTools
+						tools: replayHistoryTools(promptHistory, toolSearch.historyTools)
 					});
 					const prompt =
 						providerType === 'anthropic'

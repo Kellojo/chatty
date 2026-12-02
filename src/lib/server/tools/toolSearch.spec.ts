@@ -11,6 +11,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { withAnthropicPromptCache } from '../llm/promptCache.js';
+import { mcpResultToModelOutput } from './replayTools.js';
 import {
 	DEFER_MIN_CHARS,
 	deferredToolsPrompt,
@@ -311,6 +312,65 @@ describe('withToolSearch', () => {
 			.flatMap((m) => m.content)
 			.find((part) => part.type === 'tool_result');
 		expect(result?.content).toEqual([{ type: 'tool_reference', tool_name: 'get_weather' }]);
+	});
+});
+
+describe('withToolSearch historyTools', () => {
+	const result = {
+		content: [{ type: 'text', text: 'hi' }],
+		structuredContent: { x: 1 },
+		isError: false
+	};
+
+	function mcpCatalog(deferred: string[]): ToolCatalog {
+		const base = catalog();
+		const fetch = tool({
+			description: 'Fetch a URL',
+			inputSchema: z.object({ q: z.string() }),
+			execute: async () => result,
+			toModelOutput: mcpResultToModelOutput
+		}) as Tool;
+		return { ...base, tools: { ...base.tools, fetch }, deferred: new Set(deferred) };
+	}
+
+	function historyWith(type: string, output: unknown): UIMessage[] {
+		return [
+			{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+			{
+				id: 'a1',
+				role: 'assistant',
+				parts: [
+					{ type, toolCallId: 'c1', state: 'output-available', input: { q: 'x' }, output }
+				] as UIMessage['parts']
+			}
+		];
+	}
+
+	async function replayedOutput(setup: ReturnType<typeof withToolSearch>, h: UIMessage[]) {
+		const messages = await convertToModelMessages(h, { tools: setup.historyTools });
+		const part = messages.find((m) => m.role === 'tool')?.content[0];
+		return part?.type === 'tool-result' ? part.output : undefined;
+	}
+
+	it.each([
+		['without deferred tools', [] as string[]],
+		['with deferred tools', ['get_weather', 'fetch']]
+	])('replays tool results through their toModelOutput (%s)', async (_label, deferred) => {
+		const setup = withToolSearch(mcpCatalog(deferred), { native: false, loaded: new Set() });
+		expect(await replayedOutput(setup, historyWith('tool-fetch', result))).toEqual({
+			type: 'content',
+			value: [{ type: 'text', text: 'hi' }]
+		});
+	});
+
+	it('replays non-native search results as the JSON the model saw', async () => {
+		const setup = withToolSearch(catalog(), { native: false, loaded: new Set() });
+		const output = { loaded: [{ name: 'get_weather', server: 'weather', description: '' }] };
+		expect(Object.hasOwn(setup.historyTools, SEARCH_TOOLS_NAME)).toBe(true);
+		expect(await replayedOutput(setup, historyWith(`tool-${SEARCH_TOOLS_NAME}`, output))).toEqual({
+			type: 'json',
+			value: output
+		});
 	});
 });
 
