@@ -4,7 +4,6 @@
 	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
 	import GitPullRequestCreateIcon from '@lucide/svelte/icons/git-pull-request-create';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import { canCreatePullRequest, pullRequestNumber } from '$lib/coding-task-details.js';
 	import type { CodingConversation } from '$lib/coding-environments.js';
 	import type { CodingBrowserActivity } from '$lib/coding-preview.js';
@@ -33,7 +32,7 @@
 		environmentName?: string | null;
 		/** Asks the agent to commit, push and open a pull request. */
 		oncreatepr?: () => void;
-		/** The model/permissions dialog; bindable so the phone ⋯ menu can open it. */
+		/** The model/permissions dialog; bindable so the ⋯ menu can open it. */
 		settingsOpen?: boolean;
 		/** The browser preview; bindable so the phone ⋯ menu can open it. */
 		previewOpen?: boolean;
@@ -142,21 +141,9 @@
 			{/if}
 		</div>
 	</div>
-	<!-- Quiet icons first, then the actions. On phones only the PR stays; settings and
-	     the preview move into the ⋯ menu. -->
+	<!-- Quiet icons first, then the actions. On phones only the PR stays; the preview moves
+	     into the ⋯ menu. Model and permissions is rarely changed, so it lives there always. -->
 	<div class="ml-auto flex shrink-0 items-center gap-1">
-		{#if coding.environmentId}
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="text-muted-foreground hover:text-foreground max-sm:hidden"
-				title="Model and permissions"
-				aria-label="Change the model and permissions"
-				onclick={() => (settingsOpen = true)}
-			>
-				<SlidersHorizontalIcon />
-			</Button>
-		{/if}
 		{#if hasThread}
 			<Button
 				variant="ghost"

@@ -79,7 +79,7 @@
 		onhandoff?: () => void;
 		/** Shown on phones, where the header keeps only the title and this menu. */
 		oncreatepr?: () => void;
-		/** Coding tasks on phones: the header's model/permissions button. */
+		/** Coding tasks: opens the model/permissions dialog. */
 		onsettings?: () => void;
 		/** Coding tasks on phones: the header's browser preview button. */
 		onpreview?: () => void;
@@ -470,12 +470,6 @@
 					Create pull request
 				</DropdownMenu.Item>
 			{/if}
-			{#if onsettings}
-				<DropdownMenu.Item onSelect={onsettings}>
-					<SlidersHorizontalIcon class="size-4" />
-					Model and permissions
-				</DropdownMenu.Item>
-			{/if}
 			{#if onpreview}
 				<DropdownMenu.Item onSelect={onpreview}>
 					<AppWindowIcon class="size-4" />
@@ -488,13 +482,20 @@
 					Hand off to coding agent
 				</DropdownMenu.Item>
 			{/if}
-			{#if oncreatepr || onsettings || onpreview || onhandoff}
+			{#if oncreatepr || onpreview || onhandoff}
 				<DropdownMenu.Separator />
 			{/if}
 		{/if}
 
 		{#if coding}
 			<CodingTaskDetails {coding} {environmentName} />
+			{#if onsettings}
+				<!-- Rarely changed, so it lives here rather than in the header. -->
+				<DropdownMenu.Item onSelect={onsettings}>
+					<SlidersHorizontalIcon class="size-4" />
+					Model and permissions
+				</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Separator />
 		{/if}
 		{#if conversation.agentId}
