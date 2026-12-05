@@ -70,13 +70,9 @@ const SCENARIOS: Scenario[] = [
 		]
 	},
 	{
-		id: 'skills-meeting-notes',
+		id: 'skills-list',
 		servers: ['skills'],
-		turns: [
-			'Which skills do you have available? Then turn these raw notes into proper meeting notes: ' +
-				'"sync w/ anna + tom 11/16. db migration slipping, tom thinks 2 more wks. anna to ask ops re downtime window. ' +
-				'decided: freeze schema changes until migration done. me: update roadmap doc by fri. next sync thu."'
-		]
+		turns: ['Which skills do you have available? Give me a one-line summary of what each one does.']
 	},
 	{
 		id: 'agents-create',
