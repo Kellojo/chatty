@@ -71,8 +71,10 @@
 
 	// Project and branch take what's left of the row. On phones they split it, the project a
 	// little more since branch names are already shortened. Wider up they keep their natural
-	// width and truncate only once the row runs out.
-	const flexChip = 'min-w-24 max-sm:basis-0 max-sm:justify-start';
+	// width and truncate only once the row runs out. The phone minimum is sized so an
+	// environment chip, both of these and the icon-only permissions chip fit one row;
+	// otherwise the permissions icon wraps onto a line of its own.
+	const flexChip = 'min-w-24 max-sm:min-w-20 max-sm:basis-0 max-sm:justify-start';
 
 	const AutonomyIcon = $derived(AUTONOMY_ICONS[task.autonomy]);
 	// Same look as a chip, minus the hover/open affordances (for non-interactive states).
@@ -176,7 +178,7 @@
 			onValueChange={(v) => void task.selectEnvironment(v)}
 		>
 			<Select.Trigger
-				class={[chip, 'max-w-40 shrink-0']}
+				class={[chip, 'max-w-40 shrink-0 max-sm:max-w-28']}
 				{disabled}
 				aria-label="Environment: {task.environment?.name ?? 'none'}"
 				title="Where the coding agent runs"
