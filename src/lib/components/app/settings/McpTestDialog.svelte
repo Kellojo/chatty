@@ -1,7 +1,10 @@
 <script lang="ts" module>
 	export interface McpTestResult {
 		ok: boolean;
-		tools: { name: string; description?: string }[];
+		/** `tokens`: estimated prompt tokens of the tool's definition. */
+		tools: { name: string; description?: string; tokens?: number }[];
+		/** Estimated prompt tokens of all the server's tool definitions. */
+		tokens?: number;
 		error?: string;
 	}
 
@@ -37,6 +40,7 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { fadeWhenScrollable } from '$lib/fade-when-scrollable.js';
+	import { formatTokens } from './McpContextBar.svelte';
 
 	let {
 		open = $bindable(false),
@@ -61,6 +65,8 @@
 	let searchInput = $state<HTMLInputElement | null>(null);
 	let query = $state('');
 	let selected = $state<string | null>(null);
+	/** The name grid's own height: an open detail keeps up to 10rem of it visible, never more. */
+	let gridHeight = $state(0);
 
 	// A fresh result starts unfiltered, with nothing selected.
 	$effect.pre(() => {
@@ -81,6 +87,10 @@
 	// A tool the search hides closes with it.
 	const detail = $derived(selected ? filtered.find((t) => t.name === selected) : undefined);
 	const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+	/** What the tool definitions add to a prompt that loads them. */
+	const tokenTotal = $derived(result?.ok && tools.length ? result.tokens : undefined);
+	/** The costliest tool's tokens, which fills a chip's cost bar. */
+	const maxToolTokens = $derived(Math.max(0, ...tools.map((t) => t.tokens ?? 0)));
 	// Loading is sized from the expected count, so the dialog doesn't jump when tools arrive.
 	// Big lists hang from the top, so a search that shortens them only moves the bottom edge.
 	// A failure sizes to its message instead.
@@ -93,7 +103,9 @@
 		!result
 			? 'Testing connection'
 			: result.ok
-				? `Connected. ${plural(tools.length, 'tool')} available.`
+				? `Connected. ${plural(tools.length, 'tool')} available${
+						tokenTotal ? `, about ${plural(tokenTotal, 'token')} of definitions` : ''
+					}.`
 				: `Couldn't connect. ${result.error ?? ''}`
 	);
 	/** What to check, by the kind of failure. */
@@ -128,10 +140,12 @@
 		`animate-pulse rounded bg-foreground/8 motion-reduce:animate-none ${size}`;
 </script>
 
-{#snippet description(text: string)}
+<!-- `atomic`: in a one-line truncated row, a code span is dropped whole by the ellipsis instead of cut inside its chip. -->
+{#snippet description(text: string, atomic = false)}
 	{#each segments(text) as seg, i (i)}{#if seg.code}<code
-				class="rounded bg-foreground/8 px-1 font-mono text-[11px] text-foreground/85"
-				>{seg.text}</code
+				class="rounded bg-foreground/8 px-1 font-mono text-[11px] text-foreground/85 {atomic
+					? 'inline-block'
+					: ''}">{seg.text}</code
 			>{:else}{seg.text}{/if}{/each}
 {/snippet}
 
@@ -216,6 +230,12 @@
 			<p class="min-w-0 flex-1">
 				{#if !result}
 					<span class="font-medium">Connecting…</span>
+					{#if expectedTools}
+						<!-- Holds the token line's place on phones, so the pill doesn't grow. -->
+						<span class="flex h-5 items-center sm:hidden" aria-hidden="true"
+							><span class={bone('h-2.5 w-40')}></span></span
+						>
+					{/if}
 				{:else if result.ok}
 					<span class="font-medium">{busy ? 'Testing again…' : 'Connected'}</span>
 					<span class="text-foreground/80 tabular-nums">
@@ -224,7 +244,13 @@
 							: tools.length
 								? plural(tools.length, 'tool')
 								: 'no tools'}</span
-					>{#if prefix}<span class="text-muted-foreground max-sm:hidden">
+					>{#if tokenTotal}<!-- Inline where there's room; its own line on phones. --><span
+							class="text-muted-foreground max-sm:hidden">&nbsp;·&nbsp;</span
+						><span
+							class="whitespace-nowrap text-foreground/80 tabular-nums max-sm:block"
+							title="Estimated, added to a prompt that loads these tools"
+							>≈&nbsp;{formatTokens(tokenTotal)} tokens of tool definitions</span
+						>{/if}{#if prefix}<span class="text-muted-foreground max-sm:hidden">
 							&nbsp;· all start with <code class="font-mono text-[12.5px] text-foreground/80"
 								>{prefix}</code
 							></span
@@ -290,32 +316,55 @@
 				{:else}
 					<div
 						{@attach fadeWhenScrollable}
-						class="{detail
-							? 'min-h-40'
-							: 'min-h-0'} overflow-y-auto data-more-below:[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
+						style:min-height={detail ? `${Math.min(160, gridHeight)}px` : undefined}
+						class="min-h-0 overflow-y-auto data-more-below:[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
 					>
-						<ul class="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4" aria-label="Tools">
+						<ul
+							bind:clientHeight={gridHeight}
+							class="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4"
+							aria-label="Tools"
+						>
 							{#each filtered as tool (tool.name)}
 								{@const active = selected === tool.name}
 								<li class="min-w-0">
 									<button
 										type="button"
-										class="flex h-8 w-full items-center rounded-lg border px-2.5 text-left font-mono text-[12.5px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none {active
+										class="relative flex h-8 w-full items-center overflow-hidden rounded-lg border px-2.5 text-left font-mono text-[12.5px] transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none {active
 											? 'border-primary/70 bg-primary/12 text-foreground ring-1 ring-primary/40'
 											: 'bg-muted/30 text-foreground/85 hover:bg-muted/70'}"
 										aria-pressed={active}
 										aria-controls="mcp-tool-detail"
-										title={summary(tool.description) || tool.name}
+										title={[
+											summary(tool.description) || tool.name,
+											tool.tokens && `≈ ${formatTokens(tool.tokens)} tokens`
+										]
+											.filter(Boolean)
+											.join(' · ')}
 										onclick={() => (selected = active ? null : tool.name)}
 									>
 										<span class="truncate"
 											>{prefix ? tool.name.slice(prefix.length) : tool.name}</span
-										>
+										>{#if tool.tokens}<span class="sr-only"
+												>, about {plural(tool.tokens, 'token')}</span
+											>{/if}
+										{#if tool.tokens && maxToolTokens}
+											<!-- Its share of the costliest tool, to spot the heavy ones at a glance. -->
+											<span
+												class="absolute bottom-0 left-0 h-[3px] bg-foreground/50"
+												style:width="{(tool.tokens / maxToolTokens) * 100}%"
+												aria-hidden="true"
+											></span>
+										{/if}
 									</button>
 								</li>
 							{/each}
 						</ul>
 					</div>
+					{#if maxToolTokens && !detail}
+						<p class="shrink-0 text-xs text-muted-foreground">
+							Bars show each tool's token cost. Select a tool to see its count.
+						</p>
+					{/if}
 				{/if}
 				{#if detail}
 					<section
@@ -327,6 +376,12 @@
 							<h3 class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium">
 								{detail.name}
 							</h3>
+							{#if detail.tokens}
+								<span
+									class="shrink-0 text-xs whitespace-nowrap text-foreground/80 tabular-nums"
+									title="Estimated prompt tokens">≈ {formatTokens(detail.tokens)} tokens</span
+								>
+							{/if}
 							<button
 								type="button"
 								class="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -354,15 +409,24 @@
 					<li
 						class="flex min-h-15 flex-col justify-center gap-0.5 border-b px-3 py-2.5 last:border-b-0"
 					>
-						<span class="font-mono text-[13px] leading-5 font-medium wrap-break-word"
-							>{tool.name}</span
-						>
+						<div class="flex items-baseline gap-2">
+							<span
+								class="min-w-0 flex-1 font-mono text-[13px] leading-5 font-medium wrap-break-word"
+								>{tool.name}</span
+							>
+							{#if tool.tokens}
+								<span
+									class="shrink-0 text-xs whitespace-nowrap text-foreground/80 tabular-nums"
+									title="Estimated prompt tokens">≈ {formatTokens(tool.tokens)} tokens</span
+								>
+							{/if}
+						</div>
 						{#if tool.description}
 							<p
 								class="truncate text-xs leading-4 text-muted-foreground"
 								title={summary(tool.description)}
 							>
-								{@render description(tool.description)}
+								{@render description(tool.description, true)}
 							</p>
 						{:else}
 							<p class="text-xs leading-4 text-muted-foreground/70 italic">No description</p>

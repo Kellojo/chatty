@@ -210,11 +210,15 @@ async function connectStdio(row: McpServerRow): Promise<ServerConnection> {
 export interface TestConnectionTool {
 	name: string;
 	description?: string;
+	/** Estimated prompt tokens of this tool's definition. */
+	tokens: number;
 }
 
 export interface TestConnectionResult {
 	ok: boolean;
 	tools: TestConnectionTool[];
+	/** Estimated prompt tokens of all the server's tool definitions. */
+	tokens?: number;
 	error?: string;
 }
 
@@ -241,8 +245,10 @@ export async function testConnection(
 				ok: true,
 				tools: Object.entries(tools).map(([name, tool]) => ({
 					name,
-					description: typeof tool.description === 'string' ? tool.description : undefined
-				}))
+					description: typeof tool.description === 'string' ? tool.description : undefined,
+					tokens: estimateToolTokens({ [name]: tool })
+				})),
+				tokens: estimateToolTokens(tools)
 			};
 		} finally {
 			await conn.close();
