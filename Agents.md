@@ -2,7 +2,6 @@
 
 ## Hard rules
 
-- Never start the dev server yourself — ask the user to run it (or confirm it's already running).
 - Keep the codebase clean and well-architected; be conservative with bigger changes.
 - Use async `fs` methods (`node:fs/promises`) in new code.
 - Package manager is **pnpm** (`.npmrc` has `engine-strict=true`; `pnpm-workspace.yaml` pins build allowlist for `better-sqlite3`/`esbuild`). Don't use npm/yarn for installs.

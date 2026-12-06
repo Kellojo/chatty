@@ -80,6 +80,8 @@
 			return streaming;
 		},
 		missingToolResult: () => false,
+		issueFor: () => undefined,
+		claimIssue: () => () => {},
 		runAction(action, label) {
 			if (streaming) return;
 			const steps =

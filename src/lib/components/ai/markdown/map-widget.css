@@ -1,44 +1,107 @@
+/* A place's pin: the same numbered disc as its row in the list (foreground disc,
+   background-coloured number), lifted off the tiles by a card-coloured ring. */
+.map-widget-marker {
+	background: none;
+	border: 0;
+	outline: none;
+}
+
 .map-widget-pin {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 28px;
-	height: 28px;
-	margin: 2px;
-	border-radius: 50% 50% 50% 0;
-	background: var(--primary);
-	border: 2px solid var(--background);
-	box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
-	transform: rotate(-45deg);
-}
-
-.map-widget-pin > span {
-	transform: rotate(45deg);
-	color: var(--primary-foreground);
-	font-size: 12px;
-	font-weight: 600;
+	width: 24px;
+	height: 24px;
+	border-radius: 9999px;
+	background: var(--foreground);
+	color: var(--background);
+	font-size: 11px;
+	font-weight: 700;
 	line-height: 1;
 	font-variant-numeric: tabular-nums;
+	box-shadow:
+		0 0 0 2px var(--card),
+		0 2px 6px rgb(0 0 0 / 0.35);
+	transition:
+		transform 150ms ease-out,
+		background-color 150ms ease-out,
+		box-shadow 150ms ease-out;
 }
 
-/* A route's line (`route: true`): straight hops in the order given, under the pins. */
+/* The picked or hovered place: rose, larger, with a soft halo (its row is rose too). */
+.map-widget-pin.is-active {
+	--map-widget-rose: var(--color-rose-600, oklch(0.586 0.253 17.585));
+	background: var(--map-widget-rose);
+	color: #fff;
+	transform: scale(1.25);
+	box-shadow:
+		0 0 0 2px var(--card),
+		0 0 0 5px color-mix(in oklab, var(--map-widget-rose) 26%, transparent),
+		0 4px 12px rgb(0 0 0 / 0.4);
+}
+
+.dark .map-widget-pin.is-active {
+	--map-widget-rose: var(--color-rose-500, oklch(0.645 0.246 16.439));
+}
+
+.map-widget-marker:focus-visible .map-widget-pin {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.map-widget-pin {
+		transition: none;
+	}
+}
+
+/* "Start" / "End" beside a route's first and last pins (clear of the line's ends). */
+.map-widget-pin-tag {
+	position: absolute;
+	top: 50%;
+	left: calc(100% + 7px);
+	transform: translateY(-50%);
+	padding: 1px 7px;
+	border-radius: 9999px;
+	background: var(--card);
+	color: var(--foreground);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 16px;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	box-shadow:
+		0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+		0 0 0 3px color-mix(in oklab, var(--card) 55%, transparent),
+		0 1px 4px rgb(0 0 0 / 0.25);
+	pointer-events: none;
+}
+
+/* A route's line (`route: true`): dotted straight hops in the order given, under the
+   pins, in the foreground colour on card-coloured rings so it reads on any tiles. */
 .map-widget path.map-widget-route {
-	stroke: var(--primary);
-	stroke-opacity: 1;
+	stroke: var(--foreground);
+	stroke-opacity: 0.8;
+}
+
+.dark .map-widget path.map-widget-route {
+	stroke-opacity: 0.8;
 }
 
 .map-widget path.map-widget-route-halo {
-	stroke: var(--background);
-	stroke-opacity: 0.85;
-}
-
-.map-widget-item-active {
-	background: var(--muted);
-	box-shadow: inset 0 0 0 1px var(--ring);
+	stroke: var(--card);
+	stroke-opacity: 0.95;
 }
 
 .map-widget .leaflet-container {
 	font-family: inherit;
+}
+
+/* At fractional zoom levels Chrome can leave hairline gaps between tiles; a half-pixel
+   overlap closes them. */
+.map-widget img.leaflet-tile {
+	width: 256.5px !important;
+	height: 256.5px !important;
 }
 
 .map-widget .leaflet-bar {
@@ -148,7 +211,7 @@
 	color: var(--muted-foreground);
 }
 
-.map-widget .leaflet-control-attribution {
+.map-widget .leaflet-container .leaflet-control-attribution {
 	font-size: 10px;
 	line-height: 1.4;
 	padding: 0 5px;
@@ -159,21 +222,21 @@
 
 /* Leaflet's own link blue is unreadable on the dark card and loud on the light one;
    the credit stays readable but quiet, in the theme's muted text. */
-.map-widget .leaflet-control-attribution a {
+.map-widget .leaflet-container .leaflet-control-attribution a {
 	color: inherit;
 	text-decoration: underline;
 	text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
 	text-underline-offset: 2px;
 }
 
-.map-widget .leaflet-control-attribution a:hover {
+.map-widget .leaflet-container .leaflet-control-attribution a:hover {
 	color: var(--foreground);
 }
 
-/* Dim and invert the light OSM tiles in dark mode; markers stay untouched.
+/* Dim, invert and desaturate the light OSM tiles in dark mode; markers stay untouched.
    Google's tiles are shown as Google serves them. */
 .dark .map-widget .leaflet-container:not(.map-widget-google) .leaflet-tile-pane {
-	filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
+	filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.6);
 }
 
 /* Google's logo on Google tiles: 16–19px tall, never scaled out of proportion. */

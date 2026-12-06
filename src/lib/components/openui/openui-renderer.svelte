@@ -49,9 +49,11 @@
 
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import { failedWidget } from './widget-info.js';
 	import XIcon from '@lucide/svelte/icons/x';
 	import WidgetCard from '$lib/components/ai/markdown/widget-card.svelte';
 	import LinkSafetyModal from '$lib/components/ai/markdown/link-safety-modal.svelte';
@@ -59,8 +61,8 @@
 	import { isActionPlan, safeUrl, setOpenUIRuntime } from './context.js';
 	import { getToolResultsContext, resolveToolReference } from '$lib/openui/tool-results.js';
 	import {
-		countIssues,
 		describeIssues,
+		type OpenUIIssue,
 		issueLine,
 		issuesLabel,
 		missingToolResult,
@@ -213,6 +215,29 @@
 		]);
 	});
 
+	/**
+	 * The parts showing their own error card (`statement:component`), which
+	 * reports their issue instead of the warning row. A part inline in a
+	 * statement (`root = Col([Links(…)])`) has no statement of its own, so it
+	 * goes by its component.
+	 */
+	const claimed = new SvelteSet<string>();
+	const partKey = (node: ElementNode) => `${node.statementId ?? ''}:${node.typeName}`;
+	const concerns = (issue: OpenUIIssue, key: string) => {
+		const [statementId, component] = key.split(':');
+		return issue.component === component && (!statementId || issue.statementId === statementId);
+	};
+	/** The warning row's issues: what no part's own error card already says. */
+	const rowIssues = $derived(issues.filter((i) => ![...claimed].some((key) => concerns(i, key))));
+
+	/** Nothing rendered (yet): the card names the widget it is about, when it is one. */
+	const failed = $derived(
+		failedWidget(
+			source,
+			issues.map((i) => i.component)
+		)
+	);
+
 	/** The finished fence isn't OpenUI at all: no `name = …` statement parsed. */
 	const notAProgram = $derived(
 		!streaming && !parsed.crash && (parsed.result?.meta.statementCount ?? 0) === 0
@@ -287,6 +312,12 @@
 			return streaming;
 		},
 		missingToolResult: isMissingResult,
+		issueFor: (node) => issues.find((i) => concerns(i, partKey(node)))?.text,
+		claimIssue(node) {
+			const key = partKey(node);
+			claimed.add(key);
+			return () => claimed.delete(key);
+		},
 		runAction,
 		openUrl
 	});
@@ -314,30 +345,34 @@
 				</p>
 			{/if}
 		</div>
-		{#if issues.length > 0}
+		{#if rowIssues.length > 0}
 			<details
 				class="group/issues rounded-lg border border-warning/30 bg-warning/5 text-xs"
 				data-openui-issues
 			>
 				<summary
 					class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 text-warning-foreground select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden"
-					aria-label={issuesLabel(issues)}
+					aria-label={issuesLabel(rowIssues)}
 				>
-					{@render notice(summarizeIssues(issues), 'flex-1 font-medium')}
+					{@render notice(summarizeIssues(rowIssues), 'flex-1 font-medium')}
 					<ChevronDownIcon
 						class="size-3.5 shrink-0 opacity-70 transition-transform group-open/issues:rotate-180 motion-reduce:transition-none"
 						aria-hidden="true"
 					/>
 				</summary>
 				<div class="flex flex-col gap-2 border-t border-warning/20 py-2 pr-3 pl-3">
-					{@render issueList()}
+					{@render issueList(rowIssues)}
 					{@render sourceToggle('ml-5')}
 				</div>
 			</details>
 		{/if}
 	</div>
 {:else if streaming}
-	<WidgetCard icon={LayoutDashboardIcon} status="loading" loadingLabel="Building UI…" />
+	<WidgetCard
+		icon={failed?.icon ?? LayoutDashboardIcon}
+		status="loading"
+		loadingLabel={failed ? `Loading ${failed.label}…` : 'Building UI…'}
+	/>
 {:else if notAProgram && fallback}
 	<div class="my-4 flex min-w-0 flex-col gap-1.5 [&>*:last-child]:my-0" data-openui-fallback>
 		<p class="flex items-center gap-1.5 text-xs text-warning-foreground" role="note">
@@ -346,32 +381,35 @@
 		{@render fallback()}
 	</div>
 {:else}
-	<section
-		class="my-4 flex w-full min-w-0 flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3 text-card-foreground shadow-xs"
-		role="note"
-		aria-label="This UI couldn’t be displayed"
-		data-openui-error
-	>
-		<div class="flex items-center gap-3">
-			<div
-				class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive"
-				aria-hidden="true"
-			>
-				<TriangleAlertIcon class="size-4" />
-			</div>
-			<div class="flex min-w-0 flex-col">
-				<span class="text-sm font-medium">This UI couldn’t be displayed</span>
-				<span class="text-xs text-muted-foreground" data-openui-error-summary>
-					{issues.length > 0 ? countIssues(issues.length) : 'There was nothing in it to show.'}
-				</span>
-			</div>
-		</div>
-		{#if issues.length > 0}
-			<div class="ml-11 text-xs">{@render issueList()}</div>
-		{/if}
-		{@render sourceToggle('ml-11')}
-	</section>
+	<!-- Nothing to show: a quiet card in the widgets' style naming what failed; the technical part stays folded away. -->
+	<div class="contents" data-openui-error>
+		<WidgetCard
+			icon={failed?.icon ?? LayoutDashboardIcon}
+			status="error"
+			errorLabel={failed
+				? `Could not render ${failed.label}`
+				: 'Could not render this part of the reply'}
+			reason={issues.length === 0
+				? 'There was nothing in it to show.'
+				: issues.length === 1
+					? issues[0].text
+					: `${issues[0].text} And ${issues.length - 1} more.`}
+			details={issues.length > 1 || source.trim() ? errorDetails : undefined}
+		/>
+	</div>
 {/if}
+
+<!-- The error card's "Show details": every issue when there are several, and the program as written. -->
+{#snippet errorDetails()}
+	<div class="flex flex-col gap-2">
+		{#if issues.length > 1}{@render issueList(issues)}{/if}
+		{#if source.trim()}
+			<pre
+				class="max-h-48 overflow-auto rounded-lg bg-muted/50 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
+				data-openui-source>{source}</pre>
+		{/if}
+	</div>
+{/snippet}
 
 <!-- A warning's icon and text: the warning row's summary and the hint above the fallback. -->
 {#snippet notice(text: string, textClass = '')}
@@ -380,9 +418,9 @@
 {/snippet}
 
 <!-- Every issue, with the source line it points at: in the warning row's details and on the error card. -->
-{#snippet issueList()}
+{#snippet issueList(list: OpenUIIssue[])}
 	<ul class="list-disc space-y-1.5 pl-5 text-muted-foreground">
-		{#each issues as issue, i (i)}
+		{#each list as issue, i (i)}
 			{@const line = issueLine(source, issue)}
 			<li class="min-w-0" title={issue.detail}>
 				<span data-openui-issue-text>{issue.text}</span>

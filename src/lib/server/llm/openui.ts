@@ -39,7 +39,7 @@ const SYNTAX = [
 	'@Each(array, "item", Comp(item.field)) renders per item (write it inline); @Count/@Sum/@Avg/@Min/@Max(array); @Round(n, decimals); @Sort(array, field, "asc"|"desc"); @Filter(array, field, "=="|"!="|">"|"<"|"contains", value).',
 	'Button actions (click only): @ToAssistant("text") replies as the user; @OpenUrl(url); @Set($var, value); @Reset($var); several: Action([...]); none: sends the label.',
 	'Keep it small: `Card([children], "title")`, shallow nesting, each name defined once.',
-	'Take data from tool results; never invent figures, coordinates, dates or URLs (no Map without coordinates from a tool).'
+	'Take data from tool results; never invent figures, coordinates, dates or URLs (no Map without tool coordinates).'
 ];
 
 /** Listed with Links (web tools): one sources card per answer, never URLs as text. */

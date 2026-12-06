@@ -5,7 +5,7 @@
  * (`…Z`, `…+01:00`) is shown in the payload's `timeZone` (or the viewer's).
  */
 
-import { inlineImageUrl } from './image-url.js';
+import { inlineImageUrl, normalizeImageUrl } from './image-url.js';
 import { addDays, isoDay } from './mealplan-payload.js';
 
 export type EventStatus = 'soldout' | 'few' | 'cancelled' | 'postponed' | 'free';
@@ -21,6 +21,11 @@ export type EventItem = {
 	city: string | null;
 	lineup: string[];
 	category: string | null;
+	/**
+	 * An inline `data:image/` URI, or a remote http(s) URL as the payload wrote it.
+	 * The widget shows a remote one only when the reply's own tool results returned it
+	 * (see `autoImageUrl`), so a made-up URL can't leak chat data.
+	 */
 	image: string | null;
 	url: string | null;
 	price: string | null;
@@ -146,6 +151,11 @@ function lineupOf(v: unknown): string[] {
 		.slice(0, MAX_LINEUP);
 }
 
+function imageOf(v: unknown): string | null {
+	const s = typeof v === 'string' ? v.trim() : '';
+	return inlineImageUrl(s) ?? (normalizeImageUrl(s) ? s : null);
+}
+
 function parseEvent(v: unknown, i: number, timeZone: string | undefined): EventItem | null {
 	const e = rec(v);
 	if (!e) return null;
@@ -177,7 +187,7 @@ function parseEvent(v: unknown, i: number, timeZone: string | undefined): EventI
 			(a) => a.toLowerCase() !== title.toLowerCase()
 		),
 		category: str(e.category) ?? str(e.type),
-		image: inlineImageUrl(e.image),
+		image: imageOf(e.image ?? e.imageUrl ?? e.poster ?? e.thumbnail),
 		url: webUrl(e.url ?? e.tickets ?? e.ticketUrl ?? e.link),
 		price,
 		status: statusOf(e.status, price),

@@ -41,17 +41,16 @@ describe('AgentWidget', () => {
 		await expect.element(noId.getByText('Could not show this agent').first()).toBeInTheDocument();
 	});
 
-	it('renders name, schedule in words, model, tool chips and an Open link', async () => {
+	it('renders name, schedule in words, model, tool count and an Open link', async () => {
 		const screen = render(AgentWidget, { code, isIncomplete: false });
 		await expect
 			.element(screen.getByRole('heading', { name: 'Morning Briefing' }))
 			.toBeInTheDocument();
-		await expect.element(screen.getByText(/^Every weekday at 9:00/)).toBeInTheDocument();
+		await expect.element(screen.getByText(/^Runs every weekday at 9:00/)).toBeInTheDocument();
 		await expect.element(screen.getByText('Claude Sonnet 4.5')).toBeInTheDocument();
-		await expect.element(screen.getByText('Search chats')).toBeInTheDocument();
-		await expect.element(screen.getByText('1 skill')).toBeInTheDocument();
-		// 7 tools, 5 chips on wide cards → "+2" (plus the narrow-card "+4" variant).
-		await expect.element(screen.getByText('+2')).toBeInTheDocument();
+		// Tools collapse to a count; the names stay available to screen readers.
+		await expect.element(screen.getByText(/^7 tools: Search chats/)).toBeInTheDocument();
+		await expect.element(screen.getByText(/1 skill: briefing/)).toBeInTheDocument();
 		await expect
 			.element(screen.getByRole('link', { name: 'Open Morning Briefing' }))
 			.toHaveAttribute('href', expect.stringMatching(/\/agents\/a1$/));
@@ -64,7 +63,7 @@ describe('AgentWidget', () => {
 			}),
 			isIncomplete: false
 		});
-		await expect.element(screen.getByText('Chat default')).toBeInTheDocument();
+		await expect.element(screen.getByText('Default model')).toBeInTheDocument();
 		await expect.element(screen.getByText('All tools')).toBeInTheDocument();
 	});
 

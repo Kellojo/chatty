@@ -21,6 +21,7 @@
 	const onRequests = $derived(path.startsWith('/usage/requests'));
 	const onSubscriptions = $derived(path.startsWith('/usage/subscriptions'));
 	const onSpeed = $derived(path.startsWith('/usage/speed'));
+	const onWidgets = $derived(path.startsWith('/usage/widgets'));
 	// A single request has no time range to pick.
 	const onRequestDetail = $derived(/^\/usage\/requests\/[^/]+$/.test(path));
 
@@ -29,7 +30,8 @@
 		{ href: resolve('/usage'), label: 'Overview', active: path === '/usage' },
 		{ href: resolve('/usage/requests'), label: 'Requests', active: onRequests },
 		{ href: resolve('/usage/subscriptions'), label: 'Subscriptions', active: onSubscriptions },
-		{ href: resolve('/usage/speed'), label: 'Speed', active: onSpeed }
+		{ href: resolve('/usage/speed'), label: 'Speed', active: onSpeed },
+		{ href: resolve('/usage/widgets'), label: 'Widgets', active: onWidgets }
 	]);
 	const tabQuery = $derived(rangeQuery(page.url.searchParams));
 
@@ -104,7 +106,7 @@
 		<PageHeader
 			title="Usage"
 			icon={GaugeIcon}
-			description="Tokens, cost, requests and model speed across your chats, agents and API keys."
+			description="Tokens, cost, requests, model speed and widget use across your chats, agents and API keys."
 		/>
 		<!-- Tabs, with the time control right of them on one baseline; phones get a select
 		     under the tabs instead. -->

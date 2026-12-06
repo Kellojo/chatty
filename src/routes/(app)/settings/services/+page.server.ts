@@ -6,6 +6,7 @@ import { getKeyInfo, getStatus } from '$lib/server/benchmarks/artificial-analysi
 import { matchScores } from '$lib/server/benchmarks/match.js';
 import { getMapsInfo } from '$lib/server/maps/service.js';
 import { loadPresidioInfo } from '$lib/server/privacy/presidio.js';
+import { getRenderInfo, loadCredits } from '$lib/server/scrape/service.js';
 import { getWebSearchInfo } from '$lib/server/websearch/service.js';
 import type { PageServerLoad } from './$types';
 
@@ -24,6 +25,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		},
 		webSearch: getWebSearchInfo(db),
 		maps: getMapsInfo(db),
-		presidio: await loadPresidioInfo(db)
+		presidio: await loadPresidioInfo(db),
+		render: { ...getRenderInfo(db), credits: await loadCredits(db) }
 	};
 };

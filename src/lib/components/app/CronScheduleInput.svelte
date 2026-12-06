@@ -20,7 +20,8 @@
 		value = $bindable(''),
 		timeFormat = '24h',
 		timeZone = 'UTC',
-		readonly = false
+		readonly = false,
+		showSummary = true
 	}: {
 		/** The cron expression the schedule is saved as. */
 		value?: string;
@@ -28,6 +29,8 @@
 		/** IANA zone the scheduler runs in, shown next to the time. */
 		timeZone?: string;
 		readonly?: boolean;
+		/** Show the plain-language summary under the fields (off when the page shows its own). */
+		showSummary?: boolean;
 	} = $props();
 
 	/**
@@ -385,7 +388,7 @@
 	</SettingsRow>
 {/if}
 
-{#if !cronError}
+{#if showSummary && !cronError}
 	<p
 		class="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
 		aria-live="polite"

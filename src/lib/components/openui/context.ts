@@ -23,6 +23,10 @@ export interface OpenUIRuntime {
 	 * cause, so the part shows nothing rather than its own error.
 	 */
 	missingToolResult(node: ElementNode): boolean;
+	/** The finished program's plain-language reason this part's values didn't fit, if any. */
+	issueFor(node: ElementNode): string | undefined;
+	/** The part shows its own error card: its issue leaves the warning row. Returns the undo. */
+	claimIssue(node: ElementNode): () => void;
 	/** Runs a Button's action; without one, its label goes to the assistant. */
 	runAction(action: unknown, label: string): void;
 	/** Opens a URL after the user confirms it (the link-safety dialog). */

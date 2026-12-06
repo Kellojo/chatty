@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import MapIcon from '@lucide/svelte/icons/map';
 	import ScanSearchIcon from '@lucide/svelte/icons/scan-search';
@@ -14,6 +15,7 @@
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import ArtificialAnalysisDialog from '$lib/components/app/settings/services/ArtificialAnalysisDialog.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
+	import FirecrawlDialog from '$lib/components/app/settings/services/FirecrawlDialog.svelte';
 	import GoogleMapsDialog from '$lib/components/app/settings/services/GoogleMapsDialog.svelte';
 	import PresidioDialog from '$lib/components/app/settings/services/PresidioDialog.svelte';
 	import WebSearchDialog from '$lib/components/app/settings/services/WebSearchDialog.svelte';
@@ -41,6 +43,7 @@
 		'searxng',
 		'brave',
 		'perplexity',
+		'firecrawl',
 		'google-maps',
 		'presidio'
 	] as const;
@@ -59,10 +62,14 @@
 	const searxngDialog = dialogOpen('searxng');
 	const braveDialog = dialogOpen('brave');
 	const perplexityDialog = dialogOpen('perplexity');
+	const firecrawlDialog = dialogOpen('firecrawl');
 	const googleMapsDialog = dialogOpen('google-maps');
 	const presidioDialog = dialogOpen('presidio');
 
 	const ws = $derived(data.webSearch);
+	const firecrawl = $derived(data.render.firecrawl);
+	const firecrawlCredits = $derived(data.render.credits);
+	const firecrawlConnected = $derived(!!firecrawl.source || !!firecrawl.selfHosted);
 	const googleMaps = $derived(data.maps.google);
 	const presidio = $derived(data.presidio);
 	/** Modes, Default and Backup only only mean something with more than one provider. */
@@ -199,6 +206,43 @@
 	</ul>
 </SettingsSection>
 
+<SettingsSection
+	title="Page rendering"
+	description="Loads pages in a browser when the fetch tool can't read them on its own."
+	flush
+>
+	<ul class="divide-y divide-border/60 border-t border-border/60">
+		<SettingsListItem title="Firecrawl">
+			{#snippet leading()}<AppWindowIcon class="size-4" />{/snippet}
+			{#snippet badges()}
+				{#if firecrawlConnected}
+					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+				{/if}
+			{/snippet}
+			{#snippet meta()}
+				{#if firecrawlCredits}
+					{firecrawlCredits.remaining.toLocaleString()} credits left
+				{:else if firecrawl.selfHosted}
+					<span class="truncate font-mono">{firecrawl.selfHosted}</span>
+				{:else if firecrawl.hint}
+					API key ••••{firecrawl.hint}
+				{:else}
+					Bot-protected sites, JavaScript apps and PDFs for the fetch tool
+				{/if}
+			{/snippet}
+			{#snippet trailing()}
+				<Button
+					size="sm"
+					variant={firecrawlConnected ? 'outline' : 'default'}
+					onclick={() => (configuring = 'firecrawl')}
+				>
+					{firecrawlConnected ? 'Configure' : 'Connect'}
+				</Button>
+			{/snippet}
+		</SettingsListItem>
+	</ul>
+</SettingsSection>
+
 <SettingsSection title="Maps" description="Place search and map tiles for chat maps." flush>
 	<ul class="divide-y divide-border/60 border-t border-border/60">
 		<SettingsListItem title="Google Maps">
@@ -276,6 +320,11 @@
 	bind:open={perplexityDialog.get, perplexityDialog.set}
 	provider="perplexity"
 	info={ws}
+/>
+<FirecrawlDialog
+	bind:open={firecrawlDialog.get, firecrawlDialog.set}
+	info={firecrawl}
+	credits={firecrawlCredits}
 />
 <GoogleMapsDialog bind:open={googleMapsDialog.get, googleMapsDialog.set} info={googleMaps} />
 <PresidioDialog bind:open={presidioDialog.get, presidioDialog.set} info={presidio} />

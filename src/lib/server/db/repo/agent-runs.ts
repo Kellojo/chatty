@@ -253,16 +253,26 @@ export function listRunningAgentIds(db: Db, agentIds: string[]): string[] {
 
 /** Each agent's most recent run for `userId` (agents without runs are left out). */
 export function listLatestAgentRuns(db: Db, agentIds: string[], userId: string): AgentRunRow[] {
-	if (agentIds.length === 0) return [];
+	return listRecentAgentRuns(db, agentIds, userId, 1);
+}
+
+/** Up to `perAgent` of each agent's newest runs for `userId`, newest first per agent. */
+export function listRecentAgentRuns(
+	db: Db,
+	agentIds: string[],
+	userId: string,
+	perAgent: number
+): AgentRunRow[] {
+	if (agentIds.length === 0 || perAgent < 1) return [];
 	const placeholders = agentIds.map(() => '?').join(', ');
 	return db
 		.prepare(
 			`SELECT * FROM (
 				SELECT *, ROW_NUMBER() OVER (PARTITION BY agent_id ORDER BY started_at DESC, rowid DESC) AS rn
 				FROM agent_runs WHERE user_id = ? AND agent_id IN (${placeholders})
-			) WHERE rn = 1`
+			) WHERE rn <= ? ORDER BY agent_id, rn`
 		)
-		.all(userId, ...agentIds) as AgentRunRow[];
+		.all(userId, ...agentIds, perAgent) as AgentRunRow[];
 }
 
 /** The run still waiting on its coding task in `conversationId`, if any. */

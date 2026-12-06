@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../index.js';
+import { recordWidgetUsage } from './widget-usage.js';
 
 export interface PromptCharBreakdown {
 	system: number;
@@ -577,6 +578,7 @@ function insertMessageRow(
 			row.created_at,
 			row.parent_id
 		);
+	if (row.role === 'assistant' && row.status !== 'partial') recordWidgetUsage(db, id, input.parts);
 	return { rowid: Number(lastInsertRowid), ...row };
 }
 
@@ -604,10 +606,9 @@ export function updateMessage(
 	// Writing content_text re-indexes the row in FTS (see the messages_fts_update
 	// trigger), so a message still being streamed only updates its parts; the
 	// text is written once it settles, and only when it actually changed.
-	const text =
-		status === 'partial'
-			? existing.content_text
-			: extractText(patch.parts ?? (JSON.parse(existing.parts) as unknown[]));
+	const settledParts =
+		status === 'partial' ? null : (patch.parts ?? (JSON.parse(existing.parts) as unknown[]));
+	const text = settledParts ? extractText(settledParts) : existing.content_text;
 	const { changes } =
 		text !== existing.content_text
 			? db
@@ -621,6 +622,13 @@ export function updateMessage(
 					)
 					.run(parts, status, error, usage, id);
 	if (changes === 0) return undefined;
+	// Settling, or new parts for a settled reply: its widgets are counted again.
+	if (
+		settledParts &&
+		existing.role === 'assistant' &&
+		(patch.parts !== undefined || existing.status === 'partial')
+	)
+		recordWidgetUsage(db, id, settledParts);
 	// Built from what was just written rather than read back: rows run to
 	// hundreds of KB, and nothing else (no trigger) changes them on update.
 	return { ...existing, parts, content_text: text, status, error, usage_json: usage };
@@ -683,8 +691,8 @@ export function finalizeInterruptedMessages(db: Db): number {
 			.run().changes;
 		// Partial rows never had their text indexed, so settle it along with them.
 		const rows = db
-			.prepare("SELECT id, parts, content_text FROM messages WHERE status = 'partial'")
-			.all() as Pick<MessageRow, 'id' | 'parts' | 'content_text'>[];
+			.prepare("SELECT id, role, parts, content_text FROM messages WHERE status = 'partial'")
+			.all() as Pick<MessageRow, 'id' | 'role' | 'parts' | 'content_text'>[];
 		const settle = db.prepare(
 			"UPDATE messages SET status = 'failed', error = 'Interrupted before completion' WHERE id = ?"
 		);
@@ -692,9 +700,11 @@ export function finalizeInterruptedMessages(db: Db): number {
 			"UPDATE messages SET status = 'failed', error = 'Interrupted before completion', content_text = ? WHERE id = ?"
 		);
 		for (const row of rows) {
-			const text = extractText(JSON.parse(row.parts) as unknown[]);
+			const parts = JSON.parse(row.parts) as unknown[];
+			const text = extractText(parts);
 			if (text === row.content_text) settle.run(row.id);
 			else settleWithText.run(text, row.id);
+			if (row.role === 'assistant') recordWidgetUsage(db, row.id, parts);
 		}
 		return removed + rows.length;
 	})();

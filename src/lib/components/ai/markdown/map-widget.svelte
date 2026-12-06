@@ -1,11 +1,14 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import type * as L from 'leaflet';
 	import './map-widget.css';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import NavigationIcon from '@lucide/svelte/icons/navigation';
+	import RouteIcon from '@lucide/svelte/icons/route';
+	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import WidgetCard from './widget-card.svelte';
 	import { cn } from '$lib/utils.js';
 	import { getPrivateChat } from '$lib/private-context.js';
@@ -20,6 +23,8 @@
 		phone?: string;
 		website?: string;
 		rating?: number;
+		/** How many reviews the rating is from. */
+		reviewCount?: number;
 		notes?: string;
 		summary?: string;
 		openNow?: boolean;
@@ -94,10 +99,71 @@
 	});
 
 	const markers = $derived(validMarkers());
-	// A side list only pays off with several places; a few sit under the map.
-	const sideList = $derived(markers.length > 3);
-	// Up to five places are all shown, never cut mid-row; longer lists scroll in a fixed height.
-	const scrollList = $derived(markers.length > 5);
+	// A route joins its stops in order: the list becomes an itinerary beside the map.
+	const isRoute = $derived(data?.route === true && markers.length > 1);
+	// Straight-line hops between consecutive stops (no routing service), in metres.
+	const legs = $derived(
+		isRoute ? markers.slice(1).map((m, i) => distanceBetween(markers[i], m)) : []
+	);
+	const routeLength = $derived(legs.reduce((sum, d) => sum + d, 0));
+	// The status line's "No rating yet · Hours unknown" keeps mixed rows level; when no place
+	// has either, it would only repeat on every row, so the line is left out.
+	// Likewise a photo tile on every row only pays off when some place has a photo.
+	const anyPhoto = $derived(showMap && markers.some((m) => (m.photos?.length ?? 0) > 0));
+	const anyStatus = $derived(
+		markers.some((m) => m.rating !== undefined || m.openNow !== undefined)
+	);
+
+	// Phones show the first three places and a "Show all" footer once there are more than
+	// four; wide cards show six places (two columns) once there are more than eight.
+	const NARROW_ROWS = 3;
+	const WIDE_ROWS = 6;
+	const collapseNarrow = $derived(markers.length > NARROW_ROWS + 1);
+	// A wide itinerary sits beside the map and scrolls instead.
+	const collapseWide = $derived(!isRoute && markers.length > WIDE_ROWS + 2);
+	let expanded = $state(false);
+	const uid = $props.id();
+
+	// The place picked (row or pin click) and the one under the pointer; either lights
+	// up its pin and its row in rose.
+	let selected = $state<number | null>(null);
+	let hovered = $state<number | null>(null);
+	const active = $derived(hovered ?? selected);
+
+	/** Classes hiding a row past the collapsed count (at the widths where the list collapses). */
+	function rowVisibility(i: number): string | false {
+		if (expanded || !collapseNarrow || i < NARROW_ROWS) return false;
+		return !collapseWide || i < WIDE_ROWS ? '@max-2xl:hidden' : 'hidden';
+	}
+
+	/** The last stop shown in a collapsed itinerary on phones: no connector or leg after it. */
+	function cutAfter(i: number): boolean {
+		return collapseNarrow && !expanded && i === NARROW_ROWS - 1;
+	}
+
+	/** Metres between two points along the earth's surface (haversine). */
+	function distanceBetween(a: Marker, b: Marker): number {
+		const rad = Math.PI / 180;
+		const dLat = (b.lat - a.lat) * rad;
+		const dLng = (b.lng - a.lng) * rad;
+		const h =
+			Math.sin(dLat / 2) ** 2 +
+			Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+		return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+	}
+
+	/** "~450 m", "~1.3 km", "~24 km": rounded, since it is a straight line, not a path. */
+	function formatDistance(m: number): string {
+		if (m < 950) return `~${Math.max(50, Math.round(m / 50) * 50)} m`;
+		if (m < 9_950) return `~${(m / 1000).toFixed(1).replace(/\.0$/, '')} km`;
+		return `~${Math.round(m / 1000).toLocaleString('en')} km`;
+	}
+
+	/** "812", "1.2k", "18k". */
+	function formatCount(n: number): string {
+		if (n < 1000) return String(n);
+		return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, '')}k`;
+	}
 
 	function validMarkers(): Marker[] {
 		if (!data) return [];
@@ -127,9 +193,10 @@
 		return undefined;
 	}
 
-	// Photos are served by our own server; a model-supplied external image URL
-	// would reveal the viewer to a third party, so anything else is dropped.
-	const PHOTO_URL = /^\/api\/maps\/photo\/[A-Za-z0-9_-]+$/;
+	// Photos are served by our own server (or inlined as data); a model-supplied external
+	// image URL would reveal the viewer to a third party, so anything else is dropped.
+	const PHOTO_URL =
+		/^(\/api\/maps\/photo\/[A-Za-z0-9_-]+|data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)$/;
 
 	function cleanMarker(m: Marker): Marker {
 		const photos = (Array.isArray(m.photos) ? m.photos : [])
@@ -153,8 +220,12 @@
 						: undefined,
 				when: text(r.when)
 			}));
+		const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 		return {
 			...m,
+			rating: finite(m.rating) && m.rating >= 0 && m.rating <= 5 ? m.rating : undefined,
+			reviewCount:
+				finite(m.reviewCount) && m.reviewCount > 0 ? Math.round(m.reviewCount) : undefined,
 			website: webUrl(m.website),
 			summary: text(m.summary),
 			openNow: typeof m.openNow === 'boolean' ? m.openNow : undefined,
@@ -170,6 +241,11 @@
 			.replaceAll('>', '&gt;')
 			.replaceAll('"', '&quot;')
 			.replaceAll("'", '&#39;');
+	}
+
+	/** A place's name; else its address, so a row never reads like a placeholder. */
+	function placeName(m: Marker): string {
+		return text(m.name) ?? text(m.address) ?? 'Unnamed place';
 	}
 
 	function directionsUrl(m: Marker): string {
@@ -211,7 +287,12 @@
 	function buildPopupContent(m: Marker): string {
 		const lines: string[] = [];
 		if (m.name) lines.push(`<strong>${escapeHtml(m.name)}</strong>`);
-		if (m.rating !== undefined) lines.push(`★ ${m.rating}`);
+		if (m.rating !== undefined)
+			lines.push(
+				`★ ${m.rating.toFixed(1)}` +
+					(m.reviewCount !== undefined ? ` (${formatCount(m.reviewCount)})` : '')
+			);
+		if (m.openNow !== undefined) lines.push(m.openNow ? 'Open' : 'Closed');
 		if (m.summary) lines.push(escapeHtml(m.summary));
 		if (m.address) lines.push(escapeHtml(m.address));
 		if (m.notes) lines.push(escapeHtml(m.notes));
@@ -298,7 +379,9 @@
 		map = leaf.map(mapEl, {
 			attributionControl: true,
 			scrollWheelZoom: false,
-			dragging: !leaf.Browser.mobile
+			dragging: !leaf.Browser.mobile,
+			// Fractional zoom so a compact cluster fills the frame instead of the next whole level.
+			zoomSnap: 0.25
 		});
 		const m = map;
 		m.on('click focus', () => m.scrollWheelZoom.enable());
@@ -357,6 +440,10 @@
 		sizeObserver.observe(el);
 	}
 
+	// The pins as drawn, in list order; bumped after each redraw so the highlight re-applies.
+	let pins: L.Marker[] = [];
+	let pinsDrawn = $state(0);
+
 	function renderMarkers(): void {
 		if (!map || !leaflet) return;
 		const leaf = leaflet;
@@ -364,36 +451,78 @@
 		if (!group) return;
 		group.clearLayers();
 		const all = validMarkers();
-		if (data?.route === true && all.length > 1) {
-			// A halo under the line keeps it readable on any tiles; colours come from the CSS.
+		const route = data?.route === true && all.length > 1;
+		if (route) {
+			// Dotted, since the hops are straight lines rather than a path; each dot sits on a
+			// card-coloured ring so it reads on light and dark tiles. Colours come from the CSS.
 			const path: L.LatLngTuple[] = all.map((m) => [m.lat, m.lng]);
 			const line = { interactive: false, lineCap: 'round', lineJoin: 'round' } as const;
-			leaf.polyline(path, { ...line, className: 'map-widget-route-halo', weight: 6 }).addTo(group);
+			const dots = '0.1 9';
 			leaf
-				.polyline(path, { ...line, className: 'map-widget-route', weight: 3, dashArray: '6 8' })
+				.polyline(path, { ...line, className: 'map-widget-route-halo', weight: 8, dashArray: dots })
+				.addTo(group);
+			leaf
+				.polyline(path, { ...line, className: 'map-widget-route', weight: 4.5, dashArray: dots })
 				.addTo(group);
 		}
-		all.forEach((m, i) => {
+		pins = all.map((m, i) => {
+			const tag = !route ? '' : i === 0 ? 'Start' : i === all.length - 1 ? 'End' : '';
 			const icon = leaf.divIcon({
 				className: 'map-widget-marker',
-				iconSize: [32, 32],
-				iconAnchor: [16, 30],
-				popupAnchor: [0, -28],
-				html: `<div class="map-widget-pin"><span>${i + 1}</span></div>`
+				iconSize: [24, 24],
+				iconAnchor: [12, 12],
+				popupAnchor: [0, -14],
+				html:
+					`<div class="map-widget-pin"><span>${i + 1}</span></div>` +
+					(tag ? `<span class="map-widget-pin-tag">${tag}</span>` : '')
 			});
-			const marker = leaf.marker([m.lat, m.lng], { title: m.name, icon });
+			const label = placeName(m);
+			const marker = leaf.marker([m.lat, m.lng], { title: `${i + 1}. ${label}`, icon });
 			marker.bindPopup(buildPopupContent(m), { maxWidth: 260 });
 			marker.on('popupopen', (e) => {
 				e.popup.getElement()?.querySelectorAll('img').forEach(hideOnError);
-				const item = listEl?.querySelectorAll('li')[i];
-				item?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-				item?.classList.add('map-widget-item-active');
-				setTimeout(() => item?.classList.remove('map-widget-item-active'), 1500);
+				selected = i;
+				void revealRow(i);
 			});
-			marker.addTo(group);
+			marker.on('popupclose', () => {
+				if (selected === i) selected = null;
+			});
+			marker.on('mouseover', () => (hovered = i));
+			marker.on('mouseout', () => {
+				if (hovered === i) hovered = null;
+			});
+			return marker.addTo(group);
 		});
+		untrack(() => pinsDrawn++);
 		fitView();
 	}
+
+	/** Bring a place's row into view (expanding the list if it was cut), without moving the page. */
+	async function revealRow(i: number): Promise<void> {
+		const row = listEl?.querySelectorAll<HTMLElement>(':scope > ol > li')[i];
+		if (!row) return;
+		if (row.offsetParent === null) {
+			expanded = true;
+			await tick();
+		}
+		const list = listEl;
+		if (!list || list.scrollHeight <= list.clientHeight) return;
+		const top = row.offsetTop - list.offsetTop;
+		if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+			list.scrollTo({ top: top - 8, behavior: 'smooth' });
+		}
+	}
+
+	// The active place's pin is rose, larger and drawn above the others.
+	$effect(() => {
+		void pinsDrawn;
+		const current = active;
+		pins.forEach((marker, i) => {
+			const on = i === current;
+			marker.getElement()?.querySelector('.map-widget-pin')?.classList.toggle('is-active', on);
+			marker.setZIndexOffset(on ? 1000 : isRoute && (i === 0 || i === pins.length - 1) ? 500 : 0);
+		});
+	});
 
 	/** Frame every place (or the payload's center when there are none). */
 	function fitView(animate = true): void {
@@ -406,17 +535,23 @@
 			map.setView([all[0].lat, all[0].lng], data?.zoom ?? 15, { animate });
 		} else {
 			const bounds: L.LatLngTuple[] = all.map((m) => [m.lat, m.lng]);
-			map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate });
+			// Room for the pins' halos at the edges, and for the "End" chip under the last pin.
+			map.fitBounds(bounds, {
+				paddingTopLeft: [36, 36],
+				paddingBottomRight: [data?.route ? 56 : 36, 36],
+				maxZoom: 17,
+				animate
+			});
 		}
 	}
 
-	function focusMarker(i: number): void {
-		if (!map || !layer) return;
-		const m = validMarkers()[i];
-		if (!m) return;
+	/** A row was picked: light up its pin and open its popup (which pans the map to it). */
+	function selectPlace(i: number): void {
+		selected = i;
+		const marker = pins[i];
+		if (!map || !marker) return;
 		userMoved = true;
-		map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15));
-		(layer.getLayers() as L.Marker[])[i]?.openPopup();
+		marker.openPopup();
 	}
 
 	// The list scrolls inside a fixed height; fade whichever edge has more places past it.
@@ -470,32 +605,148 @@
 	});
 </script>
 
+<!-- While loading: the map's area with a few faint pins, then the start of its list. -->
+{#snippet skeleton()}
+	<div class="relative h-52 shrink-0">
+		{#each [[22, 38], [48, 62], [70, 30]] as [x, y], i (i)}
+			<div class="absolute -translate-x-1/2 -translate-y-full" style:left="{x}%" style:top="{y}%">
+				<MapPinIcon class="size-5 text-muted-foreground/60" />
+			</div>
+		{/each}
+	</div>
+	<div class="flex flex-col gap-3 border-t border-border/60 p-4">
+		{#each [55, 40] as w, i (i)}
+			<div class="flex items-center gap-3">
+				<div class="widget-bone size-6 shrink-0 rounded-full"></div>
+				<div class="widget-bone h-2.5 rounded-full" style:width="{w}%"></div>
+			</div>
+		{/each}
+	</div>
+{/snippet}
+
+<!-- The numbered disc, identical to the pin on the map (and rose with it when active). -->
+{#snippet badge(i: number)}
+	<span
+		class={cn(
+			'flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] leading-none font-bold tabular-nums transition-colors',
+			active === i ? 'bg-rose-600 text-white dark:bg-rose-500' : 'bg-foreground text-background'
+		)}
+		aria-hidden="true">{i + 1}</span
+	>
+{/snippet}
+
+<!-- ★ rating (count) · open/closed: always one line, with a quiet fallback for missing data. -->
+{#snippet status(m: Marker, fallback: boolean)}
+	{#if fallback || m.rating !== undefined || m.openNow !== undefined}
+		<span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+			{#if m.rating !== undefined}
+				<span class="inline-flex shrink-0 items-center gap-1 tabular-nums">
+					<StarIcon
+						class="size-3 fill-amber-400 text-amber-400 dark:fill-amber-300/90 dark:text-amber-300/90"
+						aria-hidden="true"
+					/>
+					<span class="font-medium text-foreground/80">{m.rating.toFixed(1)}</span>
+					{#if m.reviewCount !== undefined}
+						<span>({formatCount(m.reviewCount)})<span class="sr-only">{' reviews'}</span></span>
+					{/if}
+				</span>
+			{:else if fallback}
+				<span class="shrink-0 text-muted-foreground/80">No rating yet</span>
+			{/if}
+			{#if (m.rating !== undefined || fallback) && (m.openNow !== undefined || fallback)}
+				<span aria-hidden="true" class="text-muted-foreground/60">·</span>
+			{/if}
+			{#if m.openNow !== undefined}
+				<span class="inline-flex shrink-0 items-center gap-1.5">
+					<span
+						class={cn('size-1.5 rounded-full', m.openNow ? 'bg-success' : 'bg-muted-foreground/50')}
+						aria-hidden="true"
+					></span>
+					<span class={cn(m.openNow && 'font-medium text-success-foreground')}
+						>{m.openNow ? 'Open' : 'Closed'}</span
+					>
+				</span>
+			{:else if fallback}
+				<span class="truncate text-muted-foreground/80">Hours unknown</span>
+			{/if}
+		</span>
+	{/if}
+{/snippet}
+
+<!-- A round directions button with a full 44px hit area. -->
+{#snippet directions(m: Marker, i: number)}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -->
+	<a
+		href={directionsUrl(m)}
+		target="_blank"
+		rel="noopener noreferrer"
+		class="group/dir relative z-10 -my-1 -mr-1.5 flex size-11 shrink-0 items-center justify-center rounded-full outline-none"
+		title="Directions"
+		aria-label="Directions to {placeName(m)} (opens Google Maps)"
+	>
+		<span
+			class="flex size-8 items-center justify-center rounded-full bg-foreground/[0.06] text-foreground/70 transition group-hover/dir:bg-foreground/10 group-hover/dir:text-foreground group-focus-visible/dir:ring-2 group-focus-visible/dir:ring-ring/60 dark:bg-foreground/[0.08]"
+		>
+			<NavigationIcon class="size-3.5" />
+		</span>
+	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}
+
+<!-- The row's main button: picks the place (lighting its pin) and opens its details on the map. -->
+{#snippet placeButton(m: Marker, i: number, fallback: boolean)}
+	<button
+		type="button"
+		class={cn(
+			'flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/60',
+			// Room for name, status and address, so rows missing some of it keep the same height
+			// and every name starts on the same line.
+			fallback && (anyStatus ? 'min-h-15' : 'min-h-10')
+		)}
+		aria-pressed={selected === i}
+		onclick={() => selectPlace(i)}
+	>
+		<span
+			class="truncate text-[0.9rem] leading-5 font-semibold tracking-[-0.01em]"
+			title={placeName(m)}>{placeName(m)}<span class="sr-only">, show on map</span></span
+		>
+		{@render status(m, fallback && anyStatus)}
+		{#if m.address && text(m.name)}
+			{@const [street, ...rest] = m.address.split(', ')}
+			<!-- Where a row is narrow (phones, two columns), the street alone; the rest is in the tooltip. -->
+			<span class="truncate text-xs text-muted-foreground" title={m.address}
+				>{street}{#if rest.length}<span
+						class={cn('@max-md:hidden', fallback && markers.length > 1 && '@2xl:hidden')}
+						>, {rest.join(', ')}</span
+					>{/if}</span
+			>
+		{/if}
+	</button>
+{/snippet}
+
 <WidgetCard
-	icon={MapPinIcon}
+	icon={isRoute ? RouteIcon : MapPinIcon}
+	tileClass="bg-rose-500/10 text-rose-600 dark:bg-rose-400/10 dark:text-rose-400"
 	class="map-widget @container"
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading map…"
 	errorLabel="Could not render map"
-	skeletonClass="h-64 md:h-80"
+	skeletonClass="h-80 p-0 gap-0"
+	{skeleton}
 	raw={code}
 	title={data?.title ?? 'Map'}
-	meta={`${markers.length} ${data?.route ? 'stop' : 'place'}${markers.length === 1 ? '' : 's'}`}
+	meta={isRoute
+		? `${markers.length} stops · ${formatDistance(routeLength)}`
+		: `${markers.length} ${data?.route ? 'stop' : 'place'}${markers.length === 1 ? '' : 's'}`}
 >
 	{#if data}
-		<!-- Side by side, map and list share one height: a short list sets it (the map stretches
-		     to match), a long one scrolls within a fixed height. -->
-		<div
-			class={cn(
-				'flex flex-col',
-				sideList && '@2xl:flex-row',
-				sideList && (scrollList ? '@2xl:h-80' : '@2xl:min-h-80')
-			)}
-		>
+		<!-- Places: the map on top, the list under it. A route on a wide card: itinerary left, map right. -->
+		<div class={cn('flex flex-col', isRoute && '@2xl:min-h-80 @2xl:flex-row-reverse')}>
 			{#if showMap}
 				<div
 					class={cn(
-						'isolate h-64 w-full shrink-0 bg-muted',
-						sideList ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-72'
+						'isolate h-64 w-full shrink-0 bg-muted @md:h-72',
+						isRoute ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-80'
 					)}
 					class:map-widget-google={google}
 					bind:this={mapEl}
@@ -503,8 +754,8 @@
 			{:else}
 				<div
 					class={cn(
-						'flex h-64 w-full shrink-0 flex-col items-center justify-center gap-2 bg-muted px-4 text-center',
-						sideList ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-72'
+						'flex h-64 w-full shrink-0 flex-col items-center justify-center gap-2 bg-muted px-4 text-center @md:h-72',
+						isRoute ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-80'
 					)}
 				>
 					<p class="text-xs text-muted-foreground">
@@ -521,92 +772,148 @@
 				</div>
 			{/if}
 			<div
+				id="{uid}-list"
 				class={cn(
 					'border-t border-border/60',
-					scrollList && 'max-h-64 overflow-y-auto overscroll-contain',
-					sideList && '@2xl:w-72 @2xl:shrink-0 @2xl:border-t-0 @2xl:border-l',
-					sideList && scrollList && '@2xl:h-full @2xl:max-h-none'
+					// Expanded, about eight places show in full; longer lists scroll (with the edge fade).
+					expanded && 'max-h-[42rem] overflow-y-auto overscroll-contain',
+					isRoute &&
+						'@2xl:max-h-none @2xl:w-80 @2xl:shrink-0 @2xl:overflow-visible @2xl:border-t-0 @2xl:border-r'
 				)}
 				style:mask-image={listMask}
 				bind:this={listEl}
 			>
-				<ol class={cn('grid gap-0.5 p-1.5', scrollList && 'pb-4', !sideList && '@md:grid-cols-2')}>
-					{#each markers as m, i (i)}
-						<!-- A hairline in the gap above every row but the first (and the second column's first). -->
-						<li
-							class={cn(
-								'group/place relative flex min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/70 has-[button:focus-visible]:bg-muted/70',
-								'not-first:before:pointer-events-none not-first:before:absolute not-first:before:inset-x-2.5 not-first:before:-top-px not-first:before:h-px not-first:before:bg-border/60',
-								!sideList && '@md:nth-2:before:hidden'
-							)}
-						>
-							<span
-								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground tabular-nums"
-								aria-hidden="true">{i + 1}</span
+				{#if isRoute}
+					<ol class="flex flex-col p-1.5 pt-2" aria-label="Stops in order">
+						{#each markers as m, i (i)}
+							{@const last = i === markers.length - 1}
+							<li
+								class={cn(
+									'relative flex gap-3 rounded-xl px-2.5 pt-2 transition-colors',
+									last ? 'pb-2.5' : cutAfter(i) ? 'pb-0 @max-2xl:pb-2.5' : 'pb-0',
+									active === i ? 'bg-rose-500/[0.07] dark:bg-rose-400/10' : 'hover:bg-muted/60',
+									rowVisibility(i)
+								)}
+								onmouseenter={() => (hovered = i)}
+								onmouseleave={() => {
+									if (hovered === i) hovered = null;
+								}}
 							>
-							{#if showMap && m.photos?.[0]}
-								<img
-									src={m.photos[0].url}
-									alt=""
-									loading="lazy"
-									width="40"
-									height="40"
-									class="size-10 shrink-0 rounded-lg bg-muted object-cover"
-									onerror={(e) => ((e.currentTarget as HTMLImageElement).hidden = true)}
-								/>
-							{/if}
-							<button
-								type="button"
-								class="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
-								onclick={() => focusMarker(i)}
-							>
-								<span class="truncate text-sm font-medium" title={m.name}
-									>{m.name ?? `Place ${i + 1}`}<span class="sr-only">, show on map</span></span
-								>
-								{#if m.rating !== undefined || m.openNow !== undefined}
-									<span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-										{#if m.rating !== undefined}
-											<span class="inline-flex shrink-0 items-center gap-0.5 tabular-nums">
-												<!-- Muted amber: a hint of colour, not a highlight -->
-												<StarIcon
-													class="size-3 fill-current text-[oklch(0.7_0.09_75)] dark:text-[oklch(0.78_0.08_80)]"
-													aria-hidden="true"
-												/>
-												{m.rating}
-											</span>
-										{/if}
-										{#if m.openNow !== undefined}
-											{#if m.rating !== undefined}<span aria-hidden="true">·</span>{/if}
-											<span class={cn('shrink-0', m.openNow && 'text-success-foreground')}
-												>{m.openNow ? 'Open now' : 'Closed'}</span
+								<!-- The rail: this stop's number, then the line down to the next one. -->
+								<div class="flex w-6 shrink-0 flex-col items-center">
+									{@render badge(i)}
+									{#if !last}
+										<span
+											class={cn(
+												'mt-1.5 w-0.5 flex-1 rounded-full bg-border',
+												cutAfter(i) && '@max-2xl:hidden'
+											)}
+											aria-hidden="true"
+										></span>
+									{/if}
+								</div>
+								<div class="flex min-w-0 flex-1 flex-col">
+									<div class="flex min-w-0 items-start gap-2">
+										{@render placeButton(m, i, false)}
+										{@render directions(m, i)}
+									</div>
+									{#if !last}
+										<!-- A tick on the rail marks the leg its distance belongs to. -->
+										<p
+											class={cn(
+												'relative flex items-center gap-1 py-1.5 text-[11px] text-muted-foreground tabular-nums before:absolute before:top-[calc(50%-0.125rem)] before:-left-[1.625rem] before:size-1 before:rounded-full before:bg-muted-foreground/50 before:ring-2 before:ring-card',
+												cutAfter(i) && '@max-2xl:hidden'
+											)}
+										>
+											<ArrowDownIcon class="size-3" aria-hidden="true" />
+											{formatDistance(legs[i])}<span class="sr-only">
+												in a straight line to stop {i + 2}</span
 											>
-										{/if}
-									</span>
-								{/if}
-								<!-- The address gets its own line and wraps to two before it's cut. -->
-								{#if m.address}
-									<span
-										class="line-clamp-2 text-xs text-pretty break-words text-muted-foreground"
-										title={m.address}>{m.address}</span
-									>
-								{/if}
-							</button>
-							<!-- eslint-disable svelte/no-navigation-without-resolve -->
-							<a
-								href={directionsUrl(m)}
-								target="_blank"
-								rel="noopener noreferrer"
-								class="relative z-10 -my-1 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-foreground/70 ring-1 ring-transparent transition ring-inset group-hover/place:bg-background group-hover/place:ring-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-								title="Directions"
-								aria-label="Directions to {m.name ?? `place ${i + 1}`}"
+										</p>
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ol>
+					<p
+						class={cn(
+							'px-4 pt-1.5 pb-3 text-[11px] text-muted-foreground/80',
+							collapseNarrow && !expanded && '@max-2xl:hidden'
+						)}
+					>
+						Distances are straight lines between stops.
+					</p>
+				{:else}
+					<!-- Two columns on a wide card, filled down then across so the numbers read in order. -->
+					<ol
+						class={cn(
+							'grid gap-0.5 p-1.5',
+							markers.length > 1 &&
+								'@2xl:grid-flow-col @2xl:grid-cols-2 @2xl:grid-rows-[repeat(var(--rows),auto)]'
+						)}
+						style:--rows={collapseWide && !expanded ? WIDE_ROWS / 2 : Math.ceil(markers.length / 2)}
+					>
+						{#each markers as m, i (i)}
+							<li
+								class={cn(
+									'relative flex min-w-0 items-center gap-3 rounded-xl px-2 py-2 transition-colors',
+									active === i ? 'bg-rose-500/[0.07] dark:bg-rose-400/10' : 'hover:bg-muted/60',
+									rowVisibility(i)
+								)}
+								onmouseenter={() => (hovered = i)}
+								onmouseleave={() => {
+									if (hovered === i) hovered = null;
+								}}
 							>
-								<NavigationIcon class="size-3.5" />
-							</a>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						</li>
-					{/each}
-				</ol>
+								{@render badge(i)}
+								<!-- A photo when there is one; else a quiet tile, so every row has the same height. -->
+								<div
+									class={cn(
+										'relative flex shrink-0 items-center justify-center overflow-hidden bg-muted text-muted-foreground/60',
+										anyPhoto ? 'size-13 rounded-[10px]' : 'size-10 rounded-lg'
+									)}
+								>
+									<MapPinIcon class={anyPhoto ? 'size-5' : 'size-4'} aria-hidden="true" />
+									{#if showMap && m.photos?.[0]}
+										<img
+											src={m.photos[0].url}
+											alt=""
+											loading="lazy"
+											width="52"
+											height="52"
+											class="absolute inset-0 size-full object-cover"
+											onerror={(e) => ((e.currentTarget as HTMLImageElement).hidden = true)}
+										/>
+									{/if}
+								</div>
+								{@render placeButton(m, i, true)}
+								{@render directions(m, i)}
+							</li>
+						{/each}
+					</ol>
+				{/if}
 			</div>
+			{#if collapseNarrow}
+				<button
+					type="button"
+					class={cn(
+						'flex h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 border-t border-border/60 text-[0.8rem] font-semibold text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:bg-muted/60 focus-visible:outline-none',
+						isRoute || !collapseWide ? '@2xl:hidden' : ''
+					)}
+					aria-expanded={expanded}
+					aria-controls="{uid}-list"
+					onclick={() => {
+						expanded = !expanded;
+						if (!expanded) listEl?.scrollTo({ top: 0 });
+					}}
+				>
+					{expanded ? 'Show fewer' : `Show all ${markers.length} ${isRoute ? 'stops' : 'places'}`}
+					<ChevronDownIcon
+						class={cn('size-4 transition-transform', expanded && 'rotate-180')}
+						aria-hidden="true"
+					/>
+				</button>
+			{/if}
 		</div>
 	{/if}
 </WidgetCard>

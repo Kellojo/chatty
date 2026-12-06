@@ -23,6 +23,14 @@ function rating(v: unknown): number | undefined {
 	return best === 5 ? value : Math.round((value / best) * 50) / 10;
 }
 
+/** The "(812 reviews)" in a rating string, as a count. */
+function reviewCount(v: unknown): number | undefined {
+	if (typeof v !== 'string') return undefined;
+	const m = /\(\s*([\d,]+)\s+reviews?\s*\)/i.exec(v);
+	const count = m ? Number(m[1].replaceAll(',', '')) : NaN;
+	return Number.isSafeInteger(count) ? count : undefined;
+}
+
 /** One search_places place as a marker; anything else (a marker already) as it is. */
 function toMarker(item: unknown): unknown {
 	const place = rec(item);
@@ -33,6 +41,8 @@ function toMarker(item: unknown): unknown {
 	delete marker.rating;
 	const stars = rating(place.rating);
 	if (stars !== undefined) marker.rating = stars;
+	const count = stars !== undefined ? reviewCount(place.rating) : undefined;
+	if (count !== undefined) marker.reviewCount = count;
 	return marker;
 }
 

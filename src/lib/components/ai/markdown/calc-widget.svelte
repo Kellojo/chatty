@@ -25,8 +25,8 @@
 
 	type Kind = CalcPayload['kind'];
 	/**
-	 * A neutral card like Card / Stat / Table: the hero block uses the same muted fill as
-	 * the sub-tiles, so the answer reads first and no kind gets its own colour.
+	 * Every kind shares one quiet violet accent (icon tile, a soft corner glow, the distribution
+	 * dots) and puts its answer straight on the card, with no nested boxes, so it reads first.
 	 */
 	const KIND_ICON: Record<Kind, Component> = {
 		calculate: CalculatorIcon,
@@ -42,6 +42,11 @@
 		return unitIsFlush(unit) ? `${value}${unit}` : `${value}${NBSP}${unit}`;
 	}
 
+	/** Glues each binary operator to the operand after it, so a line never ends on one. */
+	function wrapExpression(expr: string): string {
+		return expr.replace(/ ([×÷+−^]) /g, ` $1${NBSP}`);
+	}
+
 	function quantityText(q: Quantity, sig: number): string {
 		return withUnit(formatNumber(q.value, sig).text, prettyUnit(q.unit));
 	}
@@ -52,7 +57,7 @@
 	 */
 	function heroSize(text: string): string {
 		const n = text.length;
-		if (n <= 13) return 'text-4xl @md:text-5xl';
+		if (n <= 15) return 'text-4xl @md:text-5xl';
 		if (n <= 18) return 'text-3xl @md:text-4xl';
 		if (n <= 26) return 'text-2xl @md:text-3xl';
 		return 'text-xl @md:text-2xl';
@@ -92,12 +97,12 @@
 	});
 
 	// ── Statistics distribution strip ───────────────────────────────────────
-	/** One dot column per ~9px of strip width, so dots never merge on narrow cards. */
+	/** One dot column per ~13px of strip width, so dots never merge on narrow cards. */
 	let stripWidth = $state(0);
 	const dotCols = $derived(
-		stripWidth > 0 ? Math.max(12, Math.min(48, Math.floor(stripWidth / 9))) : 36
+		stripWidth > 0 ? Math.max(12, Math.min(48, Math.floor(stripWidth / 13))) : 36
 	);
-	const MAX_DOT_ROWS = 6;
+	const MAX_DOT_ROWS = 4;
 
 	type Strip =
 		| { mode: 'dots'; dots: Array<{ x: number; row: number; v: number }>; rows: number }
@@ -195,44 +200,42 @@
 	</button>
 {/snippet}
 
-{#snippet tile(label: string, value: string, sub?: string, full?: string)}
-	<div
-		class="flex min-w-0 flex-col gap-0.5 rounded-xl bg-muted/40 px-3 py-2.5 ring-1 ring-border/60 ring-inset"
-	>
-		<span class="text-xs leading-4 font-medium break-words text-muted-foreground">{label}</span>
-		<span
-			class="text-base font-semibold [overflow-wrap:anywhere] text-foreground tabular-nums"
-			title={full ?? value}>{value}</span
-		>
-		{#if sub}
-			<span class="truncate text-xs text-muted-foreground tabular-nums" title={sub}>{sub}</span>
-		{/if}
-	</div>
-{/snippet}
-
 {#snippet hero(f: Formatted, unit = '', full?: string)}
 	{@const label = withUnit(
 		f.sci ? `${f.sci.mantissa} times 10 to the ${f.sci.exponent}` : f.text,
 		unit
 	)}
 	<p
-		class="leading-[1.05] font-light tracking-tight [overflow-wrap:anywhere] text-foreground tabular-nums {heroSize(
+		class="leading-[1.05] font-semibold tracking-tight [overflow-wrap:anywhere] text-foreground tabular-nums {heroSize(
 			withUnit(f.text, unit)
 		)}"
 		title={full}
 	>
 		<span class="sr-only">{label}</span>
 		<span aria-hidden="true"
-			>{#if f.sci}{f.sci.mantissa}<span class="mx-[0.15em] text-[0.7em] text-muted-foreground"
-					>×</span
-				>10<sup class="ml-[0.05em] align-[0.75em] text-[0.45em] font-normal">{f.sci.power}</sup
+			>{#if f.sci}{f.sci.mantissa}<span
+					class="mx-[0.1em] text-[0.7em] font-medium text-foreground/70">×</span
+				>10<sup class="ml-[0.05em] align-[0.6em] text-[0.45em] font-semibold">{f.sci.power}</sup
 				>{:else}{f.text}{/if}{#if unit}{unitIsFlush(unit) ? '' : NBSP}<span
-					class="text-[0.6em] font-normal text-muted-foreground {unitIsFlush(unit)
-						? 'ml-[0.08em]'
-						: ''}">{unit}</span
+					class="font-semibold tracking-normal text-foreground/85 {unitIsFlush(unit)
+						? 'ml-[0.02em] text-[0.62em]'
+						: 'text-[0.55em]'}">{unit}</span
 				>{/if}</span
 		>
 	</p>
+{/snippet}
+
+{#snippet figure(label: string, value: string, sub?: string)}
+	<div class="flex min-w-0 flex-col">
+		<span class="text-xs leading-4 font-medium text-muted-foreground">{label}</span>
+		<span
+			class="text-xl leading-7 font-semibold tracking-tight [overflow-wrap:anywhere] text-foreground tabular-nums"
+			>{value}</span
+		>
+		{#if sub}
+			<span class="text-xs leading-4 text-muted-foreground tabular-nums">{sub}</span>
+		{/if}
+	</div>
 {/snippet}
 
 <WidgetCard
@@ -240,12 +243,13 @@
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Calculating…"
 	errorLabel="Could not render this result"
-	skeletonClass="h-40"
+	skeletonClass="h-32"
 	raw={code}
 	{title}
 	subtitle={stats ? countLabel : null}
 	divided={false}
-	class="@container"
+	tileClass="bg-violet-500/10 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300"
+	class="@container bg-radial-[140%_100%_at_0%_0%] from-violet-500/[0.10] via-transparent via-55% to-transparent dark:from-violet-400/[0.10]"
 >
 	{#snippet meta()}
 		{#if data?.kind === 'calculate'}
@@ -262,35 +266,25 @@
 	{/snippet}
 	<span class="sr-only" aria-live="polite">{copied ? 'Copied to clipboard' : ''}</span>
 	{#if data}
-		{@const heroBlock = 'min-w-0 rounded-xl bg-muted/40 px-4 py-3 ring-1 ring-border/60 ring-inset'}
-		<div class="flex flex-col px-4 pb-4">
+		<div class="flex min-w-0 flex-col px-4 pt-1 pb-4">
 			{#if data.kind === 'calculate'}
-				<div class="{heroBlock} flex flex-col gap-2">
-					{#if data.expression}
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<p
-							bind:this={exprEl}
-							tabindex={exprOverflows ? 0 : undefined}
-							role={exprOverflows ? 'region' : undefined}
-							aria-label={exprOverflows ? 'Expression' : undefined}
-							class="max-h-20 overflow-y-auto font-mono text-sm @md:max-h-28 {exprOverflows
-								? '[mask-image:linear-gradient(to_bottom,black_65%,transparent)]'
-								: ''} rounded-sm leading-relaxed [overflow-wrap:anywhere] text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-						>
-							<span class="sr-only">Expression: </span>{prettyExpression(data.expression)}
-						</p>
-					{/if}
-					<div class="flex min-w-0 flex-col">
-						<span class="text-xs font-medium text-muted-foreground">Result</span>
-						<div class="flex min-w-0 items-baseline gap-2">
-							<span
-								class="text-2xl font-light text-muted-foreground @md:text-3xl"
-								aria-hidden="true">=</span
-							>
-							{@render hero(formatNumber(data.result, 12))}
-						</div>
-					</div>
-				</div>
+				{#if data.expression}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<p
+						bind:this={exprEl}
+						tabindex={exprOverflows ? 0 : undefined}
+						role={exprOverflows ? 'region' : undefined}
+						aria-label={exprOverflows ? 'Expression' : undefined}
+						class="mb-1.5 max-h-[4.5rem] overflow-y-auto font-mono text-sm @md:max-h-24 {exprOverflows
+							? '[mask-image:linear-gradient(to_bottom,black_65%,transparent)]'
+							: ''} rounded-sm leading-5 [overflow-wrap:anywhere] text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+					>
+						<span class="sr-only">Expression: </span>{wrapExpression(
+							prettyExpression(data.expression)
+						)}
+					</p>
+				{/if}
+				{@render hero(formatNumber(data.result, 12))}
 			{:else if data.kind === 'convert'}
 				{@const first = data.to[0]}
 				{@const rest = data.to.slice(1)}
@@ -298,55 +292,74 @@
 					data.from.value !== undefined
 						? withUnit(formatNumber(data.from.value, 10).text, prettyUnit(data.from.unit ?? ''))
 						: (data.from.expression ?? '')}
-				<div class="{heroBlock} flex flex-col gap-1">
-					{#if fromText}
-						<p class="text-lg [overflow-wrap:anywhere] text-muted-foreground tabular-nums">
-							{fromText}{#if data.from.name}<span class="sr-only"> ({data.from.name})</span>{/if}
-							<span aria-hidden="true">=</span>
-						</p>
-					{/if}
-					{@render hero(formatNumber(first.value, 4), prettyUnit(first.unit), String(first.value))}
-					{#if first.name}
-						<p class="text-sm text-muted-foreground">{capitalize(first.name)}</p>
-					{/if}
-				</div>
+				{#if fromText}
+					<p
+						class="mb-1 text-base leading-6 [overflow-wrap:anywhere] text-muted-foreground tabular-nums"
+					>
+						{fromText}{#if data.from.name}<span class="sr-only"> ({data.from.name})</span>{/if}
+						<span aria-hidden="true">=</span>
+					</p>
+				{/if}
+				{@render hero(
+					formatNumber(first.value, 4),
+					prettyUnit(first.unit),
+					first.name ? `${first.value} ${first.name}` : String(first.value)
+				)}
 				{#if rest.length > 0}
-					<!-- Tiles share each row between them, so a lone or last tile fills its row. -->
-					<ul class="mt-3 flex flex-wrap gap-2" aria-label="Other units">
-						{#each rest as q, i (i)}
-							<li class="grid min-w-0 flex-1 basis-32">
-								{@render tile(
-									capitalize(q.name ?? prettyUnit(q.unit)),
-									quantityText(q, 4),
-									undefined,
-									withUnit(String(q.value), prettyUnit(q.unit))
-								)}
-							</li>
-						{/each}
-					</ul>
+					<div
+						class="mt-3 flex min-w-0 items-baseline gap-2.5 border-t border-border/60 pt-3 text-sm leading-5"
+					>
+						<span class="shrink-0 text-xs leading-5 font-medium text-muted-foreground">Also</span>
+						<ul
+							class="flex min-w-0 flex-wrap gap-x-2 gap-y-1 font-medium text-foreground tabular-nums"
+							aria-label="Other units"
+						>
+							{#each rest as q, i (i)}
+								<li class="whitespace-nowrap" title={withUnit(String(q.value), prettyUnit(q.unit))}>
+									{#if i > 0}<span class="mr-2 font-bold text-foreground/40" aria-hidden="true"
+											>·</span
+										>{/if}{quantityText(q, 4)}{#if q.name}<span class="sr-only">
+											({q.name})</span
+										>{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
 				{/if}
 			{:else if stats}
 				{@const single = flat}
 				{@const close =
 					stats.median !== null && Math.abs(axis(stats.mean) - axis(stats.median)) < 5}
-				<div class="{heroBlock} flex flex-wrap items-end gap-x-3 gap-y-1">
-					<div class="flex min-w-0 flex-col">
-						<span class="text-xs font-medium text-muted-foreground"
-							>{stats.count === 1 ? 'Value' : flat ? 'Every value' : 'Mean'}</span
-						>
-						{@render hero({ text: fmt(stats.mean) })}
-					</div>
-					{#if stats.stdev !== null && !single}
-						<span
-							class="pb-1.5 text-lg font-light text-muted-foreground tabular-nums"
-							title="{stats.sample ? 'Sample' : 'Population'} standard deviation"
-						>
-							<span aria-hidden="true">±</span><span class="sr-only"
-								>{stats.sample ? 'sample' : 'population'} standard deviation</span
+				<div class="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+					<div class="flex min-w-0 flex-col gap-1">
+						{#if stats.count > 0}
+							<span class="text-xs leading-4 font-medium text-muted-foreground"
+								>{stats.count === 1 ? 'Value' : flat ? 'Every value' : 'Mean'}</span
 							>
-							{fmt(stats.stdev)}
-							<span class="ml-0.5 text-xs font-medium" aria-hidden="true">SD</span>
-						</span>
+						{/if}
+						<div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+							{@render hero({ text: fmt(stats.mean) })}
+							{#if stats.stdev !== null && !single}
+								<span
+									class="text-sm font-medium whitespace-nowrap text-foreground/70 tabular-nums"
+									title="{stats.sample ? 'Sample' : 'Population'} standard deviation"
+								>
+									<span aria-hidden="true">±</span>
+									{fmt(stats.stdev)}
+									<span aria-hidden="true">std dev</span><span class="sr-only"
+										>{stats.sample ? 'sample' : 'population'} standard deviation</span
+									>
+								</span>
+							{/if}
+						</div>
+					</div>
+					{#if !single}
+						<div class="flex gap-x-8 @max-md:grid @max-md:w-full @max-md:grid-cols-2">
+							{#if stats.median !== null}
+								{@render figure('Median', fmt(stats.median))}
+							{/if}
+							{@render figure('Range', fmt(stats.max - stats.min))}
+						</div>
 					{/if}
 				</div>
 
@@ -356,28 +369,28 @@
 				{#if strip && !single}
 					{@const meanX = axis(stats.mean)}
 					{@const medianX = stats.median !== null && !close ? axis(stats.median) : null}
-					<div class="mt-3" aria-hidden="true">
-						<div class="relative mx-1 h-4 text-[11px] leading-4 font-medium">
+					<div class="mt-5" aria-hidden="true">
+						<div class="relative mx-1 mb-1 h-4 text-xs leading-4 font-medium">
 							<span
-								class="absolute top-0 whitespace-nowrap text-foreground {anchor(meanX)}"
+								class="absolute top-0 whitespace-nowrap text-foreground/80 {anchor(meanX)}"
 								style="left: {meanX}%">{close ? 'Mean ≈ median' : 'Mean'}</span
 							>
 						</div>
-						<!-- Dot strips are only as tall as their tallest stack; histograms get a fixed 48px. -->
+						<!-- Dot strips are only as tall as their tallest stack; histograms get a fixed 56px. -->
 						<div
 							class="relative mx-1"
-							style="height: {strip.mode === 'dots' ? Math.max(28, 14 + strip.rows * 7) : 48}px"
+							style="height: {strip.mode === 'dots' ? Math.max(40, 18 + strip.rows * 12) : 56}px"
 							bind:clientWidth={stripWidth}
 						>
-							<!-- Faint track the dots sit on, with min/max ticks at its ends -->
-							<div class="absolute inset-x-0 bottom-0 h-1 rounded-full bg-foreground/[0.06]"></div>
-							<span class="absolute -bottom-1 left-0 h-3 w-px bg-foreground/20"></span>
-							<span class="absolute right-0 -bottom-1 h-3 w-px bg-foreground/20"></span>
+							<!-- Track the dots sit on, with min/max ticks at its ends -->
+							<div class="absolute inset-x-0 bottom-0 h-1 rounded-full bg-foreground/[0.08]"></div>
+							<span class="absolute -bottom-1 left-0 h-3 w-px bg-foreground/30"></span>
+							<span class="absolute right-0 -bottom-1 h-3 w-px bg-foreground/30"></span>
 							{#if strip.mode === 'dots'}
 								{#each strip.dots as d, i (i)}
 									<span
-										class="absolute size-[5px] -translate-x-1/2 rounded-full bg-foreground/30"
-										style="left: {d.x}%; bottom: {6 + d.row * 7}px"
+										class="absolute size-2.5 -translate-x-1/2 rounded-full bg-violet-600/70 dark:bg-violet-300/70"
+										style="left: {d.x}%; bottom: {7 + d.row * 12}px"
 									></span>
 								{/each}
 							{:else}
@@ -385,7 +398,9 @@
 								<div class="absolute inset-x-0 top-0 bottom-1.5 flex items-end gap-px">
 									{#each strip.bars as n, i (i)}
 										<span
-											class="flex-1 rounded-t-[2px] {n > 0 ? 'bg-foreground/15' : ''}"
+											class="flex-1 rounded-t-[2px] {n > 0
+												? 'bg-violet-600/55 dark:bg-violet-300/65'
+												: ''}"
 											style="height: {n > 0 ? Math.max(6, (n / peak) * 100) : 0}%"
 										></span>
 									{/each}
@@ -394,17 +409,17 @@
 							{#if medianX !== null}
 								<!-- Runs past the track down to its label below -->
 								<span
-									class="absolute top-0 -bottom-1.5 w-px -translate-x-1/2 border-l border-dashed border-muted-foreground/70"
+									class="absolute top-0 -bottom-1.5 w-[2px] -translate-x-1/2 bg-[repeating-linear-gradient(to_bottom,currentColor_0_2px,transparent_2px_4px)] text-foreground/40"
 									style="left: {medianX}%"
 								></span>
 							{/if}
 							<span
-								class="absolute -top-0.5 bottom-0 w-[2px] -translate-x-1/2 rounded-full bg-foreground/80"
+								class="absolute -top-0.5 bottom-0 w-[2px] -translate-x-1/2 rounded-full bg-foreground"
 								style="left: {meanX}%"
 							></span>
 						</div>
 						{#if medianX !== null}
-							<div class="relative mx-1 mt-1.5 h-4 text-[11px] leading-4 font-medium">
+							<div class="relative mx-1 mt-1.5 h-4 text-xs leading-4 font-medium">
 								<span
 									class="absolute top-0 whitespace-nowrap text-muted-foreground {anchor(medianX)}"
 									style="left: {medianX}%">Median</span
@@ -412,7 +427,7 @@
 							</div>
 						{/if}
 						<div
-							class="mx-1 flex items-center justify-between gap-3 text-[11px] leading-4 text-muted-foreground/70 tabular-nums {medianX !==
+							class="mx-1 flex items-center justify-between gap-3 text-xs leading-4 text-muted-foreground tabular-nums {medianX !==
 							null
 								? 'mt-0.5'
 								: 'mt-1.5'}"
@@ -424,28 +439,31 @@
 				{/if}
 
 				{#if single}
-					<p class="mt-3 text-sm text-muted-foreground">
+					<p class="mt-1 text-sm text-muted-foreground">
 						{stats.count === 1
-							? 'Spread and distribution need at least two values.'
+							? 'Spread needs at least two values.'
 							: `All ${countLabel} are equal, so there is no spread to show.`}
 					</p>
-				{:else}
-					<div class="mt-3 grid grid-cols-2 gap-2 @xl:grid-cols-4">
-						{@render tile('Median', stats.median !== null ? fmt(stats.median) : '—')}
-						{@render tile(
-							'Range',
-							fmt(stats.max - stats.min),
-							`${fmt(stats.min)} – ${fmt(stats.max)}`
-						)}
-						{@render tile(
-							'IQR',
-							stats.q1 !== null && stats.q3 !== null ? fmt(stats.q3 - stats.q1) : '—',
-							stats.q1 !== null && stats.q3 !== null
-								? `${fmt(stats.q1)} – ${fmt(stats.q3)}`
-								: undefined
-						)}
-						{@render tile('Sum', stats.sum !== null ? fmt(stats.sum) : '—')}
-					</div>
+				{:else if (stats.q1 !== null && stats.q3 !== null) || stats.sum !== null}
+					<dl
+						class="mt-4 flex flex-wrap gap-x-6 gap-y-1 border-t border-border/60 pt-3 text-sm text-muted-foreground tabular-nums"
+					>
+						{#if stats.q1 !== null && stats.q3 !== null}
+							<div class="flex gap-1.5">
+								<dt>IQR</dt>
+								<dd>
+									<span class="font-medium text-foreground">{fmt(stats.q3 - stats.q1)}</span>
+									({fmt(stats.q1)} – {fmt(stats.q3)})
+								</dd>
+							</div>
+						{/if}
+						{#if stats.sum !== null}
+							<div class="flex gap-1.5">
+								<dt>Sum</dt>
+								<dd class="font-medium text-foreground">{fmt(stats.sum)}</dd>
+							</div>
+						{/if}
+					</dl>
 				{/if}
 			{/if}
 		</div>

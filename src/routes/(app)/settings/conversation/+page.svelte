@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { resolve } from '$app/paths';
 	import { guardUnsavedChanges } from '$lib/components/app/settings/unsaved-changes.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
@@ -130,21 +129,6 @@
 			{instructionsBusy ? 'Saving…' : 'Save'}
 		</Button>
 	</div>
-</SettingsSection>
-
-<SettingsSection
-	title="Interactive UI"
-	description="Charts, calculators, maps and other interactive parts the assistant can add to replies."
->
-	<SettingsRow
-		label="Components"
-		description="The assistant knows the common ones by heart and loads the rest (drawings, games, forms, timers, …) from the interactive-ui-extras skill when a reply needs them."
-		stack
-	>
-		<Button variant="outline" size="sm" href={resolve('/settings/interactive-ui')}>
-			Browse components
-		</Button>
-	</SettingsRow>
 </SettingsSection>
 
 <SettingsSection

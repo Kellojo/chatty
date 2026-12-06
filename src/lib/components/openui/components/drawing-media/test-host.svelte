@@ -41,6 +41,8 @@
 			return streaming;
 		},
 		missingToolResult: () => false,
+		issueFor: () => undefined,
+		claimIssue: () => () => {},
 		runAction: () => {},
 		openUrl: (url) => opened.push(url)
 	});

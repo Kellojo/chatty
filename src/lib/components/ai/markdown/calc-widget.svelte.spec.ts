@@ -86,9 +86,7 @@ describe('CalcWidget', () => {
 			code: json({ kind: 'statistics', count: 1, mean: 42, min: 42, max: 42, values: [42] }),
 			isIncomplete: false
 		});
-		await expect
-			.element(one.getByText('Spread and distribution need at least two values.'))
-			.toBeInTheDocument();
+		await expect.element(one.getByText('Spread needs at least two values.')).toBeInTheDocument();
 	});
 });
 

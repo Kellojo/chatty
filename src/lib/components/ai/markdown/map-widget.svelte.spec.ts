@@ -69,7 +69,8 @@ describe('MapWidget', () => {
 		const thumbs = [...container.querySelectorAll('li img')];
 		expect(thumbs.map((img) => img.getAttribute('src'))).toEqual(['/api/maps/photo/abc_DEF-123']);
 		expect(container.querySelector('img[src^="https://evil"]')).toBeNull();
-		expect(container.textContent).toContain('Open now');
+		expect(container.textContent).toContain('No rating yet');
+		expect(container.textContent).toContain('Open');
 	});
 
 	it('shows the photo, summary and two escaped reviews in the popup', async () => {
@@ -187,5 +188,63 @@ describe('MapWidget', () => {
 			.poll(() => container.querySelectorAll('.map-widget-pin').length, { timeout: 10000 })
 			.toBe(2);
 		expect(container.querySelector('path.map-widget-route')).toBeNull();
+	});
+
+	it('shows the route as an itinerary with straight-line legs and a total', async () => {
+		const route = JSON.stringify({
+			title: 'Walk',
+			route: true,
+			markers: [
+				{ name: 'A', lat: 52.5, lng: 13.4 },
+				{ name: 'B', lat: 52.5, lng: 13.41 },
+				{ name: 'C', lat: 52.51, lng: 13.41 }
+			]
+		});
+		const { container } = render(MapWidget, { code: route, isIncomplete: false });
+		await expect
+			.poll(() => container.querySelectorAll('.map-widget-pin-tag').length, { timeout: 10000 })
+			.toBe(2);
+		const tags = [...container.querySelectorAll('.map-widget-pin-tag')].map((t) => t.textContent);
+		expect(tags).toEqual(['Start', 'End']);
+		// ~680 m east, then ~1.1 km north: ~1.8 km in all.
+		expect(container.textContent).toContain('3 stops · ~1.8 km');
+		expect(container.textContent).toContain('~700 m');
+		expect(container.textContent).toContain('~1.1 km');
+		expect(container.textContent).toContain('Distances are straight lines between stops.');
+	});
+
+	it("lights up a place's pin when its row is picked", async () => {
+		const { container } = render(MapWidget, { code: twoMarkers, isIncomplete: false });
+		await expect
+			.poll(() => container.querySelectorAll('.map-widget-pin').length, { timeout: 10000 })
+			.toBe(2);
+		const rows = container.querySelectorAll<HTMLButtonElement>('li button');
+		rows[1].click();
+		await expect
+			.poll(() =>
+				[...container.querySelectorAll('.map-widget-pin')].map((p) =>
+					p.classList.contains('is-active')
+				)
+			)
+			.toEqual([false, true]);
+		expect(rows[1].getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('collapses a long list behind a "Show all" button and shows rating counts', async () => {
+		const markers = Array.from({ length: 6 }, (_, i) => ({
+			name: `P${i + 1}`,
+			lat: 38.7 + i / 100,
+			lng: -9.1,
+			rating: 4.5,
+			reviewCount: 1240
+		}));
+		const screen = render(MapWidget, { code: JSON.stringify({ markers }), isIncomplete: false });
+		const button = screen.getByRole('button', { name: 'Show all 6 places' });
+		await expect.element(button).toHaveAttribute('aria-expanded', 'false');
+		expect(screen.container.textContent).toContain('4.5 (1.2k) reviews');
+		await button.click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Show fewer' }))
+			.toHaveAttribute('aria-expanded', 'true');
 	});
 });

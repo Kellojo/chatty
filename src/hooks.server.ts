@@ -12,6 +12,7 @@ import { startMessageQueueDispatcher } from '$lib/server/chat/queue.js';
 import { getDb } from '$lib/server/db/index.js';
 import { failRunningAgentRuns } from '$lib/server/db/repo/agent-runs.js';
 import { finalizeInterruptedMessages } from '$lib/server/db/repo/messages.js';
+import { backfillWidgetUsage } from '$lib/server/db/repo/widget-usage.js';
 import { failRunningProxyRequests } from '$lib/server/db/repo/proxy-requests.js';
 import { startDailyJobs, startHourlyJobs, startSnoozeWaker } from '$lib/server/jobs.js';
 import { createLogger } from '$lib/server/logger.js';
@@ -65,6 +66,17 @@ if (!building && !startup.__chattyStartupCleanupDone) {
 			});
 		}
 	}, 0);
+	// Counts widgets in replies saved before usage was recorded, a batch per tick.
+	const backfillWidgets = () => {
+		try {
+			if (backfillWidgetUsage(getDb()) > 0) setTimeout(backfillWidgets, 50);
+		} catch (e) {
+			log.error('Failed to backfill widget usage:', {
+				message: e instanceof Error ? e.message : String(e)
+			});
+		}
+	};
+	setTimeout(backfillWidgets, 0);
 	seedDefaultSkills().catch((e) => {
 		log.error('Failed to seed default skills:', {
 			message: e instanceof Error ? e.message : String(e)

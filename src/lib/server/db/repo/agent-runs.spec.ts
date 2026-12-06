@@ -10,6 +10,7 @@ import {
 	lastSuccessfulAgentRunStartedAt,
 	listAgentRuns,
 	listLatestAgentRuns,
+	listRecentAgentRuns,
 	listRunningAgentIds,
 	toPublic
 } from './agent-runs.js';
@@ -116,6 +117,23 @@ describe('agent-runs repo', () => {
 		createAgentRun(db, { agentId, userId: 'u1', trigger: 'manual' });
 		createAgentRun(db, { agentId, userId: 'u1', trigger: 'schedule' });
 		expect(listRunningAgentIds(db, [agentId])).toEqual([agentId]);
+	});
+
+	it('listRecentAgentRuns returns each agent’s newest runs, newest first, up to the limit', () => {
+		const other = createAgent(db, 'u1', { name: 'b', systemPrompt: 'x', triggerType: 'manual' }).id;
+		const runs = [100, 300, 200].map((at) => {
+			const run = createAgentRun(db, { agentId, userId: 'u1', trigger: 'manual' });
+			db.prepare('UPDATE agent_runs SET started_at = ? WHERE id = ?').run(at, run.id);
+			return run.id;
+		});
+		const otherRun = createAgentRun(db, { agentId: other, userId: 'u1', trigger: 'manual' }).id;
+		const recent = listRecentAgentRuns(db, [agentId, other], 'u1', 2);
+		expect(recent.filter((r) => r.agent_id === agentId).map((r) => r.id)).toEqual([
+			runs[1],
+			runs[2]
+		]);
+		expect(recent.filter((r) => r.agent_id === other).map((r) => r.id)).toEqual([otherRun]);
+		expect(listRecentAgentRuns(db, [agentId], 'u1', 0)).toEqual([]);
 	});
 
 	it('listLatestAgentRuns returns the newest run per agent for the user', () => {

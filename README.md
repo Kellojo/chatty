@@ -84,6 +84,8 @@ services:
 | `BRAVE_SEARCH_API_KEY`          | —                      | Brave Search API key for `web_search`; overrides the key saved in Settings → Services            |
 | `PERPLEXITY_API_KEY`            | —                      | Perplexity API key for `web_search`; overrides the key saved in Settings → Services              |
 | `GOOGLE_MAPS_API_KEY`           | —                      | Google Maps Platform key for `search_places` and map tiles; overrides Settings → Services        |
+| `FIRECRAWL_API_KEY`             | —                      | Firecrawl key for loading pages `fetch` can't read alone; overrides Settings → Services          |
+| `FIRECRAWL_API_URL`             | Firecrawl's cloud      | Base URL of a self-hosted Firecrawl instance (no key needed if it runs without auth)             |
 | `PRESIDIO_URL`                  | —                      | Presidio analyzer URL for the private data check; overrides the one saved in Settings → Services |
 
 Model Intelligence Index scores come from [Artificial Analysis](https://artificialanalysis.ai) (free API key, 100 requests a day). Save the key in **Settings → Services**, where it is stored encrypted, or set `ARTIFICIAL_ANALYSIS_API_KEY`. Scores are fetched only when you save the key, sync a provider's models (at most once an hour) or click Refresh; nothing runs in the background. A refresh costs 2–3 requests.
@@ -131,6 +133,17 @@ search:
     - html
     - json
 ```
+
+### Page rendering
+
+The `fetch` tool reads pages with a plain request, which covers most sites, including ones built on the server like ticket shops. Connecting **Firecrawl** in **Settings → Services → Page rendering** (or setting `FIRECRAWL_API_KEY`) lets it load the rest in a real browser:
+
+- **Bot walls**: a 403, 429 or 503 answer, or a Cloudflare/DataDome-style challenge page.
+- **JavaScript apps**: pages with next to no text but scripts, or that say they need JavaScript.
+- **Documents**: PDF and Word files come back as text instead of a pointer to `fs_curl`. At most the first 20 pages are read, since Firecrawl charges per page.
+- **When the model asks**: `fetch` gets a `render` option. Pages that loaded but show little text end with a hint to use it.
+
+Pages `fetch` reads fine never go to Firecrawl. A rendered page costs a credit (the free plan has 1,000 a month) and is kept for 10 minutes, so reading a long page in parts costs one. Rendered HTML goes through the same conversion as plain pages, so structured-data events and paging work alike. When rendering fails, for example with no credits left, `fetch` returns what the plain request got and says why. The URLs of rendered pages are sent to Firecrawl; private addresses and URLs with credentials in them never are. The key is checked against Firecrawl's credit balance before it's saved, which costs nothing, and the dialog shows the credits left. `FIRECRAWL_API_URL` points at a self-hosted instance instead (private addresses are allowed there, since it runs on your own network).
 
 ### Maps
 

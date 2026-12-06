@@ -34,6 +34,18 @@ function plainMessage(message: string): string {
 	return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
+const KINDS: Record<string, string> = {
+	string: 'text',
+	number: 'a number',
+	integer: 'a whole number',
+	boolean: 'true or false',
+	object: 'an object',
+	array: 'a list',
+	null: 'nothing'
+};
+/** A JSON type in plain words (`string` → “text”). */
+const kindOf = (type: string) => KINDS[type] ?? type;
+
 type ParserError = Pick<OpenUIError, 'code' | 'message' | 'component' | 'path' | 'statementId'>;
 
 /** lang-core's words for a throw while evaluating a prop: `Evaluating prop "data" on Weather failed: @Tool threw: …`. */
@@ -89,12 +101,21 @@ function describePart(errors: ParserError[]): OpenUIIssue {
 			text = `${component ?? 'A component'} isn’t a component this chat can show.`;
 			title = component ? `${component} isn’t available` : 'A component isn’t available';
 			break;
-		case 'type-mismatch':
-			text = fieldName(best.path)
-				? `${component ?? 'A part'} got the wrong kind of value for its ${fieldName(best.path)}.`
-				: plainMessage(best.message);
+		case 'type-mismatch': {
+			// `/urls/0`: one entry of a list, named after the list ("each of its urls").
+			const field = fieldName(best.path);
+			const list = /^(.+?)\.\d+(?:\.|$)/.exec(field)?.[1];
+			const what = list ? `each of its ${list}` : `its ${field}`;
+			// lang-core's words: `field "/urls/0" expects string but got number`.
+			const kinds = /expects (\w+) but got (\w+)/.exec(best.message);
+			text = !field
+				? plainMessage(best.message)
+				: kinds
+					? `${component ?? 'A part'} expects ${what} to be ${kindOf(kinds[1])}, but got ${kindOf(kinds[2])}.`
+					: `${component ?? 'A part'} got the wrong kind of value for ${what}.`;
 			title = component ? `Wrong kind of value in ${component}` : 'Wrong kind of value';
 			break;
+		}
 		case 'excess-args':
 			text = `${component ?? 'A part'} was given more values than it takes.`;
 			title = component ? `Too many values for ${component}` : 'Too many values';

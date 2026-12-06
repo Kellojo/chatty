@@ -7,6 +7,7 @@
 	import { errorSummary } from '$lib/error-text.js';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import CircleStopIcon from '@lucide/svelte/icons/circle-stop';
 	import CodeXmlIcon from '@lucide/svelte/icons/code-xml';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -24,17 +25,25 @@
 		agentDisplayName,
 		formatRunDuration,
 		formatRunError,
-		isStoppedRun,
-		RUN_TRIGGER_LABELS
+		isStoppedRun
 	} from '$lib/agent-labels.js';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { formatDateTime } from '$lib/datetime.js';
+	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
 	import { onServerEvent, onServerEventResync } from '$lib/state/events.svelte.js';
 	import { chatMessageToUIMessage } from '$lib/types.js';
-	import type { AgentRun, ChatMessage } from '$lib/types.js';
+	import type { AgentRun, AgentRunTrigger, ChatMessage } from '$lib/types.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	/** What started the run, as the start of the header's sentence. */
+	const STARTED: Record<AgentRunTrigger, string> = {
+		manual: 'Started manually',
+		schedule: 'Started on schedule',
+		event: 'Started by an event',
+		http: 'Started via the HTTP API',
+		chat: 'Started from a chat'
+	};
 
 	let run = $state(data.run);
 	let messages = $state(data.messages);
@@ -196,7 +205,7 @@
 	>
 		<div class="flex flex-col gap-2 sm:gap-4">
 			<PageHeader
-				title="{RUN_TRIGGER_LABELS[run.trigger] ?? run.trigger} run"
+				title="Run of {formatDateTime(run.startedAt, data.timeFormat)}"
 				back={{
 					href: resolve(`/agents/${data.agent.id}/runs`),
 					label: agentDisplayName(data.agent.name)
@@ -206,9 +215,13 @@
 					<AgentRunStatus status={run.status} stopped={isStoppedRun(run)} label />
 				{/snippet}
 				{#snippet description()}
-					<span>Started {formatDateTime(run.startedAt, data.timeFormat)}</span>{#if duration}
-						{` · took ${duration}`}{:else if running}
-						· running for <LiveElapsed since={run.startedAt} />{/if}
+					<span title={formatTimeAgo(run.startedAt)}>{STARTED[run.trigger] ?? 'Started'}</span
+					>{#if duration}
+						<span class="whitespace-nowrap tabular-nums">{` · took ${duration}`}</span
+						>{:else if running}
+						<span class="whitespace-nowrap text-sky-700 tabular-nums dark:text-sky-300"
+							>&nbsp;· running for <LiveElapsed since={run.startedAt} /></span
+						>{/if}
 				{/snippet}
 				{#snippet actions()}
 					{#if data.isCodingTask && run.conversationId}
@@ -240,13 +253,17 @@
 				{/snippet}
 			</PageHeader>
 			{#if run.error && isStoppedRun(run)}
-				<p class="text-sm text-muted-foreground">You stopped this run.</p>
+				<p
+					class="flex w-fit items-center gap-2 rounded-lg bg-muted px-3 py-1.5 text-sm text-muted-foreground"
+				>
+					<CircleStopIcon class="size-4 shrink-0" aria-hidden="true" />You stopped this run.
+				</p>
 			{:else if run.error && transcriptShowsError}
 				<!-- The full error sits at the end of the transcript; point to it while it's out of view. -->
 				{#if showErrorLink}
 					<button
 						type="button"
-						class="flex w-fit max-w-full items-start gap-2 rounded-md text-left text-sm text-destructive underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:opacity-70"
+						class="flex w-fit max-w-full items-start gap-2 rounded-lg bg-red-500/[0.06] px-3 py-1.5 text-left text-sm text-red-700 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:opacity-70 dark:bg-red-400/10 dark:text-red-300"
 						aria-label="Jump to the error: {runErrorShort ?? 'The run failed.'}"
 						onclick={jumpToEnd}
 					>
@@ -259,13 +276,26 @@
 				{/if}
 			{:else if run.error}
 				<div
-					class="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+					class="flex items-start gap-3 rounded-2xl border border-red-500/25 bg-red-500/[0.05] px-4 py-3 text-sm dark:border-red-400/25 dark:bg-red-400/[0.07]"
+					role="group"
+					aria-labelledby="run-error-title"
 				>
-					<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" />
-					<p class="min-w-0 wrap-break-word whitespace-pre-wrap">
-						{runError ??
-							'The run failed without an error message. The transcript may show what happened.'}
-					</p>
+					<TriangleAlertIcon
+						class="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400"
+						aria-hidden="true"
+					/>
+					<div class="flex min-w-0 flex-1 flex-col gap-1">
+						<p id="run-error-title" class="font-medium text-red-700 dark:text-red-300">
+							The run failed
+						</p>
+						<!-- Stays short on phones: the header sits above the transcript the whole time. -->
+						<p
+							class="max-h-32 min-w-0 overflow-y-auto wrap-break-word whitespace-pre-wrap text-red-700/85 sm:max-h-48 dark:text-red-200/85"
+						>
+							{runError ??
+								'It ended without an error message. The transcript may show what happened.'}
+						</p>
+					</div>
 				</div>
 			{/if}
 		</div>
@@ -310,7 +340,7 @@
 				/>
 			{:else if uiMessages.length === 0}
 				<p
-					class="mx-auto w-full max-w-4xl center-in-viewport px-4 text-sm text-muted-foreground md:px-6"
+					class="mx-auto w-full max-w-4xl center-in-viewport px-4 pt-4 text-sm text-muted-foreground md:px-6"
 				>
 					No transcript recorded for this run.
 				</p>

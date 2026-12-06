@@ -11,9 +11,13 @@ const { createProxyRequest, finalizeProxyRequest } =
 const { load: loadOverview } = await import('./+page.server.js');
 const { load: loadSubscriptions } = await import('./subscriptions/+page.server.js');
 const { load: loadRequests } = await import('./requests/+page.server.js');
+const { load: loadWidgets } = await import('./widgets/+page.server.js');
+const { createConversation } = await import('$lib/server/db/repo/conversations.js');
+const { createMessage } = await import('$lib/server/db/repo/messages.js');
 const { default: OverviewPage } = await import('./+page.svelte');
 const { default: SubscriptionsPage } = await import('./subscriptions/+page.svelte');
 const { default: RequestsPage } = await import('./requests/+page.svelte');
+const { default: WidgetsPage } = await import('./widgets/+page.svelte');
 
 const admin = { id: 'admin', role: 'admin' };
 const DAY = 86_400_000;
@@ -118,6 +122,25 @@ describe('usage pages render with real-shaped data', () => {
 		const data = await pageData(loadRequests, '/usage/requests');
 		const { body } = render(RequestsPage, { props: { data } as never });
 		expect(body).toContain('Request log');
+	});
+
+	it('renders the Widgets tab, empty and with replies', async () => {
+		const empty = await pageData(loadWidgets, '/usage/widgets');
+		expect(render(WidgetsPage, { props: { data: empty } as never }).body).toContain('No widgets');
+
+		const conversationId = createConversation(getDb(), 'admin').id;
+		createMessage(getDb(), {
+			conversationId,
+			role: 'assistant',
+			parts: [{ type: 'text', text: '```openui\nroot = Col([Text("Hi"), Sparkles()])\n```' }]
+		});
+		const data = await pageData(loadWidgets, '/usage/widgets');
+		const { body } = render(WidgetsPage, { props: { data } as never });
+		expect(body).toContain('Replies with UI');
+		expect(body).toContain('Widgets');
+		expect(body).toContain('Not in the library');
+		expect(body).toContain('Sparkles');
+		expect(body).toContain('Not used:');
 	});
 
 	it('supports every shared time range on the Overview and Subscriptions', async () => {

@@ -9,6 +9,9 @@
 	import WebhookIcon from '@lucide/svelte/icons/webhook';
 	import ZapIcon from '@lucide/svelte/icons/zap';
 	import CodeXmlIcon from '@lucide/svelte/icons/code-xml';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import WrenchIcon from '@lucide/svelte/icons/wrench';
+	import HandIcon from '@lucide/svelte/icons/hand';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
@@ -27,24 +30,39 @@
 	import EmptyState from '$lib/components/app/EmptyState.svelte';
 	import PageHeader from '$lib/components/app/PageHeader.svelte';
 	import RowMenu, { type RowMenuItem } from '$lib/components/app/settings/RowMenu.svelte';
-	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
-	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
+	import { agentDisplayName, formatRunError, isStoppedRun } from '$lib/agent-labels.js';
 	import {
-		agentDisplayName,
-		EVENT_LABELS,
-		isAgentSlug,
-		formatRunError,
-		isStoppedRun,
-		ordinal,
-		TRIGGER_LABELS
-	} from '$lib/agent-labels.js';
-	import { describeCron } from '$lib/cron.js';
-	import { formatDateTime, formatTimeAgo, formatTimeUntil } from '$lib/datetime.js';
+		agentHue,
+		nextRunPhrase,
+		RUN_KINDS,
+		runKind,
+		scheduleNamesTime,
+		triggerSentence,
+		type RunKind,
+		type TriggerFacts
+	} from '$lib/agent-display.js';
+	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
+	import { cn } from '$lib/utils.js';
 	import { onServerEvent } from '$lib/state/events.svelte.js';
-	import type { Agent } from '$lib/types.js';
+	import type { Agent, AgentRun, AgentTriggerType } from '$lib/types.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const TRIGGER_ICONS: Record<AgentTriggerType, typeof BotIcon> = {
+		schedule: CalendarClockIcon,
+		event: ZapIcon,
+		persona: MessageCircleIcon,
+		http: WebhookIcon,
+		manual: HandIcon
+	};
+
+	const triggerFacts = (agent: Agent): TriggerFacts => ({
+		triggerType: agent.triggerType,
+		cron: agent.triggerConfig.cron,
+		event: agent.triggerConfig.event,
+		every: agent.triggerConfig.every
+	});
 
 	// Agents with a run request or an enable toggle in flight; only those rows wait on it.
 	const runBusy = new SvelteSet<string>();
@@ -72,7 +90,7 @@
 
 	/** Rows that want something from you first, switched-off ones last; otherwise the server's order. */
 	function rank(agent: Agent): number {
-		const last = data.lastRuns[agent.id];
+		const last = data.recentRuns[agent.id]?.[0];
 		if (last?.status === 'awaiting_input') return 0;
 		if (last?.status === 'failed' && !isStoppedRun(last)) return 1;
 		return agent.enabled ? 2 : 3;
@@ -192,25 +210,8 @@
 
 <svelte:head><title>Agents · Chatty</title></svelte:head>
 
-{#snippet triggerLabel(agent: Agent)}
-	{#if agent.triggerType === 'schedule'}
-		{describeCron(agent.triggerConfig.cron, data.timeFormat) ?? 'Schedule'}
-	{:else if agent.triggerType === 'event'}
-		{@const every = agent.triggerConfig.every ?? 1}
-		{@const event = agent.triggerConfig.event}
-		{@const label = event ? EVENT_LABELS[event].toLowerCase() : 'event'}
-		{every > 1 ? `Every ${ordinal(every)} ${label}` : `On ${label}`}
-	{:else if agent.triggerType === 'persona'}
-		Chat persona
-	{:else if agent.triggerType === 'http'}
-		On HTTP request
-	{:else}
-		{TRIGGER_LABELS[agent.triggerType]} only
-	{/if}
-{/snippet}
-
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
+	<div class="mx-auto flex w-full max-w-6xl center-in-viewport flex-col gap-8 p-4 md:p-6">
 		<PageHeader
 			title="Agents"
 			icon={BotIcon}
@@ -226,199 +227,326 @@
 
 		{#each sections as section (section.title)}
 			{#if section.agents.length > 0 || section.title === 'Your agents'}
-				<SettingsSection title={section.title} description={section.description} flush>
-					{#if section.agents.length === 0}
-						<EmptyState
-							compact
-							icon={BotIcon}
-							title="No agents yet"
-							description="Create an agent to automate work on a schedule, react to events, or chat as a persona."
-						>
-							<Button size="sm" href={resolve('/agents/new')}>
-								<PlusIcon class="size-4" />New agent
-							</Button>
-						</EmptyState>
-					{:else}
-						<ul class="divide-y divide-border/60" aria-label={section.title}>
-							{#each section.agents as agent (agent.id)}
-								{@const running = data.runningAgentIds.includes(agent.id)}
-								{@const last = data.lastRuns[agent.id]}
-								<SettingsListItem
-									title={agentDisplayName(agent.name)}
-									titleAttr={agent.name}
-									href={resolve(`/agents/${agent.id}`)}
-									muted={!agent.enabled}
+				{@const headingId = `agents-${section.title.toLowerCase().replace(/\W+/g, '-')}`}
+				<section class="flex flex-col gap-3" aria-labelledby={headingId}>
+					<div class="flex flex-col gap-0.5 px-1">
+						<h2 id={headingId} class="flex items-center gap-2 text-base font-semibold">
+							{section.title}
+							{#if section.agents.length > 0}
+								<span class="text-sm font-normal text-muted-foreground tabular-nums"
+									>{section.agents.length}</span
 								>
-									{#snippet leading()}
-										{#if agent.codingTarget}
-											<CodeXmlIcon class="size-4" />
-										{:else if agent.triggerType === 'persona'}
-											<MessageCircleIcon class="size-4" />
-										{:else if agent.triggerType === 'schedule'}
-											<CalendarClockIcon class="size-4" />
-										{:else if agent.triggerType === 'event'}
-											<ZapIcon class="size-4" />
-										{:else if agent.triggerType === 'http'}
-											<WebhookIcon class="size-4" />
-										{:else}
-											<MousePointerClickIcon class="size-4" />
-										{/if}
-									{/snippet}
-									{#snippet badges()}
-										{@const display = agentDisplayName(agent.name)}
-										{#if data.privateData.enabled && agent.private}
-											<Badge
-												variant="outline"
-												class="text-muted-foreground"
-												title="Private agent: its runs only use trusted models"
-											>
-												<LockIcon class="size-3" aria-hidden="true" />Private
-											</Badge>
-										{/if}
-										{#if running}
-											{@const chat =
-												last?.status === 'running' && last.conversationId
-													? resolve(`/chat/${last.conversationId}`)
-													: undefined}
-											<Badge
-												href={chat}
-												aria-label={chat ? `Open the running chat of ${display}` : undefined}
-												variant="outline"
-												class="relative z-10 border-info/50 text-info-foreground [a&]:hover:bg-info/10"
-											>
-												<LoaderCircleIcon class="size-3 animate-spin" />Running
-											</Badge>
-										{:else if last?.status === 'awaiting_input' && last.conversationId}
-											<!-- Above the row's stretched link, so it opens the chat that waits on a reply. -->
-											<Badge
-												href={resolve(`/chat/${last.conversationId}`)}
-												aria-label="Reply to {display}"
-												variant="outline"
-												class="relative z-10 border-warning/50 text-warning-foreground [a&]:hover:bg-warning/10"
-												title="The latest run asked a question; open its chat to reply"
-											>
-												<CircleAlertIcon class="size-3" />Needs your reply
-											</Badge>
-										{:else if last?.status === 'failed' && !isStoppedRun(last)}
-											<Badge
-												href={resolve(`/agents/${agent.id}/runs`)}
-												aria-label="See the failed run of {display}"
-												variant="outline"
-												class="relative z-10 border-destructive/40 text-destructive [a&]:hover:bg-destructive/10"
-												title="See this agent's runs"
-											>
-												<CircleXIcon class="size-3" />Last run failed
-											</Badge>
-										{/if}
-										{#if agent.codingTarget}
-											<!-- A fact about the agent, not a status: quieter than the status chips. -->
-											<Badge
-												variant="secondary"
-												class="font-normal text-muted-foreground"
-												title="Runs as a coding task in {agent.codingTarget.projectTitle}"
-											>
-												Coding · {agent.codingTarget.projectTitle}
-											</Badge>
-										{/if}
-									{/snippet}
-									{#snippet meta()}
-										<!-- Phones stack the facts; wider screens run them together with trailing dots, each fact
-										     wrapping as a whole so a line never starts with a separator. -->
-										<span
-											class="flex flex-col sm:inline-flex sm:flex-row sm:flex-wrap sm:gap-x-1 sm:[&>span:not(:last-child)]:after:ml-1 sm:[&>span:not(:last-child)]:after:content-['·']"
-										>
-											{#if isAgentSlug(agent.name)}
-												<!-- Phones: the slug is on the agent's page. -->
-												<span class="max-sm:hidden"
-													><span class="font-mono">{agent.name}</span></span
-												>
-											{/if}
-											<span class={agent.enabled ? 'text-foreground/80' : undefined}
-												>{@render triggerLabel(agent)}</span
-											>
-											{#if agent.enabled && agent.nextRunAt}
-												<span
-													class="whitespace-nowrap"
-													title={formatDateTime(agent.nextRunAt, data.timeFormat)}
-													>Next {formatTimeUntil(agent.nextRunAt)}</span
-												>
-											{/if}
-											{#if agent.lastRunAt}
-												<!-- Phones keep one timing fact: the next run when there is one. -->
-												<span
-													class={[
-														'whitespace-nowrap',
-														agent.enabled && agent.nextRunAt && 'max-sm:hidden'
-													]}
-													title={formatDateTime(agent.lastRunAt, data.timeFormat)}
-													>Last ran {formatTimeAgo(agent.lastRunAt)}</span
-												>
-											{/if}
-										</span>
-									{/snippet}
-									{@const blurb = agent.description.replace(/\s*\(built-in\)(?=\.?$)/i, '')}
-									{@const failure =
-										last?.status === 'failed' && !running && !isStoppedRun(last)
-											? formatRunError(last.error)
-											: null}
-									{#if blurb}
-										<!-- Phones: name and schedule are enough here; the detail page has the description. -->
-										<p
-											class="line-clamp-2 text-xs text-pretty text-muted-foreground max-sm:hidden"
-											title={blurb}
-										>
-											{blurb}
-										</p>
-									{/if}
-									{#if failure}
-										<p class="truncate text-xs text-muted-foreground max-sm:hidden" title={failure}>
-											<span class="font-medium text-foreground/80">Error:</span>
-											{failure}
-										</p>
-									{/if}
-									{#snippet trailing()}
-										{#if agent.triggerType === 'persona'}
-											<!-- Keeps the switches lined up with the rows that have a Run button. -->
-											<span class="hidden size-8 sm:block" aria-hidden="true"></span>
-										{:else}
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												class="hidden sm:inline-flex"
-												title="Run now"
-												aria-label={running
-													? `${agentDisplayName(agent.name)} is running`
-													: `Run ${agentDisplayName(agent.name)} now`}
-												disabled={runBusy.has(agent.id) || running}
-												onclick={() => runNow(agent)}
-											>
-												{#if runBusy.has(agent.id)}
-													<LoaderCircleIcon class="size-4 animate-spin" />
-												{:else}
-													<PlayIcon class="size-4" />
-												{/if}
-											</Button>
-										{/if}
-										<Switch
-											checked={agent.enabled}
-											aria-label="Enable {agentDisplayName(agent.name)}"
-											disabled={toggleBusy.has(agent.id)}
-											onCheckedChange={(checked) => toggleAgent(agent, checked)}
-										/>
-										<RowMenu
-											label="Actions for {agentDisplayName(agent.name)}"
-											items={menuItems(agent, running)}
-										/>
-									{/snippet}
-								</SettingsListItem>
+							{/if}
+						</h2>
+						{#if section.description}
+							<p class="text-sm text-muted-foreground">{section.description}</p>
+						{/if}
+					</div>
+					{#if section.agents.length === 0}
+						<div class="rounded-2xl border border-dashed border-border">
+							<EmptyState
+								compact
+								icon={BotIcon}
+								title="No agents yet"
+								description="Create an agent to automate work on a schedule, react to events, or chat as a persona."
+							>
+								<Button size="sm" href={resolve('/agents/new')}>
+									<PlusIcon class="size-4" />New agent
+								</Button>
+							</EmptyState>
+						</div>
+					{:else}
+						<ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label={section.title}>
+							{#each section.agents as agent (agent.id)}
+								{@render card(agent)}
 							{/each}
 						</ul>
 					{/if}
-				</SettingsSection>
+				</section>
 			{/if}
 		{/each}
 	</div>
 </div>
+
+{#snippet card(agent: Agent)}
+	{@const running = data.runningAgentIds.includes(agent.id)}
+	{@const last = data.recentRuns[agent.id]?.[0]}
+	{@const display = agentDisplayName(agent.name)}
+	{@const persona = agent.triggerType === 'persona'}
+	{@const AvatarIcon = agent.codingTarget ? CodeXmlIcon : persona ? MessageCircleIcon : BotIcon}
+	{@const TriggerIcon = TRIGGER_ICONS[agent.triggerType] ?? MousePointerClickIcon}
+	{@const blurb = agent.description.replace(/\s*\(built-in\)(?=\.?$)/i, '')}
+	{@const needsReply = !running && last?.status === 'awaiting_input' && !!last.conversationId}
+	{@const failed = !running && last?.status === 'failed' && !isStoppedRun(last)}
+	{@const failure = failed && last ? formatRunError(last.error) : null}
+	{@const when = !agent.enabled
+		? persona
+			? null
+			: 'Won’t run until switched on'
+		: agent.nextRunAt
+			? `Next ${nextRunPhrase(agent.nextRunAt, data.timeFormat, !scheduleNamesTime(triggerFacts(agent)))}`
+			: null}
+	<!-- The name's stretched link makes the whole card open the agent; controls sit above it (z-10). -->
+	<li
+		class={cn(
+			'group relative flex min-w-0 flex-col rounded-2xl border bg-card text-card-foreground shadow-xs transition-[border-color,box-shadow]',
+			'hover:border-foreground/20 hover:shadow-sm has-[[data-card-link]:focus-visible]:ring-2 has-[[data-card-link]:focus-visible]:ring-ring',
+			needsReply ? 'border-warning/50' : failed ? 'border-destructive/30' : 'border-border/70'
+		)}
+	>
+		<div class="flex min-w-0 flex-1 flex-col gap-3 p-4">
+			<!-- Identity: the agent's own colour, name and state. -->
+			<div class="flex min-w-0 items-start gap-3">
+				<div
+					class={cn(
+						'flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset',
+						agentHue(agent.id),
+						!agent.enabled && 'opacity-60 grayscale'
+					)}
+					aria-hidden="true"
+				>
+					<AvatarIcon class="size-5" />
+				</div>
+				<div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+					<a
+						href={resolve(`/agents/${agent.id}`)}
+						data-card-link
+						title={agent.name}
+						class={cn(
+							'truncate rounded-sm text-base leading-6 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[""]',
+							!agent.enabled && 'text-foreground/75'
+						)}>{display}</a
+					>
+					<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+						{@render status(agent, running, last)}
+						{#if data.privateData.enabled && agent.private}
+							<span
+								class="inline-flex items-center gap-1 rounded-full bg-muted px-2 text-xs leading-5 text-muted-foreground ring-1 ring-border ring-inset"
+								title="Private agent: its runs only use trusted models"
+							>
+								<LockIcon class="size-3" aria-hidden="true" />Private
+							</span>
+						{/if}
+					</div>
+				</div>
+				<div class="relative z-10 -mt-1 -mr-2">
+					<RowMenu label="Actions for {display}" items={menuItems(agent, running)} />
+				</div>
+			</div>
+
+			{#if blurb}
+				<p class="line-clamp-2 text-sm text-pretty text-muted-foreground" title={blurb}>{blurb}</p>
+			{/if}
+
+			{#if failure}
+				<p
+					class="line-clamp-2 rounded-lg bg-destructive/[0.06] px-2.5 py-1.5 text-xs text-destructive dark:bg-destructive/10"
+					title={failure}
+				>
+					<span class="font-medium">Last run failed:</span>
+					{failure}
+				</p>
+			{/if}
+
+			<!-- Hero: when it runs, in one plain sentence, with the next run right after it. -->
+			<div class="mt-auto flex min-w-0 flex-col gap-2 pt-1">
+				<p class="flex min-w-0 items-start gap-2 text-sm leading-5">
+					<TriggerIcon
+						class={cn(
+							'mt-0.5 size-4 shrink-0',
+							agent.enabled ? 'text-foreground/70' : 'text-muted-foreground'
+						)}
+						aria-hidden="true"
+					/>
+					<span class="min-w-0">
+						<span class={cn('font-medium', !agent.enabled && 'text-foreground/80')}
+							>{triggerSentence(triggerFacts(agent), data.timeFormat)}</span
+						>
+						{#if when}
+							<span
+								class={cn(
+									'block tabular-nums',
+									agent.enabled ? 'text-muted-foreground' : 'text-foreground/60'
+								)}
+								title={agent.enabled && agent.nextRunAt
+									? formatDateTime(agent.nextRunAt, data.timeFormat)
+									: undefined}>{when}</span
+							>
+						{/if}
+					</span>
+				</p>
+				<!-- Quiet facts: tools, skills, or the coding project. -->
+				<ul
+					class="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-muted-foreground"
+				>
+					{#if agent.codingTarget}
+						<li
+							class="flex min-w-0 items-center gap-1.5"
+							title="Runs as a coding task in {agent.codingTarget.projectTitle}"
+						>
+							<CodeXmlIcon class="size-3.5 shrink-0" aria-hidden="true" />
+							<span class="truncate">Coding in {agent.codingTarget.projectTitle}</span>
+						</li>
+					{:else}
+						<li class="flex items-center gap-1.5">
+							<WrenchIcon class="size-3.5 shrink-0" aria-hidden="true" />
+							{#if agent.toolAllowlist === null}
+								All tools
+							{:else if agent.toolAllowlist.length === 0}
+								No tools
+							{:else}
+								<span title={agent.toolAllowlist.join(', ')}
+									>{agent.toolAllowlist.length === 1
+										? '1 tool'
+										: `${agent.toolAllowlist.length} tools`}</span
+								>
+							{/if}
+						</li>
+						{#if agent.skillNames.length}
+							<li>
+								<span
+									class="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 leading-5 font-medium text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
+									title={agent.skillNames.join(', ')}
+								>
+									<SparklesIcon class="size-3" aria-hidden="true" />
+									{agent.skillNames.length === 1 ? '1 skill' : `${agent.skillNames.length} skills`}
+								</span>
+							</li>
+						{/if}
+					{/if}
+				</ul>
+			</div>
+		</div>
+
+		<!-- Footer: last run on the left; run and on/off on the right. -->
+		<div
+			class="flex min-h-12 items-center gap-2 border-t border-border/60 py-2 pr-3 pl-4 text-xs text-muted-foreground"
+		>
+			<div class="flex min-w-0 flex-1 items-center gap-2.5">
+				{#if data.recentRuns[agent.id]?.length}
+					{@render runStrip(agent, data.recentRuns[agent.id])}
+				{/if}
+				<span class="min-w-0 truncate">
+					{#if agent.lastRunAt}
+						<span title={formatDateTime(agent.lastRunAt, data.timeFormat)}
+							>{formatTimeAgo(agent.lastRunAt)}</span
+						>
+					{:else if !persona}
+						Never run
+					{/if}
+				</span>
+			</div>
+			{#if !persona}
+				<Button
+					variant="ghost"
+					size="sm"
+					class="relative z-10 h-8 gap-1.5 px-2.5 text-foreground"
+					aria-label={running ? `${display} is running` : `Run ${display} now`}
+					disabled={runBusy.has(agent.id) || running}
+					onclick={() => runNow(agent)}
+				>
+					{#if runBusy.has(agent.id) || running}
+						<LoaderCircleIcon class="size-4 animate-spin motion-reduce:animate-none" />
+					{:else}
+						<PlayIcon class="size-4" />
+					{/if}
+					{running ? 'Running' : 'Run'}
+				</Button>
+			{/if}
+			<Switch
+				class="relative z-10"
+				checked={agent.enabled}
+				aria-label="Enable {display}"
+				disabled={toggleBusy.has(agent.id)}
+				onCheckedChange={(checked) => toggleAgent(agent, checked)}
+			/>
+		</div>
+	</li>
+{/snippet}
+
+{#snippet runStrip(agent: Agent, runs: AgentRun[])}
+	{@const counts = runs.reduce<Record<string, number>>((acc, run) => {
+		const key = runKind(run);
+		acc[key] = (acc[key] ?? 0) + 1;
+		return acc;
+	}, {})}
+	{@const summary = Object.entries(counts)
+		.map(([kind, n]) => `${n} ${RUN_KINDS[kind as RunKind].label.toLowerCase()}`)
+		.join(', ')}
+	<!-- Oldest on the left, newest on the right; the strip opens the run history. -->
+	<a
+		href={resolve(`/agents/${agent.id}/runs`)}
+		class="relative z-10 -mx-1 flex shrink-0 items-center gap-[3px] rounded-md px-1 py-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+		aria-label="Run history of {agentDisplayName(agent.name)}: last {runs.length} runs, {summary}"
+	>
+		{#each runs.toReversed() as run (run.id)}
+			{@const kind = RUN_KINDS[runKind(run)]}
+			<span
+				class={cn('size-2.5 rounded-[3px]', kind.class)}
+				title="{kind.label} · {formatDateTime(run.startedAt, data.timeFormat)}"
+				aria-hidden="true"
+			></span>
+		{/each}
+	</a>
+{/snippet}
+
+{#snippet status(agent: Agent, running: boolean, last: AgentRun | undefined)}
+	{@const display = agentDisplayName(agent.name)}
+	{#if running}
+		{@const chat =
+			last?.status === 'running' && last.conversationId
+				? resolve(`/chat/${last.conversationId}`)
+				: undefined}
+		<Badge
+			href={chat}
+			aria-label={chat ? `Open the running chat of ${display}` : undefined}
+			variant="outline"
+			class="relative z-10 border-info/50 text-info-foreground [a&]:hover:bg-info/10"
+		>
+			<LoaderCircleIcon class="size-3 animate-spin motion-reduce:animate-none" />Running
+		</Badge>
+	{:else if last?.status === 'awaiting_input' && last.conversationId}
+		<Badge
+			href={resolve(`/chat/${last.conversationId}`)}
+			aria-label="Reply to {display}"
+			variant="outline"
+			class="relative z-10 border-warning/50 text-warning-foreground [a&]:hover:bg-warning/10"
+			title="The latest run asked a question; open its chat to reply"
+		>
+			<CircleAlertIcon class="size-3" />Needs your reply
+		</Badge>
+	{:else if last?.status === 'failed' && !isStoppedRun(last)}
+		<Badge
+			href={resolve(`/agents/${agent.id}/runs`)}
+			aria-label="See the failed run of {display}"
+			variant="outline"
+			class="relative z-10 border-destructive/40 text-destructive [a&]:hover:bg-destructive/10"
+			title="See this agent's runs"
+		>
+			<CircleXIcon class="size-3" />Failed
+		</Badge>
+	{:else if agent.triggerType === 'persona'}
+		<span class="text-xs leading-5 text-muted-foreground">Persona</span>
+	{:else}
+		<span
+			class={cn(
+				'inline-flex items-center gap-1.5 rounded-full px-2 text-xs leading-5 font-medium',
+				agent.enabled
+					? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+					: 'bg-muted text-muted-foreground ring-1 ring-border ring-inset'
+			)}
+		>
+			<span
+				class={cn(
+					'size-1.5 rounded-full',
+					agent.enabled ? 'bg-emerald-500' : 'bg-muted-foreground/60'
+				)}
+				aria-hidden="true"
+			></span>
+			{agent.enabled ? 'Active' : 'Off'}
+		</span>
+	{/if}
+{/snippet}
 
 <Dialog.Root open={deleteTarget !== null} onOpenChange={(open) => !open && (deleteTarget = null)}>
 	<Dialog.Content>

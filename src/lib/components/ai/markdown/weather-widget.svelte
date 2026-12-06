@@ -301,6 +301,33 @@
 	</div>
 {/snippet}
 
+<!-- While loading: the hero's big temperature, the hourly strip and the first days of the forecast. -->
+{#snippet skeleton()}
+	<div class="flex items-center justify-between gap-4">
+		<div class="flex flex-col gap-3">
+			<div class="widget-bone h-14 w-32 rounded-xl"></div>
+			<div class="widget-bone h-3 w-24 rounded-full"></div>
+		</div>
+		<div class="widget-bone size-16 shrink-0 rounded-full"></div>
+	</div>
+	<div class="grid grid-cols-6 gap-3 py-2">
+		{#each { length: 6 }, i (i)}
+			<div class="flex flex-col items-center gap-2">
+				<div class="widget-bone h-2 w-6 rounded-full"></div>
+				<div class="widget-bone size-6 rounded-full"></div>
+				<div class="widget-bone h-2.5 w-7 rounded-full"></div>
+			</div>
+		{/each}
+	</div>
+	{#each { length: 5 }, i (i)}
+		<div class="flex shrink-0 items-center gap-3">
+			<div class="widget-bone h-2.5 w-10 rounded-full"></div>
+			<div class="widget-bone size-5 rounded-full"></div>
+			<div class="widget-bone h-1.5 flex-1 rounded-full"></div>
+		</div>
+	{/each}
+{/snippet}
+
 <WidgetCard
 	icon={CloudSunIcon}
 	title={data ? 'Weather' : null}
@@ -309,7 +336,8 @@
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading weather…"
 	errorLabel="Could not render weather"
-	skeletonClass="h-[35rem] bg-linear-to-b from-sky-500/15 to-transparent @xl:h-[26rem]"
+	skeletonClass="h-[35rem] @xl:h-[26rem]"
+	{skeleton}
 	raw={code}
 	divided={false}
 	class="@container"

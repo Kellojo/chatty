@@ -17,10 +17,16 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { describeCron, parseCron } from '$lib/cron.js';
-	import { agentDisplayName, EVENT_LABELS, ordinal, TRIGGER_LABELS } from '$lib/agent-labels.js';
+	import { agentDisplayName, EVENT_LABELS, TRIGGER_LABELS } from '$lib/agent-labels.js';
+	import {
+		agentHue,
+		nextRunPhrase,
+		scheduleNamesTime,
+		triggerSentence
+	} from '$lib/agent-display.js';
 	import type { AgentEventName, AgentTriggerType } from '$lib/types.js';
 	import WidgetCard from './widget-card.svelte';
+	import { cn } from '$lib/utils.js';
 
 	/**
 	 * An ```agent fence: the agent create_agent / get_agent / update_agent
@@ -99,92 +105,18 @@
 		}
 	});
 
-	const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-	const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-
-	function clock(time: string): string {
-		const [h, m] = time.split(':').map(Number);
-		return timeFmt.format(new Date(2000, 0, 1, h, m));
-	}
-
-	/** "0 9 * * 1-5" → "Every weekday at 9:00 AM". */
-	function scheduleLabel(cron: string | null): string {
-		if (!cron) return 'On a schedule';
-		const spec = parseCron(cron);
-		if (!spec) return describeCron(cron, 'auto') ?? cron;
-		switch (spec.kind) {
-			case 'minutes':
-				return spec.every === 1 ? 'Every minute' : `Every ${spec.every} minutes`;
-			case 'hourly':
-				if (spec.every > 1) return `Every ${spec.every} hours`;
-				return spec.minute ? `Hourly at :${String(spec.minute).padStart(2, '0')}` : 'Every hour';
-			case 'daily':
-				return `Every day at ${clock(spec.time)}`;
-			case 'monthly':
-				return `Monthly on the ${ordinal(spec.day)} at ${clock(spec.time)}`;
-			case 'weekly': {
-				const days = [...spec.days].sort((a, b) => a - b).join(',');
-				const at = clock(spec.time);
-				if (days === '1,2,3,4,5') return `Every weekday at ${at}`;
-				if (days === '0,6') return `Weekends at ${at}`;
-				if (spec.days.length === 1) {
-					// 2024-01-07 is a Sunday, so day n of that week is weekday n.
-					return `Every ${dayFmt.format(new Date(2024, 0, 7 + spec.days[0]))} at ${at}`;
-				}
-				return describeCron(cron, 'auto') ?? cron;
-			}
-		}
-	}
-
-	const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-	const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-	const dayStart = (ms: number) => {
-		const d = new Date(ms);
-		return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+	const TRIGGER_ICONS: Record<AgentTriggerType, typeof BotIcon> = {
+		schedule: CalendarClockIcon,
+		event: ZapIcon,
+		persona: MessageCircleIcon,
+		http: WebhookIcon,
+		manual: HandIcon
 	};
-	/**
-	 * "today at 9:00 AM", "tomorrow at …", "Friday at …", or "Mar 3 at …" further
-	 * out. The time is left off when the schedule label already names it.
-	 */
-	function nextRun(ms: number, withTime: boolean): string {
-		const days = Math.round((dayStart(ms) - dayStart(Date.now())) / (24 * 3600_000));
-		const day =
-			days === 0
-				? 'today'
-				: days === 1
-					? 'tomorrow'
-					: days > 0 && days < 6
-						? weekdayFmt.format(ms)
-						: dateFmt.format(ms);
-		return withTime ? `${day} at ${timeFmt.format(ms)}` : day;
-	}
-
-	/** Whether the schedule label already says the time ("Every day at 9:00 AM"). */
-	function namesTime(a: AgentCard): boolean {
-		if (a.triggerType !== 'schedule' || !a.cron) return false;
-		const kind = parseCron(a.cron)?.kind;
-		return kind === 'daily' || kind === 'weekly' || kind === 'monthly';
-	}
-
-	type Trigger = { icon: typeof BotIcon; label: string };
-	function trigger(a: AgentCard): Trigger {
-		switch (a.triggerType) {
-			case 'schedule':
-				return { icon: CalendarClockIcon, label: scheduleLabel(a.cron) };
-			case 'event': {
-				const what = a.event ? EVENT_LABELS[a.event].toLowerCase() : 'an event';
-				return {
-					icon: ZapIcon,
-					label: a.every > 1 ? `Every ${ordinal(a.every)} ${what}` : `On ${what}`
-				};
-			}
-			case 'persona':
-				return { icon: MessageCircleIcon, label: 'Chat persona' };
-			case 'http':
-				return { icon: WebhookIcon, label: 'Via HTTP API' };
-			default:
-				return { icon: HandIcon, label: 'On demand' };
-		}
+	function trigger(a: AgentCard): { icon: typeof BotIcon; label: string } {
+		return {
+			icon: TRIGGER_ICONS[a.triggerType] ?? HandIcon,
+			label: triggerSentence({ ...a, event: a.event }, 'auto')
+		};
 	}
 
 	const ACRONYMS = new Set(['url', 'api', 'http', 'pr', 'id', 'mcp', 'sql', 'pdf', 'csv']);
@@ -198,10 +130,6 @@
 		const label = words.join(' ');
 		return label.charAt(0).toUpperCase() + label.slice(1);
 	}
-
-	/** Chips shown before "+N": fewer on narrow cards so tools don't take over. */
-	const MAX_CHIPS = 5;
-	const NARROW_CHIPS = 3;
 
 	// Run now: the same endpoint the Agents page uses.
 	type RunState =
@@ -241,23 +169,12 @@
 	}
 </script>
 
-{#snippet more(agentId: string, tools: string[], cls: string)}
-	{@const names = tools.map(toolLabel).join(', ')}
-	<li class={cls}>
-		<a
-			href={resolve(`/agents/${agentId}`)}
-			class="block rounded-md px-1.5 text-xs leading-5 font-medium text-muted-foreground ring-1 ring-border transition-colors outline-none ring-inset hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-			title={names}>+{tools.length}<span class="sr-only"> more tools: {names}</span></a
-		>
-	</li>
-{/snippet}
-
 <WidgetCard
 	icon={BotIcon}
 	status={agent ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Setting up agent…"
 	errorLabel="Could not show this agent"
-	skeletonClass="h-[13.5rem]"
+	skeletonClass="h-[11rem]"
 	raw={code}
 	class="@container"
 >
@@ -269,209 +186,234 @@
 			: agent.triggerType === 'persona'
 				? MessageCircleIcon
 				: BotIcon}
-		{@const shown = agent.tools?.slice(0, MAX_CHIPS) ?? []}
-		{@const hidden = agent.tools?.slice(MAX_CHIPS) ?? []}
-		{@const narrowHidden = agent.tools?.slice(NARROW_CHIPS) ?? []}
 		{@const agentHref = resolve(`/agents/${agent.id}`)}
 		{@const displayName = agentDisplayName(agent.name)}
 		{@const showStatus =
 			!agent.enabled || agent.triggerType === 'schedule' || agent.triggerType === 'event'}
+		{@const toolNames = agent.tools?.map(toolLabel).join(', ') ?? ''}
+		{@const when = !agent.enabled
+			? agent.triggerType === 'persona'
+				? null
+				: 'Won’t run until resumed'
+			: agent.nextRunAt
+				? `Next run ${nextRunPhrase(agent.nextRunAt, 'auto', !scheduleNamesTime(agent))}`
+				: null}
 
-		<!-- Identity -->
-		<!-- The widgets' header: a neutral 32px icon tile and a semibold title. -->
-		<div class="flex min-w-0 items-start gap-3 px-4 pt-3 pb-3">
+		<!-- On wide cards the actions sit beside the details instead of in a row of their own. -->
+		<div class="flex min-w-0 flex-col @xl:flex-row @xl:items-end">
+			<!-- Identity: a tinted avatar in the agent's own hue, name and status. -->
 			<div
-				class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-				aria-hidden="true"
+				class={cn(
+					'flex min-w-0 gap-3 px-4 pt-4 @xl:flex-1 @xl:pb-4',
+					agent.description ? 'items-start' : 'items-center'
+				)}
 			>
-				<AvatarIcon class="size-4" />
-			</div>
-			<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-				<div class="flex min-h-8 min-w-0 items-center gap-2">
-					<h3 class="truncate text-sm leading-5 font-semibold" title={agent.name}>
-						{displayName}
-					</h3>
-					{#if showStatus}
-						<span
-							class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 text-xs leading-5 font-medium {agent.enabled
-								? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-								: 'bg-muted text-muted-foreground'}"
-						>
-							<span
-								class="size-1.5 rounded-full {agent.enabled
-									? 'bg-emerald-500'
-									: 'bg-muted-foreground/60'}"
-								aria-hidden="true"
-							></span>
-							{agent.enabled ? 'Active' : 'Paused'}
-						</span>
-					{/if}
-				</div>
-				{#if agent.description}
-					<p
-						class="line-clamp-4 text-sm text-pretty text-muted-foreground @md:line-clamp-2"
-						title={agent.description}
-					>
-						{agent.description}
-					</p>
-				{/if}
-			</div>
-		</div>
-
-		<!-- Facts: trigger, model, tools -->
-		<dl
-			class="mx-4 grid gap-px overflow-hidden rounded-xl bg-border/60 ring-1 ring-border/60 dark:bg-border dark:ring-border"
-		>
-			<div class="flex min-w-0 items-start gap-3 bg-card px-3 py-2.5">
-				<dt class="flex h-5 w-20 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-					<TriggerIcon class="size-3.5 shrink-0" aria-hidden="true" />
-					{agent.triggerType === 'schedule' ? 'Schedule' : 'Trigger'}
-				</dt>
-				<dd class="flex min-w-0 flex-1 flex-col text-sm">
-					<span class="font-medium">{t.label}</span>
-					{#if !agent.enabled && agent.triggerType !== 'persona'}
-						<span class="text-xs text-muted-foreground"
-							>Won’t run on its own until you resume it</span
-						>
-					{:else if agent.nextRunAt}
-						<span class="text-xs text-muted-foreground tabular-nums"
-							>Next run {nextRun(agent.nextRunAt, !namesTime(agent))}</span
-						>
-					{/if}
-				</dd>
-			</div>
-			<div class="flex min-w-0 items-start gap-3 bg-card px-3 py-2.5">
-				<dt class="flex h-5 w-20 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-					<CpuIcon class="size-3.5 shrink-0" aria-hidden="true" />
-					Model
-				</dt>
-				<dd
-					class="min-w-0 flex-1 truncate text-sm {agent.model
-						? 'font-medium'
-						: 'text-muted-foreground'}"
-					title={agent.model ?? undefined}
+				<div
+					class={cn(
+						'flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset',
+						agentHue(agent.id),
+						!agent.enabled && 'opacity-70 grayscale'
+					)}
+					aria-hidden="true"
 				>
-					{agent.model ?? 'Chat default'}
-				</dd>
-			</div>
-			<div class="flex min-w-0 items-start gap-3 bg-card px-3 py-2.5">
-				<dt class="flex h-5 w-20 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-					<WrenchIcon class="size-3.5 shrink-0" aria-hidden="true" />
-					Tools
-				</dt>
-				<dd class="flex min-w-0 flex-1 flex-wrap gap-1">
-					{#if agent.coding}
-						<span class="text-sm font-medium">Coding task in {agent.coding}</span>
-					{:else if agent.tools === null}
-						<span class="text-sm font-medium">All tools</span>
-					{:else if agent.tools.length === 0}
-						<span class="text-sm text-muted-foreground">No tools</span>
-					{:else}
-						<ul class="contents">
-							{#each shown as tool, i (tool)}
-								<li
-									class="rounded-md bg-muted px-1.5 text-xs leading-5 text-foreground/80 ring-1 ring-border/70 ring-inset dark:ring-0 {i >=
-									NARROW_CHIPS
-										? 'hidden @md:inline-flex'
-										: ''}"
-									title={tool}
-								>
-									{toolLabel(tool)}
-								</li>
-							{/each}
-							{#if narrowHidden.length > hidden.length}
-								{@render more(agent.id, narrowHidden, '@md:hidden')}
-								{#if hidden.length}{@render more(agent.id, hidden, 'hidden @md:block')}{/if}
-							{:else if hidden.length}
-								{@render more(agent.id, hidden, '')}
-							{/if}
-						</ul>
-					{/if}
-					{#if agent.skills.length && !agent.coding}
-						<span
-							class="{agent.tools?.length
-								? 'order-first'
-								: ''} inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 text-xs leading-5 text-violet-700 dark:text-violet-300"
-							title={agent.skills.join(', ')}
-						>
-							<SparklesIcon class="size-3" aria-hidden="true" />
-							{agent.skills.length === 1 ? '1 skill' : `${agent.skills.length} skills`}<span
-								class="sr-only">: {agent.skills.join(', ')}</span
-							>
-						</span>
-					{/if}
-				</dd>
-			</div>
-		</dl>
-
-		<!-- Actions -->
-		<div class="flex flex-wrap items-center gap-x-2 gap-y-2.5 px-4 pt-3 pb-4">
-			<!-- Run now is the one action; Open is a quiet ghost link beside it. -->
-			<Button
-				size="sm"
-				variant="default"
-				onclick={() => runNow(agent.id)}
-				aria-disabled={run.kind === 'pending' || cooling || undefined}
-				aria-busy={run.kind === 'pending' || undefined}
-				title={!agent.enabled ? 'Runs once, even while paused' : undefined}
-				class="min-w-[7.5rem] justify-center aria-busy:opacity-80 aria-disabled:cursor-default"
-				aria-label={`Run now: ${displayName}`}
-			>
-				{#if run.kind === 'pending'}
-					<LoaderCircleIcon class="size-4 animate-spin motion-reduce:animate-none" />
-					Starting…
-				{:else}
-					<PlayIcon class="size-4" />
-					Run now
-				{/if}
-			</Button>
-			<Button size="sm" variant="ghost" href={agentHref} aria-label={`Open ${displayName}`}>
-				Open
-				<ChevronRightIcon class="size-4" />
-			</Button>
-			<span class="sr-only" aria-live="polite"
-				>{run.kind === 'started'
-					? 'Run started'
-					: run.kind === 'ignored'
-						? run.message
-						: run.kind === 'pending'
-							? 'Starting run'
-							: ''}</span
-			>
-			{#if run.kind !== 'idle' && run.kind !== 'pending'}
-				<div class="min-w-0 basis-full text-xs @md:flex-1 @md:basis-0">
-					{#if run.kind === 'started'}
-						<span class="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
-							<CircleCheckIcon class="size-3.5 shrink-0" aria-hidden="true" />
-							Run started
-							{#if run.runId}
-								<span aria-hidden="true">·</span>
-								<a
-									href={resolve(`/agents/${agent.id}/runs/${run.runId}`)}
-									class="font-medium underline underline-offset-2 hover:text-foreground">View run</a
-								>
-							{/if}
-						</span>
-					{:else if run.kind === 'ignored'}
-						<span class="inline-flex items-center gap-1.5 text-muted-foreground">
-							<InfoIcon class="size-3.5 shrink-0" aria-hidden="true" />
-							{sentence(run.message)}
-						</span>
-					{:else if run.kind === 'error'}
-						<span class="inline-flex items-start gap-1.5 text-destructive" role="alert">
-							<CircleAlertIcon class="mt-px size-3.5 shrink-0" aria-hidden="true" />
-							<span
-								>{sentence(run.message)}
-								<a
-									href={agentHref}
-									class="font-medium whitespace-nowrap underline underline-offset-2 hover:text-foreground"
-									>Check agent settings</a
-								></span
-							>
-						</span>
-					{/if}
+					<AvatarIcon class="size-5" />
 				</div>
-			{/if}
+				<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+					<div class="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+						<h3
+							class={cn(
+								'min-w-0 truncate text-base leading-6 font-semibold',
+								!agent.enabled && 'text-foreground/80'
+							)}
+							title={agent.name}
+						>
+							{displayName}
+						</h3>
+						{#if showStatus}
+							<span
+								class={cn(
+									'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 text-xs leading-5 font-medium',
+									agent.enabled
+										? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+										: 'bg-muted text-muted-foreground ring-1 ring-border ring-inset'
+								)}
+							>
+								<span
+									class={cn(
+										'size-1.5 rounded-full',
+										agent.enabled ? 'bg-emerald-500' : 'bg-muted-foreground/60'
+									)}
+									aria-hidden="true"
+								></span>
+								{agent.enabled ? 'Active' : 'Paused'}
+							</span>
+						{/if}
+					</div>
+					{#if agent.description}
+						<p
+							class="line-clamp-3 text-sm text-pretty text-muted-foreground @md:line-clamp-2"
+							title={agent.description}
+						>
+							{agent.description}
+						</p>
+					{/if}
+					<!-- Hero: when it runs, in one plain sentence, with the next run right after it. -->
+					<p class="mt-2 flex min-w-0 items-start gap-2 text-sm leading-5">
+						<TriggerIcon
+							class="mt-0.5 size-4 shrink-0 {agent.enabled
+								? 'text-foreground/70'
+								: 'text-muted-foreground'}"
+							aria-hidden="true"
+						/>
+						<span class="min-w-0">
+							<span class={cn('font-medium', !agent.enabled && 'text-foreground/85')}
+								>{t.label}</span
+							>
+							{#if when}
+								<span class="hidden text-muted-foreground @md:inline" aria-hidden="true"
+									>&nbsp;·&nbsp;</span
+								><span
+									class={cn(
+										'block tabular-nums @md:inline @md:whitespace-nowrap',
+										agent.enabled
+											? 'text-muted-foreground'
+											: 'text-amber-800/90 dark:text-amber-300/80'
+									)}>{when}</span
+								>
+							{/if}
+						</span>
+					</p>
+					<!-- Quiet meta: tools, skills, then the model (the long, truncatable item wraps last). -->
+					<ul
+						class="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-2 text-xs text-muted-foreground"
+					>
+						<li class="flex min-w-0 items-center gap-1.5">
+							{#if agent.coding}
+								<CodeXmlIcon class="size-3.5 shrink-0" aria-hidden="true" />
+								<span class="truncate font-medium text-foreground/85"
+									>Coding task in {agent.coding}</span
+								>
+							{:else}
+								<WrenchIcon class="size-3.5 shrink-0" aria-hidden="true" />
+								{#if agent.tools === null}
+									<span class="font-medium text-foreground/85">All tools</span>
+								{:else if agent.tools.length === 0}
+									<span>No tools</span>
+								{:else}
+									<span class="font-medium text-foreground/85" title={toolNames}
+										>{agent.tools.length === 1 ? '1 tool' : `${agent.tools.length} tools`}<span
+											class="sr-only">: {toolNames}</span
+										></span
+									>
+								{/if}
+							{/if}
+						</li>
+						{#if agent.skills.length && !agent.coding}
+							<li>
+								<span
+									class="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 leading-5 font-medium text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
+									title={agent.skills.join(', ')}
+								>
+									<SparklesIcon class="size-3" aria-hidden="true" />
+									{agent.skills.length === 1 ? '1 skill' : `${agent.skills.length} skills`}<span
+										class="sr-only">: {agent.skills.join(', ')}</span
+									>
+								</span>
+							</li>
+						{/if}
+						<li class="flex min-w-0 items-center gap-1.5" title={agent.model ?? undefined}>
+							<CpuIcon class="size-3.5 shrink-0" aria-hidden="true" />
+							<span class="sr-only">Model:</span>
+							<span class={cn('truncate', agent.model && 'font-medium text-foreground/85')}
+								>{agent.model ?? 'Default model'}</span
+							>
+						</li>
+					</ul>
+				</div>
+			</div>
+
+			<!-- Actions -->
+			<div
+				class="flex flex-wrap items-center gap-x-2 gap-y-2.5 px-4 pt-3.5 pb-4 @xl:max-w-80 @xl:shrink-0 @xl:justify-end @xl:self-center @xl:pb-0 @xl:pl-0"
+			>
+				<Button
+					size="sm"
+					variant={agent.enabled ? 'default' : 'secondary'}
+					onclick={() => runNow(agent.id)}
+					aria-disabled={run.kind === 'pending' || cooling || undefined}
+					aria-busy={run.kind === 'pending' || undefined}
+					title={!agent.enabled ? 'Runs once, even while paused' : undefined}
+					class={cn(
+						'min-w-[7.5rem] flex-1 justify-center aria-busy:opacity-80 aria-disabled:cursor-default @md:flex-none',
+						!agent.enabled && 'ring-1 ring-border ring-inset'
+					)}
+					aria-label={`${agent.enabled ? 'Run now' : 'Run once'}: ${displayName}`}
+				>
+					{#if run.kind === 'pending'}
+						<LoaderCircleIcon class="size-4 animate-spin motion-reduce:animate-none" />
+						Starting…
+					{:else}
+						<PlayIcon class="size-4" />
+						{agent.enabled ? 'Run now' : 'Run once'}
+					{/if}
+				</Button>
+				<Button
+					size="sm"
+					variant="outline"
+					href={agentHref}
+					class="min-w-24 flex-1 border-foreground/15 @md:flex-none dark:border-foreground/20"
+					aria-label={`Open ${displayName}`}
+				>
+					Open
+					<ChevronRightIcon class="size-4" />
+				</Button>
+				<span class="sr-only" aria-live="polite"
+					>{run.kind === 'started'
+						? 'Run started'
+						: run.kind === 'ignored'
+							? run.message
+							: run.kind === 'pending'
+								? 'Starting run'
+								: ''}</span
+				>
+				{#if run.kind !== 'idle' && run.kind !== 'pending'}
+					<div
+						class="min-w-0 basis-full text-xs @md:flex-1 @md:basis-0 @xl:flex-none @xl:basis-full @xl:text-right"
+					>
+						{#if run.kind === 'started'}
+							<span class="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
+								<CircleCheckIcon class="size-3.5 shrink-0" aria-hidden="true" />
+								Run started
+								{#if run.runId}
+									<span aria-hidden="true">·</span>
+									<a
+										href={resolve(`/agents/${agent.id}/runs/${run.runId}`)}
+										class="font-medium underline underline-offset-2 hover:text-foreground"
+										>View run</a
+									>
+								{/if}
+							</span>
+						{:else if run.kind === 'ignored'}
+							<span class="inline-flex items-center gap-1.5 text-muted-foreground">
+								<InfoIcon class="size-3.5 shrink-0" aria-hidden="true" />
+								{sentence(run.message)}
+							</span>
+						{:else if run.kind === 'error'}
+							<span class="inline-flex items-start gap-1.5 text-destructive" role="alert">
+								<CircleAlertIcon class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+								<span
+									>{sentence(run.message)}
+									<a
+										href={agentHref}
+										class="font-medium whitespace-nowrap underline underline-offset-2 hover:text-foreground"
+										>Check agent settings</a
+									></span
+								>
+							</span>
+						{/if}
+					</div>
+				{/if}
+			</div>
 		</div>
 	{/if}
 </WidgetCard>

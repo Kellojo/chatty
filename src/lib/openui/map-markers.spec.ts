@@ -14,7 +14,7 @@ describe('toMapMarkers', () => {
 			{ name: 'C', coordinates: [38.9, -9.3], openNow: true }
 		];
 		expect(toMapMarkers({ places })).toEqual([
-			{ name: 'A', lat: 38.7, lng: -9.1, rating: 4.6, phone: '+351' },
+			{ name: 'A', lat: 38.7, lng: -9.1, rating: 4.6, reviewCount: 812, phone: '+351' },
 			{ name: 'B', lat: 38.8, lng: -9.2, rating: 4.4 },
 			{ name: 'C', lat: 38.9, lng: -9.3, openNow: true }
 		]);

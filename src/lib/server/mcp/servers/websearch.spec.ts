@@ -91,6 +91,7 @@ describe('search_places', () => {
 				name: 'Fábrica Coffee Roasters',
 				address: 'R. das Portas de Santo Antão 136',
 				rating: 4.6,
+				reviewCount: 812,
 				lat: 38.7167,
 				lng: -9.1405,
 				website: 'https://fabricacoffeeroasters.com',
