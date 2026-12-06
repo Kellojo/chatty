@@ -8,6 +8,7 @@
 	import PageHeader from '$lib/components/app/PageHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import FormFooter from '$lib/components/app/FormFooter.svelte';
+	import MarkdownEditor from '$lib/components/app/MarkdownEditor.svelte';
 	import { guardUnsavedChanges, isSaveShortcut, missingHint } from '$lib/form-guards.js';
 
 	let name = $state('');
@@ -146,10 +147,11 @@
 					title="Instructions"
 					description="Markdown the AI follows once it loads this skill."
 				>
-					<Textarea
+					<MarkdownEditor
 						id="body"
 						aria-label="Instructions"
-						class="min-h-80 font-mono text-sm"
+						minHeight="20rem"
+						emptyPreview="The formatted instructions appear here."
 						placeholder="## Steps&#10;1. …"
 						bind:value={body}
 					/>

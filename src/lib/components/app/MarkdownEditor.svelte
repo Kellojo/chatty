@@ -46,6 +46,14 @@
 		previewTransform?: (markdown: string) => string;
 		/** Notes that `[[` can link to. Without them, `[[` is plain text. */
 		linkTargets?: LinkTarget[];
+		/** Shows the text without toolbar or edits; opens in Preview. */
+		readonly?: boolean;
+		required?: boolean;
+		maxlength?: number;
+		/** Shown in Preview while the field is empty. */
+		emptyPreview?: string;
+		'aria-describedby'?: string;
+		'aria-label'?: string;
 	};
 
 	let {
@@ -55,7 +63,13 @@
 		class: className,
 		minHeight = '40vh',
 		previewTransform,
-		linkTargets = []
+		linkTargets = [],
+		readonly = false,
+		required,
+		maxlength,
+		emptyPreview = 'Your formatted note appears here.',
+		'aria-describedby': describedBy,
+		'aria-label': ariaLabel
 	}: Props = $props();
 
 	type Mode = 'write' | 'split' | 'preview';
@@ -64,7 +78,12 @@
 	const MODE_KEY = 'chatty.markdownEditor.mode';
 	// The last Write/Split choice sticks (Preview is a momentary check, so it doesn't).
 	let mode = $state<Mode>('write');
+	// Read-only text opens formatted, also when a form turns read-only later.
+	$effect.pre(() => {
+		if (readonly) mode = 'preview';
+	});
 	onMount(() => {
+		if (readonly) return;
 		try {
 			if (localStorage.getItem(MODE_KEY) === 'split') mode = 'split';
 		} catch {
@@ -72,7 +91,7 @@
 		}
 	});
 	$effect(() => {
-		if (mode === 'preview') return;
+		if (mode === 'preview' || readonly) return;
 		try {
 			localStorage.setItem(MODE_KEY, mode);
 		} catch {
@@ -190,7 +209,7 @@
 
 	function updatePicker() {
 		const ta = textarea;
-		if (!ta || !linkTargets.length || ta.selectionStart !== ta.selectionEnd) {
+		if (!ta || readonly || !linkTargets.length || ta.selectionStart !== ta.selectionEnd) {
 			picker = null;
 			return;
 		}
@@ -526,7 +545,7 @@
 			{/each}
 		</div>
 
-		{#if showsSource}
+		{#if showsSource && !readonly}
 			<div
 				role="toolbar"
 				tabindex="-1"
@@ -573,8 +592,13 @@
 				bind:value
 				{id}
 				{placeholder}
-				{onkeydown}
-				onpaste={onPaste}
+				{readonly}
+				{required}
+				{maxlength}
+				aria-label={ariaLabel}
+				aria-describedby={describedBy}
+				onkeydown={readonly ? undefined : onkeydown}
+				onpaste={readonly ? undefined : onPaste}
 				oninput={updatePicker}
 				onclick={() => {
 					updatePicker();
@@ -654,7 +678,7 @@
 						class="w-full max-w-none"
 					/>
 				{:else}
-					<p class="text-sm text-muted-foreground">Your formatted note appears here.</p>
+					<p class="text-sm text-muted-foreground">{emptyPreview}</p>
 				{/if}
 			</div>
 		{/if}
@@ -664,7 +688,7 @@
 		class="flex items-center justify-between gap-2 border-t px-4 py-1.5 text-xs text-muted-foreground"
 	>
 		<span class="min-w-0 truncate">
-			{#if linkTargets.length}Type <kbd class="font-mono">[[</kbd> to link a note{/if}
+			{#if linkTargets.length && !readonly}Type <kbd class="font-mono">[[</kbd> to link a note{/if}
 		</span>
 		<span>{words} {words === 1 ? 'word' : 'words'}</span>
 	</div>

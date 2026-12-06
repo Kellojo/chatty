@@ -5,7 +5,7 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
-	import { Textarea } from '$lib/components/ui/textarea/index.js';
+	import MarkdownEditor from './MarkdownEditor.svelte';
 	import * as Select from '$lib/components/ui/select/index.js';
 	import SettingsRow from '$lib/components/app/settings/SettingsRow.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
@@ -372,15 +372,15 @@
 			<Label for="agent-system-prompt">
 				{coding ? 'Task' : 'System prompt'}
 			</Label>
-			<Textarea
+			<MarkdownEditor
 				id="agent-system-prompt"
 				bind:value={form.systemPrompt}
-				rows={8}
+				minHeight="12rem"
 				maxlength={20000}
 				{readonly}
 				required
 				aria-describedby="agent-system-prompt-hint"
-				class="text-sm {readonly ? '' : 'min-h-40'}"
+				emptyPreview="The formatted prompt appears here."
 				placeholder={coding
 					? 'Update outdated dependencies, run the tests and open a pull request.'
 					: 'You are a concise research assistant. Cite sources and keep answers short.'}
@@ -398,13 +398,14 @@
 				<Label for="agent-instructions">
 					Run instructions <span class="font-normal text-muted-foreground">(optional)</span>
 				</Label>
-				<Textarea
+				<MarkdownEditor
 					id="agent-instructions"
 					bind:value={form.instructions}
-					rows={3}
+					minHeight="5rem"
 					maxlength={4000}
 					{readonly}
 					aria-describedby="agent-instructions-hint"
+					emptyPreview="The formatted instructions appear here."
 					placeholder={coding
 						? 'e.g. Only touch the frontend packages this time.'
 						: 'e.g. Summarise what changed since the last run.'}

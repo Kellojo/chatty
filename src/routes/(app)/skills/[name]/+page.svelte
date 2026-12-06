@@ -18,6 +18,7 @@
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import ToolMultiSelect from '$lib/components/app/ToolMultiSelect.svelte';
 	import FormFooter from '$lib/components/app/FormFooter.svelte';
+	import MarkdownEditor from '$lib/components/app/MarkdownEditor.svelte';
 	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
 	import { skillSourceLabel } from '$lib/skill-labels.js';
 	import { guardUnsavedChanges, isSaveShortcut, missingHint } from '$lib/form-guards.js';
@@ -298,10 +299,11 @@
 					title="Instructions"
 					description="Markdown the AI follows once it loads this skill."
 				>
-					<Textarea
+					<MarkdownEditor
 						id="body"
 						aria-label="Instructions"
-						class="min-h-96 font-mono text-sm"
+						minHeight="24rem"
+						emptyPreview="The formatted instructions appear here."
 						bind:value={body}
 						readonly={!data.canEdit}
 					/>
