@@ -1,5 +1,6 @@
 <script lang="ts">
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
+	import TrustedImageHostsSection from '$lib/components/app/settings/TrustedImageHostsSection.svelte';
 	import OpenUIGallery from '$lib/components/openui/gallery/openui-gallery.svelte';
 </script>
 
@@ -12,5 +13,7 @@
 		anything.
 	{/snippet}
 </SettingsHeader>
+
+<TrustedImageHostsSection />
 
 <OpenUIGallery />

@@ -11,6 +11,7 @@
 	import LinkSafetyModal from './link-safety-modal.svelte';
 	import { cn } from '$lib/utils.js';
 	import { autoImageUrl } from './image-url.js';
+	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { getToolResultsContext } from '$lib/openui/tool-results.js';
 	import {
 		daysBetween,
@@ -137,13 +138,14 @@
 
 	const failedImages = new SvelteSet<string>();
 	const toolResults = getToolResultsContext();
+	const trustedImageHosts = getTrustedImageHosts();
 
 	/** A photo to show: inline, or a remote one this reply's tool results returned (via the proxy). */
 	function imageSrc(meal: Meal): string | null {
 		if (!meal.image || failedImages.has(meal.image)) return null;
 		return meal.image.startsWith('data:')
 			? meal.image
-			: autoImageUrl(meal.image, toolResults?.scope);
+			: autoImageUrl(meal.image, toolResults?.scope, trustedImageHosts?.hosts);
 	}
 
 	let pendingUrl = $state<string | null>(null);

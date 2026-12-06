@@ -88,4 +88,14 @@ describe('autoImageUrl', () => {
 		const running = { parts: [{ ...fetchPart, state: 'input-available' }] };
 		expect(autoImageUrl('https://cdn.example/a.png', running)).toBeNull();
 	});
+
+	it('proxies any image on a trusted host, with or without tool results', () => {
+		const trusted = ['wow.zamimg.com'];
+		const icon = 'https://wow.zamimg.com/images/wow/icons/small/inv_shirt_04.jpg';
+		expect(autoImageUrl(icon, null, trusted)).toBe(proxiedImageUrl(icon));
+		expect(autoImageUrl(icon, scope, trusted)).toBe(proxiedImageUrl(icon));
+		expect(autoImageUrl('https://zamimg.com/x.jpg', null, trusted)).toBeNull();
+		expect(autoImageUrl('https://wow.zamimg.com.evil.example/x.jpg', null, trusted)).toBeNull();
+		expect(autoImageUrl('https://user:pw@wow.zamimg.com/x.jpg', null, trusted)).toBeNull();
+	});
 });

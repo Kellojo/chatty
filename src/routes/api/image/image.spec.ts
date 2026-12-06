@@ -6,6 +6,7 @@ delete process.env.ALLOW_PRIVATE_NETWORK_FETCH;
 
 const { getDb } = await import('$lib/server/db/index.js');
 const { rememberToolImages } = await import('$lib/server/db/repo/tool-images.js');
+const { setUserSetting } = await import('$lib/server/db/repo/user-settings.js');
 const { MAX_REMOTE_IMAGE_BYTES } = await import('$lib/server/net/remote-image.js');
 const { GET } = await import('./+server.js');
 
@@ -33,6 +34,7 @@ beforeAll(() => {
 		).run(id, id, `${id}@example.com`);
 	}
 	rememberToolImages(db, 'u1', RECORDED);
+	setUserSetting(db, 'u2', 'trustedImageHosts', ['icons.example']);
 });
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -142,6 +144,34 @@ describe('GET /api/image', () => {
 			'https://img.example/final.png',
 			'https://cdn.example/to-lan.png',
 			'https://cdn.example/to-ftp.png'
+		]);
+	});
+
+	it('serves any image on a host the user trusts, but no redirect off that host', async () => {
+		const u2 = { user: { id: 'u2' } };
+		stubFetch((url) => {
+			if (url === 'https://icons.example/old.png') {
+				return new Response(null, { status: 301, headers: { location: '/new.png' } });
+			}
+			if (url === 'https://icons.example/leak.png') {
+				return new Response(null, {
+					status: 302,
+					headers: { location: 'https://evil.example/x.png' }
+				});
+			}
+			return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+		});
+		expect((await call('https://icons.example/a/b.png?any', u2)).status).toBe(200);
+		expect((await call('https://icons.example/old.png', u2)).status).toBe(200);
+		await expectNotFound(await call('https://icons.example/leak.png', u2));
+		// Neither another user's trust nor a subdomain of the trusted host counts.
+		await expectNotFound(await call('https://icons.example/a.png'));
+		await expectNotFound(await call('https://sub.icons.example/a.png', u2));
+		expect(fetchedUrls()).toEqual([
+			'https://icons.example/a/b.png?any',
+			'https://icons.example/old.png',
+			'https://icons.example/new.png',
+			'https://icons.example/leak.png'
 		]);
 	});
 
