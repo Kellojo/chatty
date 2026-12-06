@@ -9,6 +9,8 @@
 	import LinkSafetyModal from './link-safety-modal.svelte';
 	import { cn } from '$lib/utils.js';
 	import { daysBetween } from './mealplan-payload.js';
+	import { autoImageUrl } from './image-url.js';
+	import { getToolResultsContext } from '$lib/openui/tool-results.js';
 	import { parseEvents, type EventItem, type EventStatus } from './events-payload.js';
 
 	/**
@@ -111,7 +113,10 @@
 
 	const AMBER = 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300';
 	const STATUS: Record<EventStatus, { label: string; class: string }> = {
-		soldout: { label: 'Sold out', class: 'bg-muted text-muted-foreground' },
+		soldout: {
+			label: 'Sold out',
+			class: 'bg-muted text-foreground/80 ring-1 ring-border ring-inset'
+		},
 		few: { label: 'Few tickets left', class: AMBER },
 		cancelled: { label: 'Cancelled', class: 'bg-destructive/10 text-destructive' },
 		// Sky, not amber: a moved date is news, not scarcity.
@@ -169,6 +174,13 @@
 			: 'Tickets';
 
 	const failedImages = new SvelteSet<string>();
+	const toolResults = getToolResultsContext();
+
+	/** A poster to show: inline, or a remote one this reply's tool results returned (via the proxy). */
+	function imageSrc(e: EventItem): string | null {
+		if (!e.image || failedImages.has(e.image)) return null;
+		return e.image.startsWith('data:') ? e.image : autoImageUrl(e.image, toolResults?.scope);
+	}
 
 	let pendingUrl = $state<string | null>(null);
 	function intercept(event: MouseEvent, url: string) {
@@ -211,6 +223,105 @@
 	</div>
 {/snippet}
 
+{#snippet timePage(event: EventItem, muted: boolean)}
+	<!-- A poster-less row under a day header: the tile carries the start time ("9:00" over "PM"). -->
+	{@const parts = event.start.time ? time(event.start.time).split(/\s+/) : []}
+	<div
+		class="flex size-16 shrink-0 flex-col items-center justify-center self-start rounded-lg bg-foreground/[0.05] text-center ring-1 ring-border ring-inset @md:size-[4.5rem]"
+	>
+		{#if parts.length}
+			<span
+				class={cn(
+					'text-lg leading-6 font-semibold tracking-tight tabular-nums',
+					muted && 'text-muted-foreground'
+				)}>{parts[0]}</span
+			>
+			{#if parts[1]}
+				<span
+					class="text-[10px] leading-3 font-semibold tracking-wider text-muted-foreground uppercase"
+					>{parts.slice(1).join(' ')}</span
+				>
+			{/if}
+		{:else if event.allDay}
+			<span
+				class="text-[10px] leading-3 font-semibold tracking-wider text-muted-foreground uppercase"
+				>All day</span
+			>
+		{:else}
+			<CalendarDaysIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet datePage(date: string, muted: boolean)}
+	<!-- An event without a poster: a calendar page the poster's size, so rows line up. -->
+	<div
+		class={cn(
+			'flex size-16 shrink-0 flex-col items-center justify-center self-start rounded-lg text-center ring-1 ring-inset @md:size-[4.5rem]',
+			'bg-foreground/[0.05] ring-border'
+		)}
+		aria-label={fullDate.format(utc(date))}
+		role="img"
+	>
+		<span
+			class={cn(
+				'text-[10px] leading-3 font-semibold tracking-wider uppercase',
+				muted ? 'text-muted-foreground' : 'text-rose-600 dark:text-rose-400'
+			)}>{monthShort.format(utc(date))}</span
+		>
+		<span
+			class={cn(
+				'text-2xl leading-7 font-semibold tracking-tight tabular-nums',
+				muted && 'text-muted-foreground'
+			)}>{Number(date.slice(8))}</span
+		>
+		<span class="text-[10px] leading-3 text-muted-foreground">{weekday.format(utc(date))}</span>
+	</div>
+{/snippet}
+
+{#snippet priceTag(price: string | null, soldOut: boolean)}
+	{#if price}
+		<span
+			class={cn(
+				'text-sm leading-5 font-semibold whitespace-nowrap tabular-nums @md:text-[15px]',
+				soldOut ? 'text-foreground/60 line-through' : 'text-foreground'
+			)}>{price}</span
+		>
+	{/if}
+{/snippet}
+
+{#snippet statusPill(status: EventStatus)}
+	<span
+		class={cn(
+			'rounded-full px-1.5 py-px text-[11px] leading-4 font-medium whitespace-nowrap',
+			STATUS[status].class
+		)}>{STATUS[status].label}</span
+	>
+{/snippet}
+
+{#snippet ticketLink(event: EventItem, kind: 'inline' | 'button' | 'row')}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -- external ticket URL -->
+	<a
+		href={event.url}
+		target="_blank"
+		rel="noopener noreferrer"
+		class={kind === 'row'
+			? 'absolute inset-0 z-10 rounded-xl transition-colors hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset active:bg-foreground/[0.06] @md:hidden'
+			: kind === 'button'
+				? 'inline-flex h-8 min-w-21 items-center justify-center gap-1 rounded-full bg-foreground/[0.08] pr-2.5 pl-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.14] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none active:bg-foreground/[0.18]'
+				: '-my-1.5 inline-flex w-fit items-center gap-0.5 rounded-sm py-1.5 text-xs font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'}
+		aria-label={`${linkLabel(event)} for ${event.title}, opens in a new tab`}
+		onclick={(e) => intercept(e, event.url!)}
+		onauxclick={(e) => intercept(e, event.url!)}
+	>
+		{#if kind !== 'row'}
+			{linkLabel(event)}
+			<ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
+		{/if}
+	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}
+
 <WidgetCard
 	icon={isCalendar ? CalendarDaysIcon : TicketIcon}
 	class="@container"
@@ -234,7 +345,7 @@
 					<div
 						class={cn(
 							'animate-pulse bg-muted-foreground/15 motion-reduce:animate-none',
-							isCalendar ? 'h-11 w-1 rounded-full' : 'h-[62px] w-12 rounded-xl'
+							isCalendar ? 'h-11 w-1 rounded-full' : 'size-16 rounded-lg'
 						)}
 					></div>
 					<div class="flex flex-1 flex-col gap-2 py-1">
@@ -255,6 +366,287 @@
 		<p class="px-4 py-6 text-center text-sm text-muted-foreground">
 			{isCalendar ? 'Nothing scheduled.' : 'No events found.'}
 		</p>
+	{:else if !isCalendar}
+		<!-- Ambient rows: each event leads with its poster (or a date page without one), and a
+		     blurred copy of the poster tints the row, so a list of shows reads like the posters. -->
+		<!-- More than one day: rows sit under day headers ("Today · Sun, Dec 6"), so every row
+		     belongs to a visible day and leads with its time. -->
+		{@const grouped = list.total > 1 && !singleDay}
+		<div class="flex flex-col p-1.5">
+			{#each list.months.flatMap((m) => m.days) as group, g (group.date)}
+				{#if grouped}
+					{@const dr = dayRel(group.date)}
+					{@const isNear = dr?.label === 'Today' || dr?.label === 'Tomorrow'}
+					<!-- "Past" only when nothing in the day is still running. -->
+					{@const dayPast = group.events.every((e) => rowRel(e)?.past)}
+					{@const note = isNear
+						? headerDate(group.date)
+						: dr && (!dr.past || dayPast)
+							? dr.label
+							: null}
+					<h4
+						class={cn(
+							'flex items-center gap-2 px-2.5 pb-1.5 text-xs',
+							g === 0 ? 'pt-1.5' : 'pt-4',
+							dayPast && 'opacity-70'
+						)}
+					>
+						<span
+							class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground"
+						>
+							{#if dr?.label === 'Today'}<span
+									class="size-1.5 rounded-full bg-rose-500 dark:bg-rose-400"
+									aria-hidden="true"
+								></span>{/if}{isNear ? dr!.label : headerDate(group.date)}</span
+						>
+						{#if note}<span class="text-muted-foreground">{note}</span>{/if}
+						<span class="h-px flex-1 bg-border/60" aria-hidden="true"></span>
+					</h4>
+				{/if}
+				<ol class="flex flex-col gap-1.5">
+					{#each group.events as event (event.key)}
+						{@const rel = rowRel(event)}
+						{@const src = imageSrc(event)}
+						{@const t = timeLabel(event)}
+						{@const cancelled = event.status === 'cancelled'}
+						{@const muted = cancelled || !!rel?.past}
+						<!-- Sold out or moved: still worth a look, but quieter than what's on sale. -->
+						{@const subdued = event.status === 'soldout' || event.status === 'postponed'}
+						{@const place = [event.venue, event.city].filter(Boolean).join(', ')}
+						{@const span =
+							event.end && event.end.date !== event.start.date
+								? rangeFmt.formatRange(utc(event.start.date), utc(event.end.date))
+								: null}
+						{@const price =
+							event.price && event.status !== 'free' && !muted && event.status !== 'postponed'
+								? event.price
+								: null}
+						{@const live = !!rel?.now && !muted}
+						<!-- A show that's over has nothing left to buy. -->
+						{@const link = rel?.past || cancelled ? null : event.url}
+						<!-- With a poster the date isn't on the tile, so the row names the day. -->
+						{@const near = !!rel && !rel.past && (rel.now || rel.label === 'Tomorrow')}
+						<!-- Near days say so ("Today"); later ones carry the date, with the countdown beside it. -->
+						{@const day =
+							span ??
+							(singleDay || grouped
+								? null
+								: near
+									? rel!.label
+									: src
+										? headerDate(event.start.date)
+										: null)}
+						<!-- Under a day header a row adds only what's its own: "Now", "Ended", a running span's end. -->
+						{@const extra =
+							rel &&
+							rel.label !== day &&
+							!(singleDay && !rel.past && !rel.now) &&
+							!(grouped && !(rel.label === 'Now' || rel.label === 'Ended' || (span && rel.now)))
+								? span && rel.label === 'Today'
+									? grouped
+										? null
+										: 'Starts today'
+									: rel.label
+								: null}
+						<!-- Under a day header a poster-less row's tile shows the start time, not the date again. -->
+						{@const timeTile = grouped && !src}
+						{@const showT = !!t && !(timeTile && event.start.time && t === time(event.start.time))}
+						<li
+							class="relative isolate flex min-w-0 gap-3 overflow-hidden rounded-xl p-2.5 @md:gap-4"
+						>
+							{#if src}
+								<img
+									{src}
+									alt=""
+									aria-hidden="true"
+									class={cn(
+										'pointer-events-none absolute inset-0 -z-10 size-full scale-125 [mask-image:linear-gradient(to_right,black,rgb(0_0_0/0.55)_55%,transparent)] object-cover blur-3xl saturate-150',
+										muted || subdued ? 'opacity-[0.06] grayscale' : 'opacity-25 dark:opacity-[0.26]'
+									)}
+									loading="lazy"
+									decoding="async"
+									referrerpolicy="no-referrer"
+								/>
+							{/if}
+							<div class="shrink-0 self-start">
+								{#if src}
+									<img
+										{src}
+										alt=""
+										class={cn(
+											'size-16 rounded-lg object-cover shadow-md ring-1 ring-black/5 @md:size-[4.5rem] dark:ring-white/10',
+											muted ? 'opacity-70 grayscale' : subdued && 'opacity-75 saturate-50'
+										)}
+										loading="lazy"
+										decoding="async"
+										referrerpolicy="no-referrer"
+										onerror={() => failedImages.add(event.image!)}
+									/>
+								{:else}
+									{#if timeTile}
+										{@render timePage(event, muted)}
+									{:else}
+										{@render datePage(event.start.date, muted)}
+									{/if}
+								{/if}
+							</div>
+							<div class="flex min-w-0 flex-1 flex-col gap-0.5 self-center">
+								<h5
+									class={cn(
+										'text-[15px] leading-snug font-semibold text-pretty break-words',
+										muted && 'text-foreground/70'
+									)}
+								>
+									{event.title}
+								</h5>
+								{#if event.category || event.lineup.length}
+									{@const about = [
+										event.category,
+										event.lineup.length
+											? `with ${event.lineup.slice(0, 3).join(', ')}${event.lineup.length > 3 ? ` +${event.lineup.length - 3}` : ''}`
+											: null
+									]
+										.filter(Boolean)
+										.join(' · ')}
+									<p
+										class="line-clamp-2 text-xs text-pretty text-foreground/70 @md:line-clamp-1"
+										title={about}
+									>
+										{about}
+									</p>
+								{/if}
+								<div
+									class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground"
+								>
+									{#if day}
+										<span
+											class={cn(
+												'inline-flex items-center gap-1 rounded-md bg-foreground/[0.07] px-1.5 py-px text-[11px] leading-4 font-semibold whitespace-nowrap tabular-nums',
+												muted ? 'text-muted-foreground' : 'text-foreground'
+											)}
+											>{#if live}<span
+													class="size-1.5 rounded-full bg-rose-500 dark:bg-rose-400"
+													aria-hidden="true"
+												></span>{/if}{day}</span
+										>
+									{/if}
+									{#if extra && rel?.past}
+										<span
+											class="rounded-full bg-muted px-1.5 py-px text-[11px] leading-4 font-medium whitespace-nowrap text-muted-foreground"
+											>{extra}</span
+										>
+									{:else if extra}
+										<!-- Under a dated chip the countdown is a nicety; narrow rows drop it to stay one line. -->
+										<span
+											class={cn(
+												'inline-flex items-center gap-1 whitespace-nowrap',
+												live && !day && 'font-medium text-foreground',
+												day && !span && 'hidden @md:inline-flex'
+											)}
+											>{#if live && !day}<span
+													class="size-1.5 rounded-full bg-rose-500 dark:bg-rose-400"
+													aria-hidden="true"
+												></span>{/if}{extra}</span
+										>
+									{/if}
+									{#if t && showT}
+										<span
+											class={cn(
+												'flex items-center gap-1 whitespace-nowrap tabular-nums',
+												grouped && !muted && 'font-medium text-foreground'
+											)}
+										>
+											{#if t !== 'All day'}<ClockIcon class="size-3" aria-hidden="true" />{/if}
+											{#if event.doors}<span class="hidden @md:inline"
+													>Doors {time(event.doors)}&nbsp;· Show
+												</span>{/if}{t}
+										</span>
+									{/if}
+									<!-- Narrow rows end the when-line with the price ("Free" in the same slot) and give
+							     any other status a line of its own, so the when-line never wraps mid-way. -->
+									{#if price}
+										<span
+											class={cn(
+												'@md:hidden',
+												(day || extra || showT) &&
+													"before:mr-2.5 before:font-normal before:text-muted-foreground before:content-['·']"
+											)}>{@render priceTag(price, event.status === 'soldout')}</span
+										>
+									{:else if event.status === 'free' && !muted}
+										<span
+											class="text-sm leading-5 font-semibold text-emerald-700 @md:hidden dark:text-emerald-400"
+											>Free</span
+										>
+									{/if}
+									{#if event.status}
+										<!-- Wide rows with a price column show "Free" there instead. -->
+										<span
+											class={cn(
+												'hidden',
+												!(event.status === 'free' && actionCol && !muted) && '@md:inline-flex'
+											)}>{@render statusPill(event.status)}</span
+										>
+									{/if}
+								</div>
+								{#if event.status && event.status !== 'free'}
+									<div class="flex @md:hidden">{@render statusPill(event.status)}</div>
+								{/if}
+								{#if place}
+									<p class="flex min-w-0 items-start gap-1 text-xs text-muted-foreground">
+										<MapPinIcon class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+										<span class="line-clamp-2 min-w-0 break-words @md:line-clamp-1" title={place}
+											>{place}</span
+										>
+									</p>
+								{/if}
+								{#if event.notes}
+									<p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={event.notes}>
+										{event.notes}
+									</p>
+								{/if}
+							</div>
+							<!-- Narrow rows: the whole row opens the tickets and the arrow says so. Rows without a
+					     link keep the arrow's slot, so every title wraps at the same width. -->
+							<span
+								class={cn(
+									'grid size-8 shrink-0 place-items-center self-center rounded-full @md:hidden',
+									link && 'bg-foreground/[0.06] text-foreground'
+								)}
+								aria-hidden="true"
+							>
+								{#if link}<ArrowUpRightIcon class="size-4" />{/if}
+							</span>
+							{#if link}
+								{@render ticketLink(event, 'row')}
+							{/if}
+							{#if actionCol}
+								<div
+									class="hidden w-24 shrink-0 flex-col items-end justify-center gap-1.5 self-center @md:flex @xl:w-auto @xl:flex-row @xl:items-center @xl:gap-3"
+								>
+									<!-- A fixed price slot keeps every row's button at the same height; with room to
+							     spare the price sits left of the button instead. -->
+									<span class="flex min-h-5 items-center @xl:min-w-16 @xl:justify-end">
+										{#if price}
+											{@render priceTag(price, event.status === 'soldout')}
+										{:else if event.status === 'free' && !muted}
+											<span
+												class="text-[15px] leading-5 font-semibold text-emerald-700 dark:text-emerald-400"
+												>Free</span
+											>
+										{/if}
+									</span>
+									{#if link}
+										{@render ticketLink(event, 'button')}
+									{:else}
+										<span class="h-8 @xl:w-21" aria-hidden="true"></span>
+									{/if}
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			{/each}
+		</div>
 	{:else}
 		<div class="flex flex-col p-1.5">
 			{#each list.months as month (month.key)}
@@ -466,35 +858,11 @@
 															<span class="text-muted-foreground" aria-hidden="true">·</span>
 														{/if}
 														{#if event.url}
-															<!-- eslint-disable svelte/no-navigation-without-resolve -- external ticket URL -->
-															<a
-																href={event.url}
-																target="_blank"
-																rel="noopener noreferrer"
-																class="-my-1.5 inline-flex w-fit items-center gap-0.5 rounded-sm py-1.5 text-xs font-medium text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-																aria-label={`${linkLabel(event)} for ${event.title}, opens in a new tab`}
-																onclick={(e) => intercept(e, event.url!)}
-																onauxclick={(e) => intercept(e, event.url!)}
-															>
-																{linkLabel(event)}
-																<ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
-															</a>
-															<!-- eslint-enable svelte/no-navigation-without-resolve -->
+															{@render ticketLink(event, 'inline')}
 														{/if}
 													</div>
 												{/if}
 											</div>
-											{#if event.image && !failedImages.has(event.image)}
-												<img
-													src={event.image}
-													alt=""
-													class="hidden aspect-square w-14 shrink-0 self-center rounded-lg object-cover ring-1 ring-border/60 @md:block dark:ring-white/10"
-													loading="lazy"
-													decoding="async"
-													referrerpolicy="no-referrer"
-													onerror={() => failedImages.add(event.image!)}
-												/>
-											{/if}
 											{#if actionCol}
 												<div
 													class="hidden w-24 shrink-0 flex-col items-end justify-center gap-1 self-center @md:flex"
@@ -505,20 +873,7 @@
 														>{price ?? ''}</span
 													>
 													{#if event.url}
-														<!-- eslint-disable svelte/no-navigation-without-resolve -- external ticket URL -->
-														<a
-															href={event.url}
-															target="_blank"
-															rel="noopener noreferrer"
-															class="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-															aria-label={`${linkLabel(event)} for ${event.title}, opens in a new tab`}
-															onclick={(e) => intercept(e, event.url!)}
-															onauxclick={(e) => intercept(e, event.url!)}
-														>
-															{linkLabel(event)}
-															<ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
-														</a>
-														<!-- eslint-enable svelte/no-navigation-without-resolve -->
+														{@render ticketLink(event, 'button')}
 													{/if}
 												</div>
 											{/if}
