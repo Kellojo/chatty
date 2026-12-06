@@ -86,14 +86,8 @@ describe('todayLine', () => {
 		expect(result).toMatch(/\n\nToday is Saturday, 21 November 2026 \([^)]+\)\.\n\nbe brief$/);
 	});
 
-	it("teaches the interactive UI at the user's tier", async () => {
-		const conv = makeConv();
-		expect(await buildSystemPrompt(conv, { openuiTier: 'essential' })).toBe(basePrompt);
-		const full = await buildSystemPrompt(conv, { openuiTier: 'full' });
-		expect(full).toBe(`${BASE_PROMPT}
-
-${openuiPrompt([], { tier: 'full' })}`);
-		expect(full).toContain('@GroupBy(');
+	it('teaches only the core interactive UI', () => {
+		expect(basePrompt).toContain(openuiPrompt());
 		expect(basePrompt).not.toContain('@GroupBy(');
 	});
 });

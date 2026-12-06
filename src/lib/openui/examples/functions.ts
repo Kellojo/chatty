@@ -9,7 +9,7 @@ export interface BuiltinFunction {
 	name: string;
 	signature: string;
 	description: string;
-	/** Named in the prompt's syntax rules (every tier); the rest work but aren't taught. */
+	/** Named in the prompt's syntax rules; the rest work but aren't taught. */
 	taught: boolean;
 }
 

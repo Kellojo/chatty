@@ -1,7 +1,7 @@
 /**
  * The bundled `interactive-ui-extras` skill: the OpenUI components and
- * functions the essential tier's prompt leaves out (`openui.ts`), as a skill
- * the model loads on demand, so users on that tier can still get them.
+ * functions the system prompt leaves out (`openui.ts`), as a skill the model
+ * loads on demand, so the prompt stays small for local models.
  *
  * Generated from the library and the gallery's example programs, so it can't
  * drift: `openuiSkillFiles()` returns every file of the skill, and
@@ -13,7 +13,8 @@
  */
 import {
 	OPENUI_ROOT,
-	openuiComponentTier,
+	OPENUI_SKILL_NAME,
+	openuiComponentReach,
 	openuiLibrary,
 	openuiLibraryFor
 } from '$lib/openui/library.js';
@@ -25,7 +26,7 @@ import { inputsPlayExamples } from '$lib/openui/examples/inputs-play.js';
 import { layoutTextExamples } from '$lib/openui/examples/layout-text.js';
 import { openuiFunctionGroupLines, openuiTypeLines } from './openui.js';
 
-export const OPENUI_SKILL_NAME = 'interactive-ui-extras';
+export { OPENUI_SKILL_NAME };
 
 const DESCRIPTION =
 	'Extra ```openui UI. Load for: drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, live date math (days until, weekdays), loans and finance, colors. Not needed when core components suffice.';
@@ -130,7 +131,7 @@ function referenceFile(ref: Reference): string {
 /** The components the essential prompt leaves out, as signature lines under their groups. */
 function componentSections(): string[] {
 	const spec = openuiLibrary.toSpec();
-	const extra = (n: string) => openuiComponentTier(n) === 'full' && !!spec.components[n];
+	const extra = (n: string) => openuiComponentReach(n) === 'extra' && !!spec.components[n];
 	const groups = [...(spec.componentGroups ?? [])];
 	const grouped = new Set(groups.flatMap((g) => g.components));
 	const ungrouped = Object.keys(spec.components).filter((n) => !grouped.has(n));
@@ -145,7 +146,7 @@ function componentSections(): string[] {
 
 /** Shared prop types the extras use that the essential prompt doesn't spell out. */
 function extraTypeLines(): string[] {
-	const taught = new Set(openuiTypeLines(openuiLibraryFor([], { tier: 'essential' })));
+	const taught = new Set(openuiTypeLines(openuiLibraryFor()));
 	return openuiTypeLines(openuiLibrary).filter((line) => !taught.has(line));
 }
 

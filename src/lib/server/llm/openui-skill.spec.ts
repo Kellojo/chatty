@@ -8,7 +8,7 @@ import {
 	type Library,
 	type OpenUIError
 } from '@openuidev/lang-core';
-import { OPENUI_ROOT, openuiComponentTier, openuiLibrary } from '$lib/openui/library.js';
+import { OPENUI_ROOT, openuiComponentReach, openuiLibrary } from '$lib/openui/library.js';
 import { parseFrontmatter } from '../frontmatter.js';
 import { parseSkillFrontmatter } from '../skills/scanner.js';
 import { OPENUI_SKILL_NAME, openuiSkillFiles } from './openui-skill.js';
@@ -50,16 +50,16 @@ describe('interactive-ui-extras skill', () => {
 		expect(content).toContain('read_skill_reference');
 	});
 
-	it('lists every component the essential tier leaves out, and no core one', () => {
+	it('lists every component the prompt leaves out, and no core one', () => {
 		const listed = new Set([...skill.matchAll(/^(\w+)\(/gm)].map((m) => m[1]));
 		const extras = Object.keys(openuiLibrary.toSpec().components).filter(
-			(n) => openuiComponentTier(n) === 'full'
+			(n) => openuiComponentReach(n) === 'extra'
 		);
 		expect(extras.length).toBeGreaterThan(0);
 		expect([...listed].sort()).toEqual(extras.sort());
 	});
 
-	it('lists the non-essential functions and every reference file', () => {
+	it('lists the non-core functions and every reference file', () => {
 		for (const fn of ['@Payment(', '@FormatDate(', '@Plural(', '@MixColor(', '@Random(']) {
 			expect(skill).toContain(fn);
 		}
@@ -70,7 +70,7 @@ describe('interactive-ui-extras skill', () => {
 	});
 
 	it('keeps skill.md compact', () => {
-		// Loaded into the conversation whole; it is the full tier's extra listing plus a few lines.
+		// Loaded into the conversation whole; it is the extra listing plus a few lines.
 		expect(skill.length).toBeLessThan(12000);
 	});
 

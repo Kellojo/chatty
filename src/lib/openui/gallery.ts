@@ -1,6 +1,6 @@
 /**
  * The Interactive UI gallery's content (`/settings/interactive-ui`): every
- * component of `openuiLibrary` by group with its tier, signature and example
+ * component of `openuiLibrary` by group with its reach, signature and example
  * programs, every function with a live sample, and the compositions. Built
  * once from the library and the example files in `examples/`. Server-free.
  */
@@ -13,13 +13,13 @@ import {
 	type OpenUIError
 } from '@openuidev/lang-core';
 import {
-	ESSENTIAL_FUNCTIONS,
+	CORE_FUNCTIONS,
 	OPENUI_FUNCTION_GROUPS,
 	OPENUI_ROOT,
 	OPENUI_TOOL_GATED,
-	openuiComponentTier,
+	openuiComponentReach,
 	openuiLibrary,
-	type OpenUITier
+	type OpenUIReach
 } from './library.js';
 import { signatureOf } from './signature.js';
 import { resolveToolReference, type ToolResultScope } from './tool-results.js';
@@ -30,6 +30,7 @@ import { FUNCTION_EXAMPLES, LANG_CORE_BUILTINS } from './examples/functions.js';
 import { inputsPlayExamples } from './examples/inputs-play.js';
 import { layoutTextExamples } from './examples/layout-text.js';
 import { REFERENCE_FUNCTION_NOTES } from './examples/reference.js';
+import { COMPONENT_SUMMARIES } from './examples/summaries.js';
 import { widgetExamples, widgetToolResults } from './examples/widgets.js';
 
 /** The shape of every examples file's entries. */
@@ -47,10 +48,13 @@ export interface GalleryExample extends ExampleProgram {
 
 export interface GalleryComponent {
 	name: string;
-	tier: OpenUITier | undefined;
+	reach: OpenUIReach | undefined;
 	/** Only listed in the prompt next to its tools. */
 	gated: boolean;
 	signature: string;
+	/** What it is, for people. */
+	summary: string;
+	/** The library's description: notes for the model. */
 	description: string;
 	examples: GalleryExample[];
 	/** Other examples it appears in, when it has none of its own. */
@@ -63,16 +67,36 @@ export interface GalleryGroup {
 	components: GalleryComponent[];
 	/** Examples of the group that don't belong to one component. */
 	more: GalleryExample[];
+	/** Things to ask the assistant for that this group's components answer. */
+	asks: string[];
 }
 
-/** Essential/Full: the lowest tier whose prompt lists it; unlisted: works, never taught. */
-export type FunctionTier = OpenUITier | 'unlisted';
+/** Prompts that show off each group, for the gallery's "Try asking" chips. */
+const GROUP_ASKS: Record<string, string[]> = {
+	Layout: ['Compare these three phones side by side', 'Put the trip options in cards'],
+	Content: [
+		'Chart my monthly spending',
+		'Give me a packing checklist for a weekend away',
+		'Show the key numbers of this report'
+	],
+	Inputs: [
+		'Make a mortgage calculator with sliders',
+		'Let me pick a date and count the days until it'
+	],
+	Widgets: ['What’s the weather in Lisbon this week?', 'Find cafés near the station on a map'],
+	Play: ['Quiz me on Spanish verbs with flashcards', 'Start a 25-minute focus timer'],
+	Drawing: ['Draw a diagram of the water cycle', 'Sketch a simple floor plan of a studio'],
+	Media: ['Show a live demo of CSS flexbox', 'Find a video on shaping sourdough']
+};
+
+/** Core: the system prompt teaches it; extra: the extras skill; unlisted: works, never taught. */
+export type GalleryReach = OpenUIReach | 'unlisted';
 
 export interface GalleryFunction {
 	name: string;
 	signature: string;
 	description: string;
-	tier: FunctionTier;
+	reach: GalleryReach;
 	/** A lang-core builtin rather than one of the library's functions. */
 	builtin: boolean;
 	/** How it differs from the reference library's. */
@@ -201,15 +225,17 @@ export const GALLERY_GROUPS: GalleryGroup[] = (() => {
 			const examples = own.get(name) ?? [];
 			return {
 				name,
-				tier: openuiComponentTier(name),
+				reach: openuiComponentReach(name),
 				gated: OPENUI_TOOL_GATED.has(name),
 				signature: signatureOf({ ...s, description: '' }),
+				summary: COMPONENT_SUMMARIES[name] ?? '',
 				description: s.description ?? '',
 				examples,
 				usedIn: examples.length ? [] : (usedBy.get(name) ?? []).slice(0, 4)
 			};
 		}),
-		more: more.get(g.name) ?? []
+		more: more.get(g.name) ?? [],
+		asks: GROUP_ASKS[g.name] ?? []
 	}));
 })();
 
@@ -220,7 +246,7 @@ export const GALLERY_FUNCTION_GROUPS: GalleryFunctionGroup[] = (() => {
 		name,
 		signature: signatureOf(fns[name], '@'),
 		description: fns[name].description ?? '',
-		tier: ESSENTIAL_FUNCTIONS.has(name) ? 'essential' : 'full',
+		reach: CORE_FUNCTIONS.has(name) ? 'core' : 'extra',
 		builtin: false,
 		note: REFERENCE_FUNCTION_NOTES[name],
 		example: FUNCTION_EXAMPLES[name]
@@ -232,7 +258,7 @@ export const GALLERY_FUNCTION_GROUPS: GalleryFunctionGroup[] = (() => {
 				name: b.name,
 				signature: `@${b.signature}`,
 				description: b.description,
-				tier: b.taught ? 'essential' : 'unlisted',
+				reach: b.taught ? 'core' : 'unlisted',
 				builtin: true,
 				example: FUNCTION_EXAMPLES[b.name]
 			}))

@@ -9,11 +9,11 @@
  * Signatures are positional in OpenUI Lang, so the key order of each `props`
  * object is the argument order the model writes.
  *
- * Tiers: the renderer always parses and renders with everything
- * (`openuiLibrary`), but the prompt only teaches part of it, by the user's
- * "Interactive UI" setting (`OpenUITier`): `essential` lists the core
- * components and `ESSENTIAL_FUNCTIONS`; `full` lists every component set and
- * every function (`functions/`). See `openuiLibraryFor`.
+ * Core and extras: the renderer always parses and renders with everything
+ * (`openuiLibrary`), but the system prompt only teaches the core components
+ * and `CORE_FUNCTIONS` (see `openuiLibraryFor`). The extra component sets and
+ * the other functions are taught by the bundled `interactive-ui-extras` skill
+ * (`server/llm/openui-skill.ts`), which the model loads when it needs them.
  *
  * Adding a component group: define its components with `def` (`./schema.js`)
  * in a file that exports `fooComponents: DefinedComponent[]` and `fooGroups:
@@ -22,10 +22,10 @@
  * `registry.ts`, and add one entry to `COMPONENT_SETS` below:
  *
  *     import { fooComponents, fooGroups } from './defs/foo.js';
- *     { components: fooComponents, groups: fooGroups, tier: 'full' },
+ *     { components: fooComponents, groups: fooGroups, reach: 'extra' },
  *
- * `tier: 'full'` keeps it out of the default (essential) prompt; `essential`
- * lists it in both.
+ * `reach: 'extra'` keeps it out of the system prompt and in the extras skill;
+ * `core` lists it in the prompt.
  */
 import {
 	createLibrary,
@@ -47,9 +47,12 @@ import { drawingMediaComponents, drawingMediaGroups, Image } from './defs/drawin
 import { inputsPlayComponents, inputsPlayGroups } from './defs/inputs-play.js';
 import { layoutTextComponents, layoutTextGroups } from './defs/layout-text.js';
 import { action, bindable, children, def, gap, option, tone } from './schema.js';
-import { DEFAULT_OPENUI_TIER, type OpenUITier } from './tier.js';
 
-export { DEFAULT_OPENUI_TIER, OPENUI_TIERS, type OpenUITier } from './tier.js';
+/** The bundled skill that teaches the extras (`server/llm/openui-skill.ts`). */
+export const OPENUI_SKILL_NAME = 'interactive-ui-extras';
+
+/** Where the model learns a component or function: the system prompt (`core`) or the extras skill (`extra`). */
+export type OpenUIReach = 'core' | 'extra';
 
 /** The fence languages rendered as OpenUI. `openui-lang` is what lang-core's own docs use. */
 export const OPENUI_FENCES = ['openui', 'openui-lang'] as const;
@@ -302,7 +305,7 @@ const Tool = defineFunction({
 	fn: (): unknown => null
 });
 
-/** The functions by theme, in prompt order: the full tier lists one line per group. */
+/** The functions by theme, in listing order: the extras skill lists one line per group. */
 const FUNCTION_SETS: { name: string; functions: DefinedFunction[] }[] = [
 	{ name: 'Math', functions: [...mathFunctions, ...financeFunctions, ...colorFunctions] },
 	{ name: 'Text', functions: textFunctions },
@@ -313,8 +316,8 @@ const FUNCTION_SETS: { name: string; functions: DefinedFunction[] }[] = [
 	{ name: 'Random & time', functions: volatileFunctions(liveEntropy) }
 ];
 
-/** The functions every tier's prompt lists, each with its description. */
-export const ESSENTIAL_FUNCTIONS: ReadonlySet<string> = new Set([
+/** The functions the system prompt lists, each with its description; the skill teaches the rest. */
+export const CORE_FUNCTIONS: ReadonlySet<string> = new Set([
 	'Range',
 	'Pow',
 	'Format',
@@ -322,7 +325,7 @@ export const ESSENTIAL_FUNCTIONS: ReadonlySet<string> = new Set([
 	'Tool'
 ]);
 
-/** Function groups by name, for the full tier's one-line-per-group listing. */
+/** Function groups by name, for the extras skill's one-line-per-group listing. */
 export const OPENUI_FUNCTION_GROUPS: readonly { name: string; functions: string[] }[] =
 	FUNCTION_SETS.map((s) => ({ name: s.name, functions: s.functions.map((f) => f.name) }));
 
@@ -347,18 +350,18 @@ const GATED: Record<string, (toolNames: ReadonlySet<string>) => boolean> = {
 };
 
 /**
- * Components the library offers, the groups the prompt lists them under, and
- * the lowest tier whose prompt lists them (`essential`: every tier; `full`:
- * the full tier only). Groups with the same name across sets are merged.
+ * Components the library offers, the groups they are listed under, and where
+ * the model learns them (`core`: the system prompt; `extra`: the extras
+ * skill). Groups with the same name across sets are merged.
  */
 export interface ComponentSet {
 	components: DefinedComponent[];
 	groups: ComponentGroup[];
-	tier: OpenUITier;
+	reach: OpenUIReach;
 }
 
 const CORE: ComponentSet = {
-	tier: 'essential',
+	reach: 'core',
 	components: [
 		Col,
 		Row,
@@ -438,9 +441,9 @@ const CORE: ComponentSet = {
 /** Every component set; register more here (see the top of this file). */
 const COMPONENT_SETS: ComponentSet[] = [
 	CORE,
-	{ components: layoutTextComponents, groups: layoutTextGroups, tier: 'full' },
-	{ components: inputsPlayComponents, groups: inputsPlayGroups, tier: 'full' },
-	{ components: drawingMediaComponents, groups: drawingMediaGroups, tier: 'full' }
+	{ components: layoutTextComponents, groups: layoutTextGroups, reach: 'extra' },
+	{ components: inputsPlayComponents, groups: inputsPlayGroups, reach: 'extra' },
+	{ components: drawingMediaComponents, groups: drawingMediaGroups, reach: 'extra' }
 ];
 
 const ALL_COMPONENTS = COMPONENT_SETS.flatMap((s) => s.components);
@@ -459,20 +462,20 @@ const ALL_GROUPS: ComponentGroup[] = (() => {
 	return [...merged.values()];
 })();
 
-/** Each component's tier: the lowest one any set lists it in. */
-const COMPONENT_TIER = new Map<string, OpenUITier>();
+/** Each component's reach: `core` if any set lists it there. */
+const COMPONENT_REACH = new Map<string, OpenUIReach>();
 for (const set of COMPONENT_SETS) {
 	for (const c of set.components) {
-		if (COMPONENT_TIER.get(c.name) !== 'essential') COMPONENT_TIER.set(c.name, set.tier);
+		if (COMPONENT_REACH.get(c.name) !== 'core') COMPONENT_REACH.set(c.name, set.reach);
 	}
 }
 
 /**
- * The lowest tier whose prompt lists this component (`full`: the full tier
- * only); undefined for a name the library doesn't have. For the gallery.
+ * Where the model learns this component (`core`: the system prompt; `extra`:
+ * the extras skill); undefined for a name the library doesn't have.
  */
-export const openuiComponentTier = (name: string): OpenUITier | undefined =>
-	COMPONENT_TIER.get(name);
+export const openuiComponentReach = (name: string): OpenUIReach | undefined =>
+	COMPONENT_REACH.get(name);
 
 /** Widgets only listed next to their tools (see `openuiLibraryFor`). For the gallery. */
 export const OPENUI_TOOL_GATED: ReadonlySet<string> = new Set(Object.keys(GATED));
@@ -504,7 +507,7 @@ function build(components: DefinedComponent[], functions: DefinedFunction[], too
 	});
 }
 
-/** Every component and function: what the client parses and renders with, whatever the tier. */
+/** Every component and function: what the client parses and renders with. */
 export const openuiLibrary = build(ALL_COMPONENTS, FUNCTIONS, listsTool(ALL_COMPONENTS, null));
 
 export type OpenUILibrary = typeof openuiLibrary;
@@ -512,36 +515,26 @@ export type OpenUILibrary = typeof openuiLibrary;
 const byKey = new Map<string, OpenUILibrary>();
 
 /**
- * The library a conversation with these tools is told about, at this tier:
- * the essential tier lists the essential component sets and functions, the
- * full tier everything. Either way the gated widgets only show up next to
- * their tools (they show those tools' results). Saved fences with any
+ * The library a conversation with these tools is told about in the system
+ * prompt: the core components and functions, with the gated widgets only next
+ * to their tools (they show those tools' results). Saved fences with any
  * component or function still render, as the client always uses the full
  * library.
  */
-export function openuiLibraryFor(
-	toolNames: Iterable<string> = [],
-	{ tier = DEFAULT_OPENUI_TIER }: { tier?: OpenUITier } = {}
-): OpenUILibrary {
+export function openuiLibraryFor(toolNames: Iterable<string> = []): OpenUILibrary {
 	const names = new Set(toolNames);
-	const full = tier === 'full';
 	const included = ALL_COMPONENTS.filter(
-		(c) =>
-			(full || COMPONENT_TIER.get(c.name) === 'essential') &&
-			(!GATED[c.name] || GATED[c.name](names))
+		(c) => COMPONENT_REACH.get(c.name) === 'core' && (!GATED[c.name] || GATED[c.name](names))
 	);
 	const toolFed = listsTool(included, names);
-	const key = `${full ? 'full' : 'essential'}:${toolFed ? '@Tool:' : ''}${included.map((c) => c.name).join(',')}`;
+	const key = `${toolFed ? '@Tool:' : ''}${included.map((c) => c.name).join(',')}`;
 	let lib = byKey.get(key);
 	if (!lib) {
-		const complete = full && toolFed && included.length === ALL_COMPONENTS.length;
-		lib = complete
-			? openuiLibrary
-			: build(
-					included,
-					full ? FUNCTIONS : FUNCTIONS.filter((f) => ESSENTIAL_FUNCTIONS.has(f.name)),
-					toolFed
-				);
+		lib = build(
+			included,
+			FUNCTIONS.filter((f) => CORE_FUNCTIONS.has(f.name)),
+			toolFed
+		);
 		byKey.set(key, lib);
 	}
 	return lib;

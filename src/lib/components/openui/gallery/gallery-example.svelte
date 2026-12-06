@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import CodeIcon from '@lucide/svelte/icons/code';
+	import CopyIcon from '@lucide/svelte/icons/copy';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import OpenUIRenderer from '$lib/components/openui/openui-renderer.svelte';
@@ -56,6 +58,20 @@
 	});
 
 	const sourceId = $derived(`${example.id}-source`);
+
+	let copied = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Copies the program as a fence, ready to paste into a chat or a skill. */
+	async function copySource() {
+		try {
+			await navigator.clipboard.writeText(['```openui', example.program, '```'].join('\n'));
+			copied = true;
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => (copied = false), 1500);
+		} catch {
+			toast.error('Couldn’t copy to the clipboard');
+		}
+	}
 </script>
 
 <article
@@ -76,6 +92,19 @@
 		>
 			<LinkIcon class="size-3.5" aria-hidden="true" />
 		</a>
+		<button
+			type="button"
+			class="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+			aria-label={copied ? 'Copied' : `Copy the source of ${example.name}`}
+			title="Copy as an openui fence"
+			onclick={copySource}
+		>
+			{#if copied}
+				<CheckIcon class="size-3.5 text-success-foreground" aria-hidden="true" />
+			{:else}
+				<CopyIcon class="size-3.5" aria-hidden="true" />
+			{/if}
+		</button>
 		<button
 			type="button"
 			class="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-expanded:bg-accent aria-expanded:text-foreground"

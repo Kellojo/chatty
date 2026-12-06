@@ -90,7 +90,7 @@ import { getProvider } from '../db/repo/providers.js';
 import { createProxyRequest, finalizeProxyRequest } from '../db/repo/proxy-requests.js';
 import { addTiming, NO_TIMING, stepTiming, type InferenceTiming } from '../llm/inferenceTiming.js';
 import { cacheTokens, computeUsageCostUsd } from '../proxy/pricing.js';
-import { getGlobalInstructions, getOpenUITier } from '../db/repo/user-settings.js';
+import { getGlobalInstructions } from '../db/repo/user-settings.js';
 import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
 import { recordSkillInvocation } from '../db/repo/skill-invocations.js';
@@ -1168,7 +1168,6 @@ export async function runChatTurn(
 			// user's instructions would leak into what memory agents distill.
 			globalInstructions: visibleChat ? getGlobalInstructions(db, userId) : '',
 			includeWidgets: visibleChat,
-			openuiTier: visibleChat ? getOpenUITier(db, userId) : undefined,
 			userId,
 			boundSkillNames,
 			includeSkillsIndex: 'load_skill' in tools,

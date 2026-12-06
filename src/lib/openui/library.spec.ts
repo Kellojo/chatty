@@ -7,7 +7,7 @@ import {
 	type OpenUIError
 } from '@openuidev/lang-core';
 import {
-	ESSENTIAL_FUNCTIONS,
+	CORE_FUNCTIONS,
 	OPENUI_FUNCTION_GROUPS,
 	OPENUI_ROOT,
 	openuiLibrary,
@@ -59,25 +59,19 @@ describe('OpenUI library', () => {
 		expect(grouped.toSorted()).toEqual(names.filter((n) => n !== 'Tool').toSorted());
 	});
 
-	it('tells the essential tier only the essential functions', () => {
-		const essential = openuiLibraryFor(['get_weather']);
-		expect(Object.keys(essential.functions).toSorted()).toEqual(
-			[...ESSENTIAL_FUNCTIONS].toSorted()
-		);
+	it('tells the prompt only the core functions and components', () => {
+		const core = openuiLibraryFor(['get_weather']);
+		expect(Object.keys(core.functions).toSorted()).toEqual([...CORE_FUNCTIONS].toSorted());
 		expect(Object.keys(openuiLibraryFor().functions)).not.toContain('Tool');
-		const full = openuiLibraryFor(['get_weather'], { tier: 'full' });
-		expect(Object.keys(full.functions)).toEqual(
-			expect.arrayContaining(['GroupBy', 'Random', 'Tool'])
-		);
+		expect(core.components).toHaveProperty('Card');
+		expect(core.components).not.toHaveProperty('Flashcard');
 	});
 
-	it('keeps tool gating in both tiers and reuses built libraries', () => {
-		expect(openuiLibraryFor([], { tier: 'full' }).components).not.toHaveProperty('Weather');
-		expect(openuiLibraryFor(['get_weather'], { tier: 'full' }).components).toHaveProperty(
-			'Weather'
-		);
-		expect(openuiLibraryFor([], { tier: 'full' })).toBe(openuiLibraryFor([], { tier: 'full' }));
-		expect(openuiLibraryFor()).not.toBe(openuiLibraryFor([], { tier: 'full' }));
+	it('gates tool widgets and reuses built libraries', () => {
+		expect(openuiLibraryFor().components).not.toHaveProperty('Weather');
+		expect(openuiLibraryFor(['get_weather']).components).toHaveProperty('Weather');
+		expect(openuiLibraryFor()).toBe(openuiLibraryFor([]));
+		expect(openuiLibraryFor(['get_weather'])).not.toBe(openuiLibraryFor());
 	});
 
 	it('lists @Tool next to search_places, for Map', () => {
@@ -97,7 +91,7 @@ describe('OpenUI library', () => {
 		expect(json).toContain('"route":true');
 	});
 
-	it('renders full-tier functions whatever the prompt tier', () => {
+	it('renders extra functions the prompt never lists', () => {
 		const { result, root, errors } = run(`root = Col([table, total, when])
 rows = [{r: "N", v: 2}, {r: "S", v: 3}, {r: "N", v: 4}]
 groups = @GroupBy(rows, "r", "v")

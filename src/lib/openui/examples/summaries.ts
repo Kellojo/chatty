@@ -1,0 +1,81 @@
+/**
+ * One plain-language line per component for the Interactive UI gallery. The
+ * library's own descriptions are notes for the model (argument hints, rules),
+ * so the gallery shows these to people and keeps those under "Arguments".
+ * `gallery.spec.ts` checks every component has one.
+ */
+export const COMPONENT_SUMMARIES: Record<string, string> = {
+	// Layout
+	Col: 'Stacks parts on top of each other.',
+	Row: 'Puts parts side by side, wrapping on narrow screens.',
+	Grid: 'Lays parts out in even columns.',
+	Card: 'A bordered panel with an optional title.',
+	Divider: 'A thin line between sections.',
+	Box: 'A styled container with its own background, padding and alignment.',
+	Carousel: 'A row of cards you swipe or scroll sideways.',
+	Popover: 'Extra detail that opens when you click a word or icon.',
+	Spacer: 'Pushes the parts after it to the far end of a row.',
+	// Content
+	Title: 'A heading.',
+	Text: 'A paragraph of text.',
+	Caption: 'Small, muted text for side notes.',
+	Badge: 'A small coloured label, like a status.',
+	Stat: 'A key figure with its label and change.',
+	List: 'A list of items with optional icons and details.',
+	ListItem: 'One row of a list.',
+	Checklist: 'Steps or items you can tick off.',
+	Table: 'Rows and columns of data.',
+	Link: 'A link to a web page.',
+	Image: 'A picture from the web or a tool.',
+	Chart: 'Bar, line, area and pie charts.',
+	Label: 'A small label above a field or group.',
+	Markdown: 'Formatted text with headings, lists and tables.',
+	Quote: 'A quotation or highlighted callout.',
+	Code: 'A code block with syntax highlighting.',
+	Math: 'A typeset math formula.',
+	Icon: 'One of the app’s icons.',
+	// Inputs
+	Button: 'A button that replies, opens a link or changes a value.',
+	Slider: 'Drag to pick a number.',
+	Select: 'Pick one option from a dropdown.',
+	Input: 'A one-line text or number field.',
+	Checkbox: 'An on/off choice.',
+	IconButton: 'A round button with just an icon.',
+	Pressable: 'Makes a whole tile clickable.',
+	TextArea: 'A multi-line text field.',
+	SegmentedControl: 'Pick one of a few short choices.',
+	RadioGroup: 'Pick one of several described choices.',
+	DatePicker: 'Pick a date from a calendar.',
+	Form: 'Groups fields with a submit button.',
+	// Widgets
+	Map: 'Places on a map, optionally joined into a route.',
+	Events: 'Upcoming events and calendar entries.',
+	Weather: 'The forecast from the weather tool.',
+	Clock: 'The time here or in other time zones.',
+	Calc: 'A calculation and its result.',
+	Memory: 'What the assistant just remembered or forgot.',
+	Agent: 'An agent the assistant created or changed.',
+	Chats: 'Earlier chats found by search.',
+	Links: 'The web pages an answer cites.',
+	Todos: 'Your reminders and tasks.',
+	Mealplan: 'Meals planned across days.',
+	File: 'A file to download from the workspace.',
+	// Play
+	Timer: 'A countdown with start, pause and reset.',
+	Flashcard: 'A card that flips to show the answer.',
+	Celebration: 'Confetti when something is done.',
+	// Drawing
+	Svg: 'A canvas for drawings and diagrams.',
+	G: 'Groups shapes to move or rotate them together.',
+	Circle: 'A circle.',
+	Ellipse: 'An oval.',
+	Rect: 'A rectangle, optionally with rounded corners.',
+	Line: 'A straight line.',
+	Path: 'Any outline, curved or straight.',
+	Polyline: 'A line through several points.',
+	Polygon: 'A closed shape through several points.',
+	SvgText: 'Text inside a drawing.',
+	// Media
+	HtmlView: 'A live HTML and CSS demo, sandboxed.',
+	YouTube: 'An embedded YouTube video.'
+};

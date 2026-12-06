@@ -76,10 +76,11 @@ describe('Interactive UI gallery', () => {
 		for (const id of ids) expect(id).toMatch(/^(c|comp)-[\w-]+$/);
 	});
 
-	it('gives every component a signature and a tier', () => {
+	it('gives every component a signature, a summary and a reach', () => {
 		for (const c of GALLERY_GROUPS.flatMap((g) => g.components)) {
 			expect(c.signature.startsWith(`${c.name}(`), c.name).toBe(true);
-			expect(c.tier, c.name).toMatch(/^(essential|full)$/);
+			expect(c.summary, c.name).not.toBe('');
+			expect(c.reach, c.name).toMatch(/^(core|extra)$/);
 		}
 	});
 

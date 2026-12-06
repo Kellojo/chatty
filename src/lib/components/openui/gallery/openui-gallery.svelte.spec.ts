@@ -17,7 +17,7 @@ describe('Interactive UI gallery', () => {
 		await expect.element(screen.getByText('Shipped')).toBeVisible();
 		expect(document.querySelector('#c-Badge-1 [data-openui]')).not.toBeNull();
 
-		await screen.getByRole('button', { name: 'Source' }).click();
+		await screen.getByRole('button', { name: 'Source', exact: true }).click();
 		await expect
 			.element(screen.getByText('root = Col([Badge("Shipped", "success")])'))
 			.toBeVisible();
@@ -30,11 +30,13 @@ describe('Interactive UI gallery', () => {
 		);
 		expect(rows).toHaveLength(52);
 
-		// An example renders once it nears the viewport; the ones far below wait.
-		expect(document.querySelector('#comp-stress-test [data-openui]')).toBeNull();
+		// Groups start closed; an example renders once its group is open and it nears the viewport.
+		expect(document.querySelector('#c-Col-1 [data-openui]')).toBeNull();
+		await page.getByRole('heading', { name: 'Layout' }).click();
 		document.querySelector('#c-Col-1')?.scrollIntoView();
 		await expect.poll(() => document.querySelector('#c-Col-1 [data-openui]')).not.toBeNull();
-		await expect.element(page.getByRole('link', { name: 'Compositions' })).toBeInTheDocument();
+		expect(document.querySelector('#comp-stress-test [data-openui]')).toBeNull();
+		await expect.element(page.getByRole('heading', { name: 'Compositions' })).toBeInTheDocument();
 	});
 
 	it('filters by name', async () => {

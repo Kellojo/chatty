@@ -6,13 +6,10 @@
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SuggestionsEditor from '$lib/components/app/SuggestionsEditor.svelte';
-	import * as Select from '$lib/components/ui/select/index.js';
 	import {
 		DEFAULT_CODING_SUGGESTIONS,
 		DEFAULT_SUGGESTIONS,
-		MAX_GLOBAL_INSTRUCTIONS_LENGTH,
-		OPENUI_TIERS,
-		type OpenUITier
+		MAX_GLOBAL_INSTRUCTIONS_LENGTH
 	} from '$lib/user-settings.js';
 	import { Textarea } from '$lib/components/ui/textarea/index.js';
 	import { onMount, untrack } from 'svelte';
@@ -33,7 +30,6 @@
 		codingSuggestions?: string[];
 		globalInstructions?: string;
 		speechVolume?: number;
-		openuiTier?: OpenUITier;
 	}) {
 		const res = await fetch('/api/user/settings', {
 			method: 'PUT',
@@ -82,29 +78,6 @@
 			savedVolume = next;
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Failed to save volume');
-		}
-	}
-
-	const openuiTierLabels: Record<OpenUITier, string> = {
-		essential: 'Essential',
-		full: 'Full'
-	};
-
-	let openuiTier = $state<OpenUITier>(untrack(() => data.settings.openuiTier));
-	let openuiTierBusy = $state(false);
-
-	async function changeOpenUITier(value: OpenUITier) {
-		if (openuiTierBusy || value === openuiTier) return;
-		const previous = openuiTier;
-		openuiTier = value;
-		openuiTierBusy = true;
-		try {
-			await putSettings({ openuiTier: value });
-		} catch (e) {
-			openuiTier = previous;
-			toast.error(e instanceof Error ? e.message : 'Failed to update interactive UI');
-		} finally {
-			openuiTierBusy = false;
 		}
 	}
 
@@ -163,33 +136,14 @@
 	title="Interactive UI"
 	description="Charts, calculators, maps and other interactive parts the assistant can add to replies."
 >
-	{#snippet action()}
-		<a
-			href={resolve('/settings/interactive-ui')}
-			class="text-sm whitespace-nowrap text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-			>Browse all components →</a
-		>
-	{/snippet}
 	<SettingsRow
 		label="Components"
-		for="pref-openui-tier"
-		description="What the assistant is taught to use. Essential covers the common components and keeps the prompt small for local models; Full adds every component and function, at the cost of a longer prompt on every request. Replies already written render either way."
+		description="The assistant knows the common ones by heart and loads the rest (drawings, games, forms, timers, …) from the interactive-ui-extras skill when a reply needs them."
 		stack
 	>
-		<Select.Root
-			type="single"
-			value={openuiTier}
-			onValueChange={(value) => changeOpenUITier(value as OpenUITier)}
-		>
-			<Select.Trigger id="pref-openui-tier" class="w-full sm:w-48" disabled={openuiTierBusy}>
-				{openuiTierLabels[openuiTier]}
-			</Select.Trigger>
-			<Select.Content>
-				{#each OPENUI_TIERS as option (option)}
-					<Select.Item value={option}>{openuiTierLabels[option]}</Select.Item>
-				{/each}
-			</Select.Content>
-		</Select.Root>
+		<Button variant="outline" size="sm" href={resolve('/settings/interactive-ui')}>
+			Browse components
+		</Button>
 	</SettingsRow>
 </SettingsSection>
 

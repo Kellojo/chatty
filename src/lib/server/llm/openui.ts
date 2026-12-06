@@ -15,18 +15,16 @@
  * Calc, …) take `@Tool("name")`, which the client resolves from the reply's
  * tool calls; their tool's description shows the call too.
  *
- * The user's tier (`OpenUITier`) picks how much is taught: `essential` (the
- * default) the core components and a few functions, `full` every component
- * and function, the extra functions one compact line per theme.
+ * Only the core components and functions are taught here; the bundled
+ * `interactive-ui-extras` skill (`openui-skill.ts`) teaches the rest when the
+ * model loads it.
  */
 import {
-	DEFAULT_OPENUI_TIER,
-	ESSENTIAL_FUNCTIONS,
+	CORE_FUNCTIONS,
 	OPENUI_FUNCTION_GROUPS,
 	OPENUI_ROOT,
 	openuiLibraryFor,
-	type OpenUILibrary,
-	type OpenUITier
+	type OpenUILibrary
 } from '$lib/openui/library.js';
 import type { ComponentPromptSpec } from '@openuidev/lang-core';
 import { signatureBrief, signatureLine } from '$lib/openui/signature.js';
@@ -58,21 +56,13 @@ ask = Row(@Each(["ETF", "Bank"], "x", Button(x, @ToAssistant("Compare " + x))), 
 
 const cache = new Map<string, string>();
 
-export interface OpenUIPromptOptions {
-	/** How much of the library to teach; the renderer handles all of it either way. */
-	tier?: OpenUITier;
-}
-
 /**
  * The OpenUI prompt section for a conversation with these tools (deferred
- * ones too), at the user's tier. Cached per tier and tool set.
+ * ones too). Cached per tool set.
  */
-export function openuiPrompt(
-	toolNames: Iterable<string> = [],
-	{ tier = DEFAULT_OPENUI_TIER }: OpenUIPromptOptions = {}
-): string {
-	const library = openuiLibraryFor(toolNames, { tier });
-	const key = `${tier}:${library.__libraryId}`;
+export function openuiPrompt(toolNames: Iterable<string> = []): string {
+	const library = openuiLibraryFor(toolNames);
+	const key = library.__libraryId;
 	let prompt = cache.get(key);
 	if (prompt === undefined) {
 		const spec = library.toSpec();
@@ -83,18 +73,15 @@ export function openuiPrompt(
 		]);
 		const components = [...names].flatMap((n) => (spec.components[n] ? [spec.components[n]] : []));
 		const fns = spec.functions ?? {};
-		// The essential functions one per line with their descriptions, in their listed order…
-		const essential = [...ESSENTIAL_FUNCTIONS].flatMap((n) => (fns[n] ? [fns[n]] : []));
-		// …the rest (full tier) compactly, one line per theme.
-		const grouped = openuiFunctionGroupLines(fns);
+		// The core functions one per line with their descriptions, in their listed order.
+		const core = [...CORE_FUNCTIONS].flatMap((n) => (fns[n] ? [fns[n]] : []));
 		const types = openuiTypeLines(library);
 		prompt = [
 			INTRO,
 			'',
 			...SYNTAX.map((rule) => `- ${rule}`),
 			...(spec.components.Links ? [`- ${CITATIONS}`] : []),
-			...essential.map((f) => `- ${signatureLine(f, '@')}`),
-			...(grouped.length ? ['', 'More functions:', ...grouped] : []),
+			...core.map((f) => `- ${signatureLine(f, '@')}`),
 			'',
 			'Components (? = optional, untyped = string):',
 			...components.map((c) => signatureLine(c)),
@@ -111,13 +98,13 @@ export function openuiPrompt(
 }
 
 /**
- * The non-essential functions of `fns`, one line per theme (`Text: @Plural(…); …`):
- * the full tier's "More functions", and the extras skill (`openui-skill.ts`).
+ * The non-core functions of `fns`, one line per theme (`Text: @Plural(…); …`),
+ * for the extras skill (`openui-skill.ts`).
  */
 export function openuiFunctionGroupLines(fns: Record<string, ComponentPromptSpec>): string[] {
 	return OPENUI_FUNCTION_GROUPS.flatMap((g) => {
 		const members = g.functions.flatMap((n) =>
-			fns[n] && !ESSENTIAL_FUNCTIONS.has(n) ? [signatureBrief(fns[n])] : []
+			fns[n] && !CORE_FUNCTIONS.has(n) ? [signatureBrief(fns[n])] : []
 		);
 		return members.length ? [`${g.name}: ${members.map((m) => `@${m}`).join('; ')}`] : [];
 	});

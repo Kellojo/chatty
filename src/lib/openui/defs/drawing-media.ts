@@ -125,7 +125,7 @@ const YouTube = def(
 	'video id or URL from the user or a tool, never invented',
 	z.object({ video: z.string(), title: z.string().optional() })
 );
-/** Taught in every tier, so the core set lists it (`library.ts`); rendered with the media components. */
+/** Taught in the system prompt, so the core set lists it (`library.ts`); rendered with the media components. */
 export const Image = def(
 	'Image',
 	'URL from the user or a tool, never invented; loads on click',

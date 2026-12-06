@@ -2,7 +2,6 @@ import { DateTime } from 'luxon';
 import { config } from '../config.js';
 import type { ConversationRow } from '../db/repo/conversations.js';
 import { resolveSkill, skillsIndexPrompt } from '../skills/scanner.js';
-import type { OpenUITier } from '$lib/openui/tier.js';
 import { openuiPrompt } from './openui.js';
 
 export const BASE_PROMPT =
@@ -21,8 +20,6 @@ export interface SystemPromptOptions {
 	toolNames?: Iterable<string>;
 	// Set false where nobody renders widgets (hidden agent runs).
 	includeWidgets?: boolean;
-	// The user's "Interactive UI" setting: how much of the OpenUI library the prompt teaches.
-	openuiTier?: OpenUITier;
 	// States this day's date, so "next weekend" or "upcoming" needs no clock tool call.
 	// Only the date: it changes once a day, which keeps the prompt cacheable.
 	today?: Date;
@@ -82,8 +79,7 @@ export async function buildSystemPromptParts(
 
 	return {
 		base: conversation.system_prompt ?? BASE_PROMPT,
-		widgets:
-			opts.includeWidgets === false ? '' : openuiPrompt(opts.toolNames, { tier: opts.openuiTier }),
+		widgets: opts.includeWidgets === false ? '' : openuiPrompt(opts.toolNames),
 		skills,
 		system
 	};
