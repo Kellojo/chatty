@@ -24,6 +24,11 @@ export interface SourceIndex {
 	cards: ReadonlyMap<string, SourceCard>;
 	/** Every URL that appeared in a tool result, normalized: those may be cited too. */
 	seen: ReadonlySet<string>;
+	/**
+	 * The number a web search listed each result under (`[3]`), which the model
+	 * cites it by, and which search that was (counted from 1).
+	 */
+	ranks: ReadonlyMap<string, { n: number; search: number }>;
 }
 
 const rec = (v: unknown): Record<string, unknown> | null =>
@@ -72,9 +77,14 @@ function legacyCards(text: string): SourceCard[] {
 
 const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}\\`]+/g;
 
+/** A web search result's heading: `[3] Title — site` with its URL on the next line. */
+const RESULT_HEADING = /^\[(\d+)\] [^\n]*\n(https?:\/\/\S+)/gm;
+
 interface PartSources {
 	cards: SourceCard[];
 	urls: string[];
+	/** Each listed result's number, by normalized URL. */
+	ranks: [string, number][];
 }
 
 /** Parsed once per tool output: completed outputs keep their identity while a reply streams. */
@@ -85,6 +95,7 @@ function outputSources(output: Record<string, unknown>): PartSources {
 	if (cached) return cached;
 	const cards: SourceCard[] = [];
 	const urls: string[] = [];
+	const ranks: [string, number][] = [];
 	const structured = rec(output.structuredContent)?.sources;
 	if (Array.isArray(structured)) {
 		for (const item of structured) {
@@ -98,8 +109,12 @@ function outputSources(output: Record<string, unknown>): PartSources {
 		if (typeof text !== 'string') continue;
 		if (!Array.isArray(structured)) cards.push(...legacyCards(text));
 		for (const m of text.matchAll(URL_IN_TEXT)) urls.push(m[0].replace(/[.,;:!?]+$/, ''));
+		for (const m of text.matchAll(RESULT_HEADING)) {
+			const key = sourceKey(m[2]);
+			if (key) ranks.push([key, Number(m[1])]);
+		}
 	}
-	const result = { cards, urls };
+	const result = { cards, urls, ranks };
 	parsed.set(output, result);
 	return result;
 }
@@ -110,6 +125,8 @@ export function indexSources(
 ): SourceIndex {
 	const cards = new Map<string, SourceCard>();
 	const seen = new Set<string>();
+	const ranks = new Map<string, { n: number; search: number }>();
+	let search = 0;
 	for (const message of messages) {
 		for (const part of message.parts) {
 			const output = rec(rec(part)?.output);
@@ -125,7 +142,10 @@ export function indexSources(
 				const key = sourceKey(url);
 				if (key) seen.add(key);
 			}
+			// A page in several searches goes by its number in the latest one.
+			if (sources.ranks.length) search++;
+			for (const [key, n] of sources.ranks) ranks.set(key, { n, search });
 		}
 	}
-	return { cards, seen };
+	return { cards, seen, ranks };
 }

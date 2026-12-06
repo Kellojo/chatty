@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
@@ -8,6 +9,16 @@ import { SvelteKitPWA } from '@vite-pwa/sveltekit';
 // Cleared on sign-out and account change (src/lib/offline-cache.ts).
 import { USER_DATA_CACHES } from './src/lib/offline-cache.js';
 import { precacheTransform } from './scripts/pwa-precache.js';
+
+// Runtime data at the repo root: never source, so the dev server doesn't watch it. On
+// Windows a watched folder can't be renamed, which broke swapping in a bundled skill.
+const RUNTIME_DIRS = ['data', 'memory', 'skills', 'documents', 'workspaces'].map((d) =>
+	path.resolve(d)
+);
+const isRuntimeData = (file: string) => {
+	const abs = path.resolve(file);
+	return RUNTIME_DIRS.some((dir) => abs === dir || abs.startsWith(dir + path.sep));
+};
 
 // Files other apps may share into Chatty: the composer's attachment types
 // (its file picker's `accept`). Android matches shares by MIME type.
@@ -256,6 +267,9 @@ export default defineConfig(({ mode }) => {
 				}
 			})
 		],
+		server: {
+			watch: { ignored: isRuntimeData }
+		},
 		test: {
 			expect: { requireAssertions: true },
 			projects: [

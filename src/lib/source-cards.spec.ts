@@ -62,6 +62,30 @@ describe('indexSources', () => {
 		expect(index.cards.get('https://b.example/x')?.title).toBe('B');
 	});
 
+	it('records the number each web search listed a result under, per search', () => {
+		const search = (lines: string[]) =>
+			toolPart({ content: [{ type: 'text', text: lines.join('\n\n') }] });
+		const index = indexSources([
+			{
+				parts: [
+					search([
+						'Results:',
+						'[1] A — a.com\nhttps://a.example/\nSnippet',
+						'[2] B\nhttps://b.example'
+					]),
+					search(['[1] B again\nhttps://www.b.example/', '[2] C\nhttps://c.example'])
+				]
+			}
+		]);
+		expect(Object.fromEntries(index.ranks)).toEqual({
+			'https://a.example': { n: 1, search: 1 },
+			'https://b.example': { n: 1, search: 2 },
+			'https://c.example': { n: 2, search: 2 }
+		});
+		const prose = toolPart({ content: [{ type: 'text', text: 'see https://a.example' }] });
+		expect(indexSources([{ parts: [prose] }]).ranks.size).toBe(0);
+	});
+
 	it('keeps the first card of a page and fills in only what it lacks', () => {
 		const index = indexSources([
 			{

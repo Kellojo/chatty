@@ -117,8 +117,8 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 					? 'Results are merged from several search engines; "via" names the ones that found each result. '
 					: '') +
 				'Use fetch to read a result in full before relying on details. ' +
-				'To cite results, cite inline as [1], [2]… and end your answer with a ' +
-				'```openui block `root = Col([Links(["url", …])])` (the results’ URLs, in citation order).',
+				'To cite results, cite them inline by their result number ([1], [3]…) ' +
+				'and put `Links(["url", …])` with those URLs, in that order, last in your answer’s ```openui fence; never list sources as text.',
 			inputSchema: {
 				query: z.string().trim().min(1),
 				...(news && {

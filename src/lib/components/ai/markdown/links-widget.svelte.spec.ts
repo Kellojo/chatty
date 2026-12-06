@@ -161,6 +161,53 @@ describe('LinksWidget', () => {
 		expect(screen.getByRole('link').elements()).toHaveLength(2);
 	});
 
+	it('numbers links from one web search by their result numbers, as the answer cites them', async () => {
+		const results = (lines: string[]) => ({
+			type: 'tool-web_search',
+			output: { content: [{ type: 'text', text: lines.join('\n\n') }] }
+		});
+		const one = indexSources([
+			{
+				parts: [
+					results([
+						'[1] SAP TechEd — sap.com\nhttps://www.sap.com/events/teched.html',
+						'[2] Recap — news.sap.com\nhttps://news.sap.com/recap/',
+						'[3] Barcelona — cloudmagazin.com\nhttps://www.cloudmagazin.com/en/teched/'
+					])
+				]
+			}
+		]);
+		const code = JSON.stringify([
+			'https://www.cloudmagazin.com/en/teched/',
+			'https://www.sap.com/events/teched.html'
+		]);
+		const screen = render(LinksWidget, {
+			props: { code, isIncomplete: false },
+			context: new Map([['sources', { current: one }]])
+		});
+		const labels = () =>
+			screen
+				.getByRole('link')
+				.elements()
+				.map((a) => a.getAttribute('aria-label') ?? '');
+		await expect.poll(labels).toHaveLength(2);
+		expect(labels()[0]).toMatch(/^1\. .*sap\.com/);
+		expect(labels()[1]).toMatch(/^3\. .*cloudmagazin\.com/);
+
+		// From two different searches the numbers could clash: plain list order instead.
+		const two = indexSources([
+			{ parts: [results(['[1] A\nhttps://a.example/']), results(['[1] B\nhttps://b.example/'])] }
+		]);
+		const mixed = render(LinksWidget, {
+			props: {
+				code: JSON.stringify(['https://a.example/', 'https://b.example/']),
+				isIncomplete: false
+			},
+			context: new Map([['sources', { current: two }]])
+		});
+		await expect.element(mixed.getByRole('link', { name: /^2\. b\.example/ })).toBeInTheDocument();
+	});
+
 	it('keeps every link when the conversation has no tool results to check against', async () => {
 		const code = JSON.stringify({
 			links: [{ url: 'https://from-memory.example/', title: 'Known' }]

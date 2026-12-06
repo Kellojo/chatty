@@ -149,9 +149,30 @@
 	const monogram = (source: Source): string =>
 		(source.site.match(/[\p{L}\p{N}]/u) ?? source.host.match(/[\p{L}\p{N}]/u))?.[0] ?? '?';
 
+	/**
+	 * Each link with the number the answer cites it by: its result number when
+	 * every link came from one web search (the answer's "[1] … [3]" match the
+	 * card), else its place in the list.
+	 */
+	const numbered = $derived.by((): { source: Source; n: number }[] => {
+		const links = data?.links ?? [];
+		const index = sources?.current;
+		const ranks = links.map((l) => {
+			const key = sourceKey(l.url);
+			return key ? index?.ranks.get(key) : undefined;
+		});
+		const first = ranks[0];
+		const fromOneSearch =
+			!!first &&
+			ranks.every((r) => r?.search === first.search) &&
+			new Set(ranks.map((r) => r?.n)).size === ranks.length;
+		const list = links.map((source, i) => ({ source, n: fromOneSearch ? ranks[i]!.n : i + 1 }));
+		return fromOneSearch ? list.sort((a, b) => a.n - b.n) : list;
+	});
+
 	/** Number, title and site (plus the domain when the site name hides it) for screen readers. */
-	const linkLabel = (source: Source, i: number): string =>
-		`${i + 1}. ${source.title}, ${source.site}${source.site === source.host ? '' : ` (${source.host})`}`;
+	const linkLabel = (source: Source, n: number): string =>
+		`${n}. ${source.title}, ${source.site}${source.site === source.host ? '' : ` (${source.host})`}`;
 
 	// External links go through the same "Open external link?" confirmation as links in chat.
 	let pendingUrl = $state<string | null>(null);
@@ -212,7 +233,7 @@
 			</div>
 		{:else}
 			<ol class="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-				{#each data.links as source, i (source.url)}
+				{#each numbered as { source, n }, i (source.url)}
 					<li class="min-w-0">
 						<!-- eslint-disable svelte/no-navigation-without-resolve -- external source URLs -->
 						<a
@@ -220,13 +241,13 @@
 							target="_blank"
 							rel="noopener noreferrer"
 							title="{source.title} — {source.host}"
-							aria-label={linkLabel(source, i)}
+							aria-label={linkLabel(source, n)}
 							aria-describedby={source.description ? `${uid}-d${i}` : undefined}
 							class="group/link -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 							onclick={(e) => intercept(e, source.url)}
 							onauxclick={(e) => intercept(e, source.url)}
 						>
-							<span class="tabular-nums" aria-hidden="true">{i + 1}</span>
+							<span class="tabular-nums" aria-hidden="true">{n}</span>
 							{@render favicon(source)}
 							<span
 								class="max-w-48 truncate decoration-foreground/30 underline-offset-2 group-hover/link:underline"

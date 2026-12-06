@@ -595,8 +595,8 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 				`Returns up to max_length characters (default ${DEFAULT_MAX_CHARS}); a longer page says ` +
 				'which start_index continues it. ' +
 				'Text responses only: save PDFs, images and other binary files to the workspace with fs_curl. ' +
-				'To cite fetched pages, cite inline as [1], [2]… and end your answer with a ' +
-				'```openui block `root = Col([Links(["url", …])])` (the pages’ URLs, in citation order).',
+				'To cite fetched pages, cite them inline as [1], [2]…, numbered in the order you first cite them, ' +
+				'and put `Links(["url", …])` with those URLs, in that order, last in your answer’s ```openui fence; never list sources as text.',
 			inputSchema: {
 				url: z.string(),
 				format: z.enum(['markdown', 'text', 'html']).optional(),
