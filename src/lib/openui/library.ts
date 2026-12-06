@@ -244,13 +244,14 @@ const event = z.object({
 	price: z.string().optional(),
 	status: z.enum(['soldout', 'few', 'cancelled', 'postponed', 'free']).optional(),
 	url: z.string().optional(),
+	image: z.string().optional(),
 	notes: z.string().optional(),
 	calendar: z.string().optional(),
 	color: z.string().optional()
 });
 const Events = def(
 	'Events',
-	'also calendar entries; one per date+venue; start/end: "2026-11-14T20:00" or date',
+	'or calendar entries; 1 per date+venue; start/end "2026-11-14T20:00" or date',
 	z.object({ events: z.array(event), title: z.string().optional() })
 );
 

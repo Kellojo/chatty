@@ -50,7 +50,7 @@ describe('EventsWidget', () => {
 		await expect.element(screen.getByText('3 events')).toBeInTheDocument();
 		await expect.element(screen.getByText('Past')).toBeInTheDocument();
 		await expect.element(screen.getByText('Today')).toBeInTheDocument();
-		await expect.element(screen.getByText('Few tickets left')).toBeInTheDocument();
+		await expect.element(screen.getByText('Few tickets left').first()).toBeInTheDocument();
 		await expect.element(screen.getByText('Columbiahalle, Berlin')).toBeInTheDocument();
 		await expect.element(screen.getByText('Nov 13 – 15')).toBeInTheDocument();
 		// Past events don't advertise a price.
