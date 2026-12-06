@@ -2,6 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { ImageModel, LanguageModel } from 'ai';
 import { fetchLmStudioModels, isLmStudioProvider } from './lmstudio.js';
+import { isOpenRouter } from './openrouter.js';
 import { createOpenRouterImageModel } from './openrouterImage.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb } from '../db/index.js';
@@ -70,13 +71,6 @@ function factoryFor(provider: ProviderRow): LanguageModelFactory {
 
 export function invalidateProviderCache(providerId: string): void {
 	cache.delete(providerId);
-}
-
-function isOpenRouter(provider: Pick<ProviderRow, 'type' | 'base_url'>): boolean {
-	return (
-		provider.type === 'openai-compatible' &&
-		(provider.base_url ?? '').replace(/\/$/, '').endsWith('openrouter.ai/api/v1')
-	);
 }
 
 function buildImageFactory(provider: ProviderRow): (modelId: string) => ImageModel {
