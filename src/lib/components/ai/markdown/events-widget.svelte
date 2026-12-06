@@ -11,7 +11,12 @@
 	import { daysBetween } from './mealplan-payload.js';
 	import { autoImageUrl } from './image-url.js';
 	import { getToolResultsContext } from '$lib/openui/tool-results.js';
-	import { parseEvents, type EventItem, type EventStatus } from './events-payload.js';
+	import {
+		isCalendarList,
+		parseEvents,
+		type EventItem,
+		type EventStatus
+	} from './events-payload.js';
 
 	/**
 	 * A ```events fence: concerts, festivals, games, shows, or entries from
@@ -46,7 +51,7 @@
 	);
 	/** Calendar entries (from a calendar tool) rather than things to buy tickets for. */
 	const isCalendar = $derived(
-		list ? list.events.some((e) => e.calendar || e.color) : /"(calendar|color)"\s*:/.test(code)
+		list ? isCalendarList(list.events) : /"(calendar|color)"\s*:/.test(code)
 	);
 
 	const utc = (day: string) => new Date(`${day}T12:00:00Z`);

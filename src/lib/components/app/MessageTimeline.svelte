@@ -101,6 +101,22 @@
 
 	/** What the replies' Links cards may cite, filled in from the tools' source cards. */
 	const sourceIndex = $derived(indexSources(messages));
+	/**
+	 * Per message, the tool parts of the messages before it: a reply that re-renders an earlier
+	 * list (with its posters) may still show those images without a click.
+	 */
+	const earlierToolParts = $derived.by(() => {
+		const out: unknown[][] = [];
+		let acc: unknown[] = [];
+		for (const message of messages) {
+			out.push(acc);
+			const tools = message.parts.filter(
+				(p) => p.type === 'dynamic-tool' || p.type.startsWith('tool-')
+			);
+			if (tools.length) acc = [...acc, ...tools];
+		}
+		return out;
+	});
 
 	let mounted = $state(false);
 	/** Detected after mount so the server markup and hydration agree. */
@@ -196,7 +212,7 @@
 								content={part.text}
 								{conversationId}
 								{sourceIndex}
-								toolResults={{ parts: message.parts }}
+								toolResults={{ parts: message.parts, earlier: earlierToolParts[index] }}
 								streaming={messageActive}
 							/>
 						{/if}

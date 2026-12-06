@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEvents, parseMoment } from './events-payload.js';
+import { isCalendarList, parseEvents, parseMoment } from './events-payload.js';
 
 describe('events-payload', () => {
 	it('keeps wall-clock times and converts instants into the given zone', () => {
@@ -83,5 +83,36 @@ describe('events-payload', () => {
 
 	it('keeps an empty list as an empty answer', () => {
 		expect(parseEvents('[]')).toMatchObject({ events: [], months: [], total: 0 });
+	});
+});
+
+describe('isCalendarList', () => {
+	const events = (list: unknown[]) => parseEvents(JSON.stringify(list))!.events;
+
+	it('treats entries from a calendar tool as a calendar', () => {
+		expect(
+			isCalendarList(
+				events([
+					{ title: 'Stand-up', start: '2026-12-07T09:30', calendar: 'Work' },
+					{ title: 'Dentist', start: '2026-12-07T14:00', color: '#22c55e' }
+				])
+			)
+		).toBe(true);
+	});
+
+	it('keeps a ticketed list as events when one entry carries a stray colour', () => {
+		expect(
+			isCalendarList(
+				events([
+					{ title: 'Factory Basel', start: '2026-12-06', price: '$85', color: '#e11d48' },
+					{ title: 'Knight Club', start: '2026-12-06T20:00', price: '$30' },
+					{ title: 'Space Closing', start: '2026-12-06T22:00', price: '$30' }
+				])
+			)
+		).toBe(false);
+	});
+
+	it('is not a calendar without any calendar or colour', () => {
+		expect(isCalendarList(events([{ title: 'Gig', start: '2026-12-06T20:00' }]))).toBe(false);
 	});
 });
