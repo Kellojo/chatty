@@ -108,7 +108,9 @@
 <svelte:head><title>Subagent · {subagent.description} · Chatty</title></svelte:head>
 
 <div class="relative flex min-h-0 flex-1 flex-col">
-	<div class="mx-auto w-full max-w-4xl shrink-0 px-4 pt-3 sm:pt-4 md:px-6 md:pt-6">
+	<div
+		class="mx-auto w-full max-w-4xl shrink-0 center-in-viewport px-4 pt-3 sm:pt-4 md:px-6 md:pt-6"
+	>
 		<div class="flex flex-col gap-2 sm:gap-4">
 			<PageHeader
 				title={subagent.description}
@@ -183,7 +185,6 @@
 					timeFormat={data.timeFormat}
 					{messageTimes}
 					conversationId={subagent.id}
-					centerInViewport={false}
 					class="max-w-4xl px-4 pt-4 md:px-6"
 				/>
 			{/if}
@@ -191,10 +192,12 @@
 			{#if waiting || running}
 				<ThinkingIndicator
 					since={waitingSince}
-					class="mx-auto w-full max-w-4xl px-4 pt-2 md:px-6"
+					class="mx-auto w-full max-w-4xl center-in-viewport px-4 pt-2 md:px-6"
 				/>
 			{:else if uiMessages.length === 0}
-				<p class="mx-auto w-full max-w-4xl px-4 text-sm text-muted-foreground md:px-6">
+				<p
+					class="mx-auto w-full max-w-4xl center-in-viewport px-4 text-sm text-muted-foreground md:px-6"
+				>
 					No transcript recorded for this subagent.
 				</p>
 			{/if}
