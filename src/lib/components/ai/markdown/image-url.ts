@@ -78,13 +78,16 @@ function outputText(output: object): string {
 	return cached;
 }
 
-/** Whether one of the reply's finished tool results contains `url` verbatim. */
+/**
+ * Whether one of the reply's finished tool results, or one from an earlier message in the
+ * conversation, contains `url` verbatim.
+ */
 export function toolResultsMention(
 	scope: ToolResultScope | null | undefined,
 	url: string
 ): boolean {
 	if (!scope || !url) return false;
-	for (const raw of scope.parts) {
+	for (const raw of [...scope.parts, ...(scope.earlier ?? [])]) {
 		const part = rec(raw);
 		if (!part || part.state !== 'output-available') continue;
 		const isTool =
@@ -98,7 +101,7 @@ export function toolResultsMention(
 
 /**
  * The proxy URL that shows a remote image without a click: when `src` is an
- * http(s) URL that one of the reply's own tool results returned. Null
+ * http(s) URL that one of the conversation's tool results returned. Null
  * otherwise. The proxy has the last word: it serves only URLs the server
  * recorded from this user's tool calls.
  */

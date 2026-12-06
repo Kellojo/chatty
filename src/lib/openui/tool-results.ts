@@ -25,6 +25,11 @@ interface PartLike {
  */
 export interface ToolResultScope {
 	parts: ReadonlyArray<unknown>;
+	/**
+	 * Tool parts of the conversation's earlier messages. Only for showing an image a tool
+	 * returned earlier (a re-rendered list keeps its posters); never for `@Tool` data.
+	 */
+	earlier?: ReadonlyArray<unknown>;
 }
 
 /** What a reply's markdown hands its OpenUI programs (see `markdown.svelte`). */
