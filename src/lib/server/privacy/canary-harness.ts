@@ -36,6 +36,9 @@ export interface Recorded {
 /** What the fake chat models answer; a spec may change it (reset before each test). */
 export const replies = { text: 'ok' };
 
+/** While set, the fake Decisions model answers only once it resolves (reset before each test). */
+export const decisionsHold: { until: Promise<void> | null } = { until: null };
+
 const completion = (stream: boolean) =>
 	stream
 		? [
@@ -90,7 +93,9 @@ function respond(req: http.IncomingMessage, res: http.ServerResponse, body: stri
 		} catch {
 			// Not a decisions request body: no answers.
 		}
-		send('application/json', JSON.stringify({ decisions: [], answers }));
+		const answer = () => send('application/json', JSON.stringify({ decisions: [], answers }));
+		if (decisionsHold.until) void decisionsHold.until.then(answer);
+		else answer();
 	} else if (url.endsWith('/images/generations')) {
 		send(
 			'application/json',
@@ -156,6 +161,7 @@ export function useCanaryServer(opts: { keepMcpServers?: boolean } = {}): Canary
 		closeDb();
 		recorded.length = 0;
 		replies.text = 'ok';
+		decisionsHold.until = null;
 		const db = getDb();
 		fx = seedPrivacyFixture(db, (kind) => `${base}/${kind}/v1`);
 		if (!opts.keepMcpServers) db.prepare('UPDATE mcp_servers SET enabled = 0').run();

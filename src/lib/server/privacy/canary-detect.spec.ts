@@ -14,7 +14,7 @@ const { getDb } = await import('../db/index.js');
 const { createConversation } = await import('../db/repo/conversations.js');
 const { handleChatRequest, ChatRequestError } = await import('../chat/service.js');
 const { CANARY, setRole } = await import('./fixtures.js');
-const { useCanaryServer, replies } = await import('./canary-harness.js');
+const { useCanaryServer, replies, decisionsHold } = await import('./canary-harness.js');
 const { setPrivateDataEnabled } = await import('./feature.js');
 const { resetChatChecks, settledChatCheck } = await import('./chat-check.js');
 const { PRIVACY_NOTICE_PART } = await import('$lib/private-data.js');
@@ -63,6 +63,17 @@ function messagesOf(conversationId: string) {
 			parts: string;
 		}[]
 	).map((m) => ({ ...m, parts: JSON.parse(m.parts) as { type: string; data?: unknown }[] }));
+}
+
+/** Resolves with the turn's response, or with 'waiting' while it still waits after `ms`. */
+const raceTurn = (turn: Promise<Response>, ms = 1000) =>
+	Promise.race([turn, new Promise<'waiting'>((r) => setTimeout(() => r('waiting'), ms))]);
+
+/** Holds the fake Decisions model's answers until the returned function is called. */
+function holdDecisions(): () => void {
+	let release!: () => void;
+	decisionsHold.until = new Promise<void>((r) => (release = r));
+	return release;
 }
 
 const decisionsCalls = () => recorded.filter((r) => r.path.endsWith('/decisions'));
@@ -190,5 +201,34 @@ describe('egress canary: automatic chat check', () => {
 		await settle(c.id);
 		expect(chatRow(c.id).private).toBe(0);
 		expect(canary.untrustedSaw().some((r) => r.body.includes('conversation title'))).toBe(true);
+	});
+
+	it('a trusted chat streams its reply without waiting for the message check', async () => {
+		const release = holdDecisions();
+		const c = publicChat(fx.trusted);
+		const turn = send(c.id, `Call me on ${CANARY}`);
+		const res = await raceTurn(turn);
+		expect(res).not.toBe('waiting');
+		// The check is still running: the chat isn't private yet.
+		expect(chatRow(c.id).private).toBe(0);
+		release();
+		await drain(res as Response);
+		await settle(c.id);
+		await vi.waitFor(() => expect(chatRow(c.id).private).toBe(1));
+		expect(chatRow(c.id).title).not.toContain(CANARY);
+		expectNoLeak();
+		expect(messagesOf(c.id).find((m) => m.role === 'assistant')!.parts).toContainEqual(
+			expect.objectContaining({ type: PRIVACY_NOTICE_PART })
+		);
+	});
+
+	it('a chat on an untrusted model still waits for the message check', async () => {
+		const release = holdDecisions();
+		const c = publicChat(fx.untrusted);
+		const turn = send(c.id, `Call me on ${CANARY}`).catch((e: unknown) => e);
+		expect(await raceTurn(turn as Promise<Response>, 300)).toBe('waiting');
+		release();
+		expect(await turn).toBeInstanceOf(ChatRequestError);
+		expectNoLeak();
 	});
 });

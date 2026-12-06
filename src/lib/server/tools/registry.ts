@@ -11,7 +11,13 @@ import {
 } from '../db/repo/mcp-servers.js';
 import { recordMcpToolCall } from '../db/repo/mcp-tool-usage.js';
 import { createLogger } from '../logger.js';
-import { connectServer, listServerTools } from '../mcp/clientManager.js';
+import type { ListToolsResult } from '@ai-sdk/mcp';
+import {
+	connectServer,
+	listServerToolDefinitions,
+	type McpToolSet,
+	type ServerConnection
+} from '../mcp/clientManager.js';
 import { McpSignInRequiredError } from '../mcp/oauth.js';
 import { acquireMcpServer, cachedMcpTools, type McpLease } from '../mcp/pool.js';
 import type { CallerContext } from '../mcp/types.js';
@@ -168,16 +174,82 @@ interface OpenedServer {
 	onError?: (error: unknown) => void;
 }
 
-/** Builtin servers are bound to the caller (user, workspace, conversation), so each turn gets its own in-memory pair. */
+/**
+ * Builtin servers whose tool definitions depend on settings rather than only on
+ * code (websearch words and disables its tools by Settings → Services), so they
+ * are listed every turn instead of from builtinDefinitions.
+ */
+const SETTINGS_DEPENDENT_BUILTINS = new Set(['websearch']);
+
+/**
+ * Tool definitions of builtin servers by server name. Every other builtin
+ * registers the same tools whatever the caller, so one listing per process
+ * serves every turn.
+ */
+const builtinDefinitions = new Map<string, { definitions: ListToolsResult; tools: McpToolSet }>();
+
+/**
+ * Builtin servers are bound to the caller (user, workspace, conversation), so
+ * each turn gets its own in-memory pair. Once a server's tool definitions are
+ * known, a turn offers them without connecting and connects on its first call
+ * of one of them.
+ */
 async function openBuiltin(row: McpServerRow, ctx: CallerContext): Promise<OpenedServer> {
-	const conn = await connectServer(row, ctx);
-	try {
-		const listed = await listServerTools(conn, row);
-		return { tools: listed as unknown as Record<string, Tool>, close: conn.close };
-	} catch (e) {
-		await conn.close().catch(() => undefined);
-		throw e;
+	const known = builtinDefinitions.get(row.name);
+	if (!known) {
+		const conn = await connectServer(row, ctx);
+		try {
+			const listed = await listServerToolDefinitions(conn, row);
+			if (!SETTINGS_DEPENDENT_BUILTINS.has(row.name)) builtinDefinitions.set(row.name, listed);
+			return { tools: listed.tools as unknown as Record<string, Tool>, close: conn.close };
+		} catch (e) {
+			await conn.close().catch(() => undefined);
+			throw e;
+		}
 	}
+	let closed = false;
+	let pending: Promise<{ conn: ServerConnection; tools: Record<string, Tool> }> | null = null;
+	const connection = () => {
+		if (closed) return Promise.reject(new Error(`MCP server ${row.name} is closed`));
+		pending ??= connectServer(row, ctx).then(
+			(conn) => ({
+				conn,
+				tools: conn.client.toolsFromDefinitions(known.definitions) as unknown as Record<
+					string,
+					Tool
+				>
+			}),
+			(e: unknown) => {
+				pending = null;
+				throw e;
+			}
+		);
+		return pending;
+	};
+	const tools: Record<string, Tool> = {};
+	for (const [name, listed] of Object.entries(known.tools)) {
+		tools[name] = {
+			...listed,
+			execute: async (input: unknown, options: Parameters<NonNullable<Tool['execute']>>[1]) => {
+				const current = (await connection()).tools[name];
+				if (!current?.execute) throw new Error(`${row.name} no longer offers the tool ${name}`);
+				return current.execute(input as never, options as never);
+			}
+		} as Tool;
+	}
+	return {
+		tools,
+		close: async () => {
+			closed = true;
+			const opened = await pending?.catch(() => null);
+			await opened?.conn.close();
+		}
+	};
+}
+
+/** Forgets the builtin tool definitions (tests). */
+export function clearBuiltinToolDefinitions(): void {
+	builtinDefinitions.clear();
 }
 
 // Errors that mean the transport is gone rather than that the tool call failed.

@@ -1,4 +1,9 @@
-import { createMCPClient, type MCPClient, type MCPTransport } from '@ai-sdk/mcp';
+import {
+	createMCPClient,
+	type ListToolsResult,
+	type MCPClient,
+	type MCPTransport
+} from '@ai-sdk/mcp';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { decryptSecret } from '../crypto.js';
@@ -54,27 +59,51 @@ export async function withTimeout<T>(
 	}
 }
 
+export type McpToolSet = Awaited<ReturnType<MCPClient['tools']>>;
+
+async function listAllDefinitions(client: MCPClient): Promise<ListToolsResult> {
+	let page = await client.listTools();
+	const tools = [...page.tools];
+	while (page.nextCursor != null) {
+		page = await client.listTools({ params: { cursor: page.nextCursor } });
+		tools.push(...page.tools);
+	}
+	return { ...page, tools };
+}
+
 /**
  * Lists a connected server's tools within MCP_LIST_TIMEOUT_MS and remembers how
  * many there are and how much prompt they take, for Settings → MCP servers.
+ * Also returns the raw definitions, from which another connection to the same
+ * server can make its tools without listing again (`toolsFromDefinitions`).
  */
-export async function listServerTools(
+export async function listServerToolDefinitions(
 	conn: ServerConnection,
 	row: McpServerRow
-): Promise<Awaited<ReturnType<MCPClient['tools']>>> {
-	const tools = await withTimeout(
-		conn.client.tools(),
+): Promise<{ definitions: ListToolsResult; tools: McpToolSet }> {
+	const definitions = await withTimeout(
+		listAllDefinitions(conn.client),
 		`Listing tools of MCP server ${row.name}`,
 		undefined,
 		MCP_LIST_TIMEOUT_MS
 	);
+	const tools = conn.client.toolsFromDefinitions(definitions);
 	try {
+		// Only writes when the stats changed.
 		setMcpToolStats(getDb(), row.id, Object.keys(tools).length, estimateToolTokens(tools));
 	} catch (e) {
 		// Only shown in settings: never fail a turn over it.
 		log.warn(`Recording the tool stats of ${row.name} failed`, { error: String(e) });
 	}
-	return tools;
+	return { definitions, tools };
+}
+
+/** listServerToolDefinitions, for callers that only need the tools. */
+export async function listServerTools(
+	conn: ServerConnection,
+	row: McpServerRow
+): Promise<McpToolSet> {
+	return (await listServerToolDefinitions(conn, row)).tools;
 }
 
 /** Connects to an MCP server; a dead or slow server fails after MCP_TIMEOUT_MS. */

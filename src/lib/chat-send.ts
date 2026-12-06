@@ -16,31 +16,55 @@ export function parseSkillCommand(text: string): { text: string; skill?: string 
 	return { text: rest || `Use the ${skill} skill.`, skill };
 }
 
-/** Uploads files as conversation attachments and returns their message parts. */
+/** How many attachments are compressed and uploaded at once. */
+const UPLOAD_CONCURRENCY = 3;
+
+async function uploadAttachment(conversationId: string, original: File): Promise<FilePart> {
+	const file = await compressImage(original);
+	const form = new FormData();
+	form.append('file', file);
+	const res = await fetch(`/api/conversations/${conversationId}/attachments`, {
+		method: 'POST',
+		body: form
+	});
+	if (!res.ok) {
+		const data = await res.json().catch(() => null);
+		throw new Error(data?.message ?? `Failed to upload ${file.name}`);
+	}
+	const { attachment } = await res.json();
+	return {
+		type: 'file',
+		url: `/api/conversations/${conversationId}/attachments/${attachment.id}`,
+		mediaType: attachment.mime,
+		filename: attachment.name
+	};
+}
+
+/**
+ * Uploads files as conversation attachments, a few at a time, and returns their
+ * message parts in the files' order. The first failure rejects, and no further
+ * uploads start after it.
+ */
 export async function uploadAttachments(
 	conversationId: string,
 	files: File[]
 ): Promise<FilePart[]> {
-	const parts: FilePart[] = [];
-	for (const original of files) {
-		const file = await compressImage(original);
-		const form = new FormData();
-		form.append('file', file);
-		const res = await fetch(`/api/conversations/${conversationId}/attachments`, {
-			method: 'POST',
-			body: form
-		});
-		if (!res.ok) {
-			const data = await res.json().catch(() => null);
-			throw new Error(data?.message ?? `Failed to upload ${file.name}`);
+	const parts: FilePart[] = new Array(files.length);
+	let next = 0;
+	let failed = false;
+	const worker = async () => {
+		while (!failed && next < files.length) {
+			const index = next++;
+			try {
+				parts[index] = await uploadAttachment(conversationId, files[index]);
+			} catch (e) {
+				failed = true;
+				throw e;
+			}
 		}
-		const { attachment } = await res.json();
-		parts.push({
-			type: 'file',
-			url: `/api/conversations/${conversationId}/attachments/${attachment.id}`,
-			mediaType: attachment.mime,
-			filename: attachment.name
-		});
-	}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(UPLOAD_CONCURRENCY, files.length) }, () => worker())
+	);
 	return parts;
 }

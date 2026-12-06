@@ -5,7 +5,8 @@ process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
 
 const { getDb, closeDb } = await import('../db/index.js');
-const { buildTools } = await import('./registry.js');
+const { buildTools, clearBuiltinToolDefinitions } = await import('./registry.js');
+const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const repo = await import('../db/repo/mcp-servers.js');
 const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
 const { closeAllMcpClients, sweepIdleMcpClients } = await import('../mcp/pool.js');
@@ -90,6 +91,35 @@ describe('tools registry', () => {
 		await used.close();
 		expect(startSpy).toHaveBeenCalledTimes(2);
 	}, 30_000);
+
+	it('lists builtin tools once and connects a later turn only on its first call', async () => {
+		clearBuiltinToolDefinitions();
+		const pairSpy = vi.spyOn(InMemoryTransport, 'createLinkedPair');
+		const first = await buildTools({ userId: 'u1', memoryEnabled: true });
+		const listedServers = new Set(Object.values(first.toolToServer)).size;
+		expect(pairSpy).toHaveBeenCalledTimes(listedServers);
+		await first.close();
+
+		pairSpy.mockClear();
+		const later = await buildTools({ userId: 'u1', memoryEnabled: true });
+		expect(Object.keys(later.tools).sort()).toEqual(Object.keys(first.tools).sort());
+		// Only settings-dependent servers (websearch, when set up) are listed again.
+		const relisted = Object.values(later.toolToServer).includes('websearch') ? 1 : 0;
+		expect(pairSpy).toHaveBeenCalledTimes(relisted);
+
+		const callOptions = { toolCallId: 't1', messages: [], context: {} };
+		const [a, b] = await Promise.all([
+			later.tools.calculate.execute!({ expression: '6 * 7' }, callOptions),
+			later.tools.calculate.execute!({ expression: '2 + 2' }, callOptions)
+		]);
+		expect(JSON.stringify(a)).toContain('42');
+		expect(JSON.stringify(b)).toContain('4');
+		await later.tools.now.execute!({}, callOptions);
+		// One connection per server called, shared by its calls.
+		expect(pairSpy).toHaveBeenCalledTimes(relisted + 2);
+		await later.close();
+		await expect(later.tools.now.execute!({}, callOptions)).rejects.toThrow(/closed/);
+	});
 
 	it('builds tools from all enabled builtin servers', async () => {
 		const built = await buildTools({ userId: 'u1', memoryEnabled: true });

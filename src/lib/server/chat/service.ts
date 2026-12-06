@@ -1,5 +1,5 @@
 import { TurnPrivacy } from '../privacy/taint.js';
-import { checkChatText, settledChatCheck } from '../privacy/chat-check.js';
+import { checkChatText, settledChatCheck, type ChatCheckResult } from '../privacy/chat-check.js';
 import {
 	autoPrivacyNoticePart,
 	onlyPrivacyNotices,
@@ -26,6 +26,7 @@ import {
 	streamText,
 	uiMessageChunkSchema,
 	type ModelMessage,
+	type Tool,
 	type UIMessage,
 	type UIMessageChunk
 } from 'ai';
@@ -815,6 +816,53 @@ function intersectAllowlists(
 	return a.filter((name) => allowed.has(name));
 }
 
+/** The targets whose provider and model are both enabled. */
+function availableTargets<T extends { providerId: string; modelId: string }>(
+	db: Db,
+	targets: T[]
+): T[] {
+	return targets.filter((t) => {
+		const provider = getProvider(db, t.providerId);
+		if (!provider || provider.enabled !== 1) return false;
+		const model = findModel(db, t.providerId, t.modelId);
+		return model !== undefined && model.enabled === 1;
+	});
+}
+
+/**
+ * Whether no privacy check's answer can change the turn's model call: every
+ * target it may use is trusted with private data, so a chat turning private
+ * filters none of them out and the turn's trust stays the same. False when
+ * the targets can't be resolved (prepareTurn reports that after the checks).
+ */
+function checksCannotChangeTargets(db: Db, ref: { providerId: string; modelId: string }): boolean {
+	try {
+		const available = availableTargets(db, resolveRefTargets(ref, db).targets);
+		return turnTrust(db, available) === 'trusted';
+	} catch {
+		return false;
+	}
+}
+
+/** Makes every tool call wait for `gate` to settle before it runs. */
+function gateTools(tools: Record<string, Tool>, gate: Promise<unknown>): void {
+	for (const [name, tool] of Object.entries(tools)) {
+		const execute = tool.execute;
+		if (!execute) continue;
+		const gated: typeof execute =
+			execute.constructor.name === 'AsyncGeneratorFunction'
+				? async function* (input, options) {
+						await gate;
+						yield* execute(input, options) as AsyncIterable<unknown>;
+					}
+				: async (input, options) => {
+						await gate;
+						return execute(input, options);
+					};
+		tools[name] = { ...tool, execute: gated } as Tool;
+	}
+}
+
 /** Everything between claiming the conversation and building the prompt. */
 async function prepareTurn(
 	db: Db,
@@ -846,25 +894,46 @@ async function prepareTurn(
 	if (carried) notice.pending = carried;
 	// Stored first, so a check that is aborted or crashes never loses the message.
 	const lastUserMessage = storeTurnMessage(db, conversation.id, body);
-	// The previous reply's check may still run; its answer decides this turn's targets.
-	await settledChatCheck(conversation.id);
-	// A message that looks private makes the chat private before anything uses it:
-	// the provisional title, the model call and everything after.
-	const checked = await privacyCheckText(db, conversation.id, lastUserMessage);
-	const check = await checkChatText(db, userId, conversation.id, {
-		messageId: lastUserMessage.id,
-		text: checked.text,
-		unread: checked.unread,
-		kind: 'message',
-		provisionalTitle: provisionalTitle(lastUserMessage),
-		onPromoted: (labels) =>
-			notice.place(autoPrivacyNoticePart('message', labels, privateReasonFor(labels)))
-	});
-	// The row is stale now (title, private flag): afterUserMessage must see the placeholder.
-	if (check.promoted) conversation = getConversation(db, userId, conversation.id) ?? conversation;
+	const ref = { providerId: conversation.provider_id!, modelId: conversation.model_id! };
+	const runCheck = async (): Promise<ChatCheckResult> => {
+		const checked = await privacyCheckText(db, conversation.id, lastUserMessage);
+		return checkChatText(db, userId, conversation.id, {
+			messageId: lastUserMessage.id,
+			text: checked.text,
+			unread: checked.unread,
+			kind: 'message',
+			provisionalTitle: provisionalTitle(lastUserMessage),
+			onPromoted: (labels) =>
+				notice.place(autoPrivacyNoticePart('message', labels, privateReasonFor(labels)))
+		});
+	};
+	let check: ChatCheckResult = { labels: null, promoted: false };
+	/** Set when the checks run alongside the reply: the turn's tools wait for it. */
+	let checksSettled: Promise<unknown> | undefined;
+	if (checksCannotChangeTargets(db, ref)) {
+		// Every model the turn may use is trusted with private data, so neither
+		// check's answer can change where the message goes: the reply starts at
+		// once. A "private" answer still marks the chat (and replaces the
+		// provisional title, see promoteChat); the notice lands in the reply.
+		const previous = settledChatCheck(conversation.id);
+		const own = runCheck().catch((e: unknown) =>
+			log.warn('Privacy check of a message failed', {
+				conversationId: conversation.id,
+				error: e instanceof Error ? e.message : String(e)
+			})
+		);
+		checksSettled = Promise.all([previous, own]);
+	} else {
+		// The previous reply's check may still run; its answer decides this turn's targets.
+		await settledChatCheck(conversation.id);
+		// A message that looks private makes the chat private before anything uses it:
+		// the provisional title, the model call and everything after.
+		check = await runCheck();
+		// The row is stale now (title, private flag): afterUserMessage must see the placeholder.
+		if (check.promoted) conversation = getConversation(db, userId, conversation.id) ?? conversation;
+	}
 	afterUserMessage(db, userId, conversation, lastUserMessage);
 
-	const ref = { providerId: conversation.provider_id!, modelId: conversation.model_id! };
 	let targets;
 	try {
 		targets = resolveRefTargets(ref, db).targets;
@@ -873,12 +942,7 @@ async function prepareTurn(
 		throw e;
 	}
 
-	const available = targets.filter((t) => {
-		const provider = getProvider(db, t.providerId);
-		if (!provider || provider.enabled !== 1) return false;
-		const model = findModel(db, t.providerId, t.modelId);
-		return model !== undefined && model.enabled === 1;
-	});
+	const available = availableTargets(db, targets);
 	if (available.length === 0) {
 		const detail = targets
 			.map((t) => {
@@ -949,6 +1013,9 @@ async function prepareTurn(
 		trust,
 		privateOnly: limits.privateOnly
 	});
+	// Tools that reach models re-read the chat's private flag, so they must see
+	// the checks' answer first (as when the turn waited for them).
+	if (checksSettled) gateTools(catalog.tools, checksSettled);
 	// A run turn knows whether it may ask; in a chat the user talks to, an agent
 	// that is allowed to ask can always do so.
 	const askUser = run ? run.askUser : !!agent && parseCanAsk(agent) !== 'never';

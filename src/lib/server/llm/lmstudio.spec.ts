@@ -44,6 +44,7 @@ describe('lmstudio', () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
 	});
 
 	it('recognises LM Studio by name or port', async () => {
@@ -80,6 +81,57 @@ describe('lmstudio', () => {
 		expect(fetchMock).toHaveBeenCalledWith('http://lm:1234/api/v1/models', expect.anything());
 		// cached per provider
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('answers from a stale cache while refreshing it in the background', async () => {
+		const { db, providers, lmstudio } = await loadModules();
+		const p = providers.createProvider(db, {
+			name: 'LM Studio',
+			type: 'openai-compatible',
+			baseUrl: 'http://lm:1234/v1'
+		});
+		const row = providers.getProvider(db, p.id)!;
+		let now = 1_000_000;
+		vi.spyOn(Date, 'now').mockImplementation(() => now);
+		// Concurrent first asks share one fetch and wait for it.
+		expect(
+			await Promise.all([
+				lmstudio.liveContextLength(row, 'qwen/qwen3-8b'),
+				lmstudio.liveContextLength(row, 'qwen/qwen3-8b')
+			])
+		).toEqual([16384, 16384]);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		// The model was reloaded with a bigger context.
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		fetchMock.mockImplementation(async () => {
+			await gate;
+			return json({
+				models: [
+					{
+						key: 'qwen/qwen3-8b',
+						loaded_instances: [{ config: { context_length: 32768 } }]
+					}
+				]
+			});
+		});
+		now += 31_000;
+		// Stale: answered right away, one refresh started for both asks.
+		expect(await lmstudio.liveContextLength(row, 'qwen/qwen3-8b')).toBe(16384);
+		expect(await lmstudio.liveContextLength(row, 'qwen/qwen3-8b')).toBe(16384);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		release();
+		await vi.waitFor(async () => {
+			expect(await lmstudio.liveContextLength(row, 'qwen/qwen3-8b')).toBe(32768);
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+
+		// Too old to trust: waits for the fresh answer.
+		now += 11 * 60_000;
+		fetchMock.mockImplementation(async () => json(V1_BODY));
+		expect(await lmstudio.liveContextLength(row, 'qwen/qwen3-8b')).toBe(16384);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
 	it('falls back to the v0 API on older servers', async () => {
