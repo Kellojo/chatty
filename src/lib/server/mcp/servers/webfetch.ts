@@ -22,6 +22,8 @@ const DEFAULT_MAX_CHARS = 8000;
 const MAX_CHARS = 50_000;
 /** A <main> or lone <article> with less text than this isn't trusted to be the page's content. */
 const MIN_MAIN_TEXT = 400;
+/** Markup converted to markdown/text, after noise is dropped; the rest of a bigger page is cut. */
+const MAX_CONVERT_CHARS = 300_000;
 const MAX_EVENTS = 25;
 
 /**
@@ -121,7 +123,7 @@ function decodeEntities(s: string): string {
 }
 
 /** Tags whose content is never page text. */
-const NOISE = /<(script|style|noscript|template|svg|nav|head|iframe)\b[\s\S]*?<\/\1\s*>/gi;
+const NOISE_TAGS = 'script|style|noscript|template|svg|nav|head|iframe';
 const BLOCK =
 	/<\/?(?:p|div|section|article|main|header|footer|aside|blockquote|figure|figcaption|table|thead|tbody|tfoot|tr|form|fieldset|address|details|summary|dl|dt|dd|hr|h[1-6]|ul|ol|li|pre)\b[^>]*>/gi;
 const BR = /<br\s*\/?>/gi;
@@ -144,24 +146,102 @@ class Stash {
 
 const stripTags = (html: string) => html.replace(/<[^>]*>/g, '');
 
+/**
+ * `html.replace(/<(names)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, fn)` in one linear pass
+ * (without `withAttrs`, the opening tag is matched only up to its name). The regex
+ * scans to the end of the page for every opening tag that is never closed, which
+ * stalls on big malformed pages; here every closing tag is found once, up front.
+ * `fn` gets the whole match, the tag name as written, the content and the attributes.
+ */
+function replacePaired(
+	html: string,
+	names: string,
+	withAttrs: boolean,
+	fn: (match: string, name: string, inner: string, attrsRaw: string) => string
+): string {
+	const closers = new Map<string, { start: number; end: number }[]>();
+	for (const m of html.matchAll(new RegExp(`<\\/(${names})\\s*>`, 'gi'))) {
+		const name = m[1].toLowerCase();
+		const list = closers.get(name) ?? [];
+		list.push({ start: m.index, end: m.index + m[0].length });
+		closers.set(name, list);
+	}
+	if (closers.size === 0) return html;
+	// Openers are visited left to right, so each name's next closer only moves forward.
+	const next = new Map<string, number>();
+	const open = new RegExp(withAttrs ? `<(${names})\\b([^>]*)>` : `<(${names})\\b`, 'gi');
+	let out = '';
+	let last = 0;
+	for (let m = open.exec(html); m; m = open.exec(html)) {
+		const name = m[1].toLowerCase();
+		const openEnd = m.index + m[0].length;
+		const list = closers.get(name);
+		if (!list) continue;
+		let i = next.get(name) ?? 0;
+		while (i < list.length && list[i].start < openEnd) i++;
+		next.set(name, i);
+		// Never closed: like the regex, move on past this opening tag.
+		if (i === list.length) continue;
+		const close = list[i];
+		out += html.slice(last, m.index);
+		out += fn(html.slice(m.index, close.end), m[1], html.slice(openEnd, close.start), m[2] ?? '');
+		last = open.lastIndex = close.end;
+	}
+	return out + html.slice(last);
+}
+
+/** Drops `<!-- … -->` comments; an unclosed one is left as it is. */
+function dropComments(html: string): string {
+	let out = '';
+	let at = 0;
+	for (let start = html.indexOf('<!--'); start >= 0; start = html.indexOf('<!--', at)) {
+		const end = html.indexOf('-->', start + 4);
+		if (end < 0) break;
+		out += html.slice(at, start);
+		at = end + 3;
+	}
+	return out + html.slice(at);
+}
+
+/** Drops the tags whose content is never page text, content included. */
+const dropNoise = (html: string) => replacePaired(html, NOISE_TAGS, false, () => '');
+
+/** Markup without the private-use stash characters, comments and noise. */
+const stripNoise = (html: string) => dropNoise(dropComments(html.replace(/[\uE000\uE001]/g, '')));
+
+/**
+ * The markup the converters get: noise dropped, then cut at MAX_CONVERT_CHARS (before
+ * a tag the cut would split) so a huge page can't hold up the server. A `<` that no
+ * `>` follows would make every tag pattern scan to the end, so it becomes `&lt;`,
+ * which the converters decode back to the same text.
+ */
+function convertible(html: string): { html: string; cut: boolean } {
+	let s = stripNoise(html);
+	const cut = s.length > MAX_CONVERT_CHARS;
+	if (cut) {
+		s = s.slice(0, MAX_CONVERT_CHARS);
+		const lt = s.lastIndexOf('<');
+		if (lt > s.lastIndexOf('>')) s = s.slice(0, lt);
+	}
+	const tail = s.lastIndexOf('>') + 1;
+	if (s.indexOf('<', tail) >= 0) s = s.slice(0, tail) + s.slice(tail).replace(/</g, '&lt;');
+	return { html: s, cut };
+}
+
 /** Inline content as one line of decoded text. */
 const inline = (html: string) => decodeEntities(stripTags(html)).replace(/\s+/g, ' ').trim();
 
 /** Body with noise and comments dropped, `<pre>` blocks stashed and source whitespace collapsed. */
 function prepare(html: string, stash: Stash, fence: boolean): string {
 	return (
-		html
-			.replace(/[\uE000\uE001]/g, '')
-			.replace(/<!--[\s\S]*?-->/g, '')
-			.replace(NOISE, '')
-			.replace(/<pre\b([^>]*)>([\s\S]*?)<\/pre\s*>/gi, (_, attrsRaw: string, inner: string) => {
-				const code = decodeEntities(stripTags(inner.replace(BR, '\n'))).replace(/^\n+|\s+$/g, '');
-				if (!fence) return `\n\n${stash.put(code)}\n\n`;
-				const lang = /lang(?:uage)?-([\w+#-]+)/i.exec(`${attrsRaw} ${inner.slice(0, 200)}`)?.[1];
-				const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map((m) => m[0].length));
-				const ticks = '`'.repeat(Math.max(3, longest + 1));
-				return `\n\n${stash.put(`${ticks}${lang ?? ''}\n${code}\n${ticks}`)}\n\n`;
-			})
+		replacePaired(stripNoise(html), 'pre', true, (_, _name, inner, attrsRaw) => {
+			const code = decodeEntities(stripTags(inner.replace(BR, '\n'))).replace(/^\n+|\s+$/g, '');
+			if (!fence) return `\n\n${stash.put(code)}\n\n`;
+			const lang = /lang(?:uage)?-([\w+#-]+)/i.exec(`${attrsRaw} ${inner.slice(0, 200)}`)?.[1];
+			const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map((m) => m[0].length));
+			const ticks = '`'.repeat(Math.max(3, longest + 1));
+			return `\n\n${stash.put(`${ticks}${lang ?? ''}\n${code}\n${ticks}`)}\n\n`;
+		})
 			// HTML collapses source whitespace; line breaks come from the markup alone.
 			.replace(/\s+/g, ' ')
 	);
@@ -187,29 +267,56 @@ function htmlToText(html: string): string {
 	return finish(s, stash);
 }
 
-/** Converts innermost lists first, so a parent item can indent the lists nested in it. */
-function convertLists(html: string, stash: Stash): string {
-	const innermost = /<(ul|ol)\b[^>]*>((?:(?!<(?:ul|ol)\b)[\s\S])*?)<\/\1\s*>/i;
+/** One converted list; `lists` holds the lists already converted inside it, by token. */
+function renderList(ordered: boolean, content: string, lists: string[]): string {
 	const listToken = /\uE001(\d+)\uE001/g;
+	const items = content.split(/<li\b[^>]*>/i).slice(1);
+	const lines = items.map((item, i) => {
+		const marker = ordered ? `${i + 1}.` : '-';
+		const pad = ' '.repeat(marker.length + 1);
+		const nested = [...item.matchAll(listToken)].map((t) =>
+			lists[Number(t[1])].replace(/^/gm, pad)
+		);
+		const own = inline(item.replace(listToken, ' ').replace(BR, ' '));
+		return [`${marker} ${own}`, ...nested].join('\n');
+	});
+	return lines.join('\n');
+}
+
+/**
+ * Converts innermost lists first, so a parent item can indent the lists nested in it.
+ * One pass with a stack of open lists: a closing tag converts the list on top when it
+ * matches it; an unclosed list (or a stray closing tag) stays as it is.
+ */
+function convertLists(html: string, stash: Stash): string {
 	const lists: string[] = [];
-	let s = html;
-	for (let m = innermost.exec(s); m; m = innermost.exec(s)) {
-		const ordered = m[1].toLowerCase() === 'ol';
-		const items = m[2].split(/<li\b[^>]*>/i).slice(1);
-		const lines = items.map((item, i) => {
-			const marker = ordered ? `${i + 1}.` : '-';
-			const pad = ' '.repeat(marker.length + 1);
-			const nested = [...item.matchAll(listToken)].map((t) =>
-				lists[Number(t[1])].replace(/^/gm, pad)
-			);
-			const own = inline(item.replace(listToken, ' ').replace(BR, ' '));
-			return [`${marker} ${own}`, ...nested].join('\n');
-		});
-		lists.push(lines.join('\n'));
-		s = `${s.slice(0, m.index)}\uE001${lists.length - 1}\uE001${s.slice(m.index + m[0].length)}`;
+	const out: string[] = [];
+	const open: { ordered: boolean; tag: string; at: number }[] = [];
+	let last = 0;
+	for (const m of html.matchAll(/<(?:(ul|ol)\b[^>]*|\/(ul|ol)\s*)>/gi)) {
+		out.push(html.slice(last, m.index));
+		last = m.index + m[0].length;
+		if (m[1]) {
+			const tag = m[1].toLowerCase();
+			open.push({ ordered: tag === 'ol', tag, at: out.length });
+			out.push(m[0]);
+			continue;
+		}
+		const top = open.at(-1);
+		if (top?.tag !== m[2].toLowerCase()) {
+			out.push(m[0]);
+			continue;
+		}
+		open.pop();
+		const content = out.splice(top.at).slice(1).join('');
+		lists.push(renderList(top.ordered, content, lists));
+		out.push(`\uE001${lists.length - 1}\uE001`);
 	}
+	out.push(html.slice(last));
 	// Top-level lists become stashed blocks; their text is already decoded.
-	return s.replace(listToken, (_, i: string) => `\n\n${stash.put(lists[Number(i)])}\n\n`);
+	return out
+		.join('')
+		.replace(/\uE001(\d+)\uE001/g, (_, i: string) => `\n\n${stash.put(lists[Number(i)])}\n\n`);
 }
 
 /** HTML → markdown: headings, links, images, lists, emphasis, quotes, code and paragraphs. */
@@ -218,35 +325,32 @@ function htmlToMarkdown(html: string, pageUrl: string): string {
 	const emphasis = (mark: string) => (match: string, _tag: string, inner: string) =>
 		stripTags(inner).trim() ? `${mark}${inner.trim()}${mark}` : inner;
 	const block = (md: string) => (md ? `\n\n${stash.put(md)}\n\n` : '');
-	let s = prepare(html, stash, true)
-		.replace(/<code\b[^>]*>([\s\S]*?)<\/code\s*>/gi, (_, inner: string) => {
-			const code = inline(inner);
-			if (!code) return '';
-			return stash.put(code.includes('`') ? `\`\` ${code} \`\`` : `\`${code}\``);
-		})
-		.replace(/<img\b[^>]*>/gi, (tag) => {
-			const a = attrs(tag);
-			const src = absolute(a.src, pageUrl);
-			return src ? stash.put(`![${(a.alt ?? '').replace(/[[\]]/g, '')}](${src})`) : '';
-		})
-		.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_, attrsRaw: string, inner: string) => {
-			const href = absolute(attrs(attrsRaw).href, pageUrl);
-			return href && stripTags(inner).trim() ? `[${inner.trim()}](${stash.put(href)})` : inner;
-		})
-		.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, emphasis('**'))
-		.replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, emphasis('*'))
-		.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_, level: string, inner: string) => {
-			const t = inline(inner);
-			return t ? block(`${'#'.repeat(Number(level))} ${t}`) : '';
-		})
-		.replace(/<hr\b[^>]*>/gi, () => block('---'))
-		.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote\s*>/gi, (_, inner: string) => {
-			const paras = inner
-				.split(/<\/?(?:p|div)\b[^>]*>|<br\s*\/?>/i)
-				.map(inline)
-				.filter(Boolean);
-			return block(paras.map((p) => `> ${p}`).join('\n>\n'));
-		});
+	let s = replacePaired(prepare(html, stash, true), 'code', true, (_, _name, inner) => {
+		const code = inline(inner);
+		if (!code) return '';
+		return stash.put(code.includes('`') ? `\`\` ${code} \`\`` : `\`${code}\``);
+	}).replace(/<img\b[^>]*>/gi, (tag) => {
+		const a = attrs(tag);
+		const src = absolute(a.src, pageUrl);
+		return src ? stash.put(`![${(a.alt ?? '').replace(/[[\]]/g, '')}](${src})`) : '';
+	});
+	s = replacePaired(s, 'a', true, (_, _name, inner, attrsRaw) => {
+		const href = absolute(attrs(attrsRaw).href, pageUrl);
+		return href && stripTags(inner).trim() ? `[${inner.trim()}](${stash.put(href)})` : inner;
+	});
+	s = replacePaired(s, 'strong|b', true, emphasis('**'));
+	s = replacePaired(s, 'em|i', true, emphasis('*'));
+	s = replacePaired(s, 'h[1-6]', true, (_, name, inner) => {
+		const t = inline(inner);
+		return t ? block(`${'#'.repeat(Number(name.slice(1)))} ${t}`) : '';
+	}).replace(/<hr\b[^>]*>/gi, () => block('---'));
+	s = replacePaired(s, 'blockquote', true, (_, _name, inner) => {
+		const paras = inner
+			.split(/<\/?(?:p|div)\b[^>]*>|<br\s*\/?>/i)
+			.map(inline)
+			.filter(Boolean);
+		return block(paras.map((p) => `> ${p}`).join('\n>\n'));
+	});
 	s = convertLists(s, stash)
 		.replace(BR, '\n')
 		.replace(/<\/(?:td|th)\s*>/gi, ' | ')
@@ -502,8 +606,7 @@ export function structuredEvents(html: string, pageUrl: string): string | null {
 	return `Events in this page's structured data (schema.org):\n${lines.slice(0, MAX_EVENTS).join('\n')}${more}`;
 }
 
-const textLength = (html: string) =>
-	stripTags(html.replace(NOISE, '')).replace(/\s+/g, ' ').trim().length;
+const textLength = (html: string) => stripTags(dropNoise(html)).replace(/\s+/g, ' ').trim().length;
 
 /**
  * The page's main content when it marks one (<main>, or a single <article>) with
@@ -511,10 +614,19 @@ const textLength = (html: string) =>
  * menus, footers and "related" rails that pages put outside it.
  */
 export function mainContent(html: string): string {
-	const main = /<main\b[^>]*>([\s\S]*)<\/main\s*>/i.exec(html)?.[1];
+	// From the first <main> to the last </main>, found without a backtracking regex.
+	const mainOpen = /<main\b[^>]*>/i.exec(html);
+	let mainClose = -1;
+	for (const m of html.matchAll(/<\/main\s*>/gi)) mainClose = m.index;
+	const mainStart = mainOpen ? mainOpen.index + mainOpen[0].length : -1;
+	const main = mainOpen && mainClose >= mainStart ? html.slice(mainStart, mainClose) : undefined;
 	if (main && textLength(main) >= MIN_MAIN_TEXT) return main;
-	const articles = [...html.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/gi)];
-	if (articles.length === 1 && textLength(articles[0][1]) >= MIN_MAIN_TEXT) return articles[0][1];
+	const articles: string[] = [];
+	replacePaired(html, 'article', true, (match, _name, inner) => {
+		articles.push(inner);
+		return match;
+	});
+	if (articles.length === 1 && textLength(articles[0]) >= MIN_MAIN_TEXT) return articles[0];
 	return html;
 }
 
@@ -626,11 +738,14 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 			if (!/text\/html|application\/xhtml/i.test(mime)) return text(show(body, limited.truncated));
 			const pageUrl = res.url || url;
 			let page: string;
+			let cut = false;
 			if (fmt === 'html') {
 				page = body;
 			} else {
-				const content = mainContent(body);
-				const converted = fmt === 'text' ? htmlToText(content) : htmlToMarkdown(content, pageUrl);
+				const content = convertible(mainContent(body));
+				cut = content.cut;
+				const converted =
+					fmt === 'text' ? htmlToText(content.html) : htmlToMarkdown(content.html, pageUrl);
 				const events = structuredEvents(body, pageUrl);
 				page = events ? `${events}\n\n---\n\n${converted}` : converted;
 			}
@@ -639,7 +754,7 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 			// The card is for the chat's ```links widget only: the model gets `content`.
 			const sources = pageUrl === url ? [card] : [card, { ...card, url }];
 			return {
-				content: [{ type: 'text', text: show(page, limited.truncated) }],
+				content: [{ type: 'text', text: show(page, limited.truncated || cut) }],
 				structuredContent: { sources }
 			};
 		}

@@ -17,6 +17,12 @@ import type { ModelRef } from '$lib/model-ref.js';
 
 const log = createLogger('decisions');
 
+/**
+ * Hard cap per target attempt, body included. Generous: the chat privacy check
+ * stops waiting much sooner but still acts on a late answer.
+ */
+const DECISIONS_TIMEOUT_MS = 120_000;
+
 export class DecisionsError extends Error {
 	constructor(
 		public status: number,
@@ -181,7 +187,8 @@ export async function forwardDecisions(
 			const res = await fetch(`${baseUrl}/decisions`, {
 				method: 'POST',
 				headers,
-				body: JSON.stringify(body)
+				body: JSON.stringify(body),
+				signal: AbortSignal.timeout(DECISIONS_TIMEOUT_MS)
 			});
 
 			if (!res.ok) {

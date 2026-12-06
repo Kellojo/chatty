@@ -9,6 +9,9 @@ import { publishServerEvent } from '../events/bus.js';
 import { resolveModel } from '../llm/registry.js';
 import { cacheTokens, computeUsageCostUsd } from '../proxy/pricing.js';
 
+/** A title is a few tokens; a model that has not answered by then is stuck. */
+const TITLE_TIMEOUT_MS = 60_000;
+
 export async function generateConversationTitle(
 	conversationId: string,
 	userId: string,
@@ -45,7 +48,8 @@ export async function generateConversationTitle(
 		const result = await generateText({
 			model: resolveModel(target, privacy),
 			prompt,
-			maxOutputTokens: 30
+			maxOutputTokens: 30,
+			abortSignal: AbortSignal.timeout(TITLE_TIMEOUT_MS)
 		});
 		const priceRow = findModel(db, target.providerId, target.modelId);
 		finalizeProxyRequest(db, requestRow.id, {

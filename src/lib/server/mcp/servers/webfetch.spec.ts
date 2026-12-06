@@ -119,6 +119,26 @@ beforeAll(async () => {
 			pump();
 			return;
 		}
+		if (req.url === '/lists') {
+			// ~280 KB of short lists (under the conversion cap): converting them one at a
+			// time by rescanning the page was quadratic.
+			const lists = Array.from({ length: 10_500 }, (_, i) => `<ol><li>Item ${i}</li></ol>`);
+			res.writeHead(200, { 'content-type': 'text/html' }).end(`<body>${lists.join('')}</body>`);
+			return;
+		}
+		if (req.url === '/malformed') {
+			// ~280 KB of opening tags that are never closed: each one used to scan to the end.
+			res
+				.writeHead(200, { 'content-type': 'text/html' })
+				.end(`<body><p>Start of page</p>${'<b>x <i>y '.repeat(28_000)}<p>End of page</p></body>`);
+			return;
+		}
+		if (req.url === '/big-html') {
+			// Over the 300 KB of markup that is converted.
+			const paras = Array.from({ length: 20_000 }, (_, i) => `<p>Paragraph ${i}</p>`);
+			res.writeHead(200, { 'content-type': 'text/html' }).end(`<body>${paras.join('')}</body>`);
+			return;
+		}
 		if (req.url === '/events') {
 			res.writeHead(200, { 'content-type': 'text/html' }).end(EVENTS_PAGE);
 			return;
@@ -293,6 +313,31 @@ describe('webfetch server', () => {
 		const html = `<body><main><p>Loading…</p></main><div>${filler('Body')}</div></body>`;
 		const { mainContent } = await import('./webfetch.js');
 		expect(mainContent(html)).toBe(html);
+	});
+
+	it('converts a page of thousands of lists quickly', async () => {
+		const startedAt = performance.now();
+		const out = resultText(await callFetch({ url: `${base}/lists`, max_length: 50_000 }));
+		expect(performance.now() - startedAt).toBeLessThan(500);
+		expect(out.startsWith('1. Item 0\n\n1. Item 1\n\n1. Item 2')).toBe(true);
+	});
+
+	it('converts a page full of unclosed tags quickly', async () => {
+		const startedAt = performance.now();
+		const first = resultText(await callFetch({ url: `${base}/malformed` }));
+		expect(performance.now() - startedAt).toBeLessThan(500);
+		expect(first.startsWith('Start of page\n\nx y x y')).toBe(true);
+	});
+
+	it('converts only the first 300 KB of markup and marks the rest as truncated', async () => {
+		const first = resultText(await callFetch({ url: `${base}/big-html`, format: 'text' }));
+		expect(first.startsWith('Paragraph 0\n\nParagraph 1')).toBe(true);
+		const end = Number(/of (\d+) shown/.exec(first)?.[1]);
+		const last = resultText(
+			await callFetch({ url: `${base}/big-html`, format: 'text', start_index: end - 100 })
+		);
+		expect(last.endsWith('\n… truncated')).toBe(true);
+		expect(last).not.toContain('Paragraph 19999');
 	});
 
 	it('does not mark small bodies as truncated', async () => {

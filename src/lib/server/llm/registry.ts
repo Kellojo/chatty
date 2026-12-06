@@ -185,6 +185,9 @@ export function listModelsGrouped(): ModelsByProvider[] {
 // models are 200k. Override per-model in settings if this ever diverges.
 const ANTHROPIC_CONTEXT_LENGTH = 200_000;
 
+/** A /models probe that has not answered (body included) by then is treated as failed. */
+const MODEL_LIST_TIMEOUT_MS = 15_000;
+
 async function fetchAnthropicModels(
 	provider: ProviderFetchConfig,
 	apiKey: string | undefined
@@ -192,7 +195,8 @@ async function fetchAnthropicModels(
 	if (!apiKey) throw new Error(`Provider "${provider.name}" requires an API key to list models`);
 	const base = provider.base_url ?? 'https://api.anthropic.com';
 	const res = await fetch(`${base}/v1/models?limit=1000`, {
-		headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+		headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+		signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS)
 	});
 	if (!res.ok) throw new Error(`Anthropic /models probe failed: ${res.status} ${await res.text()}`);
 	const body = (await res.json()) as { data?: { id: string }[] };
@@ -236,7 +240,10 @@ async function fetchOpenAICompatibleModels(
 			'text,image,video,audio,speech,transcription,decisions'
 		);
 
-	const res = await fetch(url.toString(), { headers });
+	const res = await fetch(url.toString(), {
+		headers,
+		signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS)
+	});
 	if (!res.ok) throw new Error(`Provider /models probe failed: ${res.status} ${await res.text()}`);
 	const body = (await res.json()) as {
 		data?: {

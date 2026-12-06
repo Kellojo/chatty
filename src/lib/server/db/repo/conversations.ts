@@ -686,13 +686,23 @@ export function escapeLike(value: string): string {
 }
 
 /**
+ * The words of a query worth an FTS prefix lookup: the word characters the
+ * unicode61 tokenizer indexes, minus single characters (a one-letter prefix
+ * expands over most of the term dictionary and narrows almost nothing).
+ */
+function ftsTerms(query: string): string[] {
+	return (query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? []).filter((term) => [...term].length > 1);
+}
+
+/**
  * Builds an FTS5 query that can't be a syntax error: only the word characters
  * the unicode61 tokenizer indexes are kept, each term is quoted (so operators
  * like AND/NEAR/column filters are plain words) and prefix-matched, and all
- * terms must match. Null when nothing searchable is left.
+ * terms must match. Single-character terms are dropped. Null when nothing
+ * searchable is left.
  */
 export function toFtsQuery(query: string): string | null {
-	const terms = query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [];
+	const terms = ftsTerms(query);
 	if (terms.length === 0) return null;
 	return terms.map((term) => `"${term}"*`).join(' AND ');
 }
@@ -726,7 +736,7 @@ const RANKED_CANDIDATES = 1000;
 const MAX_RANKED_TERMS = 12;
 
 function searchTerms(query: string): string[] {
-	const terms = (query.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? []).map((t) => foldWord(t));
+	const terms = ftsTerms(query).map((t) => foldWord(t));
 	return [...new Set(terms)].slice(0, MAX_RANKED_TERMS);
 }
 
@@ -804,11 +814,16 @@ export function searchConversationsRanked(
 	const byId = rankedCandidates(db, userId, query, terms, scope);
 	if (byId.size === 0) return [];
 
-	const total = Math.max(1, countConversations(db));
+	const total = Math.max(1, countUserChats(db, userId));
+	const termHits = db.prepare(
+		`SELECT DISTINCT conversation_id AS id FROM (
+		   SELECT f.conversation_id FROM messages_fts f
+		   WHERE messages_fts MATCH ? AND f.conversation_id IN (${USER_CHAT_IDS})
+		   ORDER BY f.rowid DESC LIMIT ${MAX_FTS_HITS}
+		 )`
+	);
 	const inMessages = terms.map((term) => {
-		const ids = db
-			.prepare('SELECT DISTINCT conversation_id AS id FROM messages_fts WHERE messages_fts MATCH ?')
-			.all(`"${term}"*`) as { id: string }[];
+		const ids = termHits.all(`"${term}"*`, userId) as { id: string }[];
 		return new Set(ids.map((r) => r.id));
 	});
 	const idf = inMessages.map((ids) => Math.log(1 + total / (1 + ids.size)));
@@ -829,11 +844,34 @@ export function searchConversationsRanked(
 	return scored.slice(0, limit).map((s) => s.row);
 }
 
+/** How many matching messages (newest first) one FTS lookup materializes. */
+const MAX_FTS_HITS = 5000;
+
+/**
+ * A user's live chats, as an uncorrelated subquery (one walk of the partial
+ * user index, built once) that FTS rows are checked against before they are
+ * joined or counted. Takes the user id as its one parameter.
+ */
+const USER_CHAT_IDS = `SELECT uc.id FROM conversations uc
+	WHERE uc.user_id = ? AND uc.deleted_at IS NULL AND uc.kind = 'chat'`;
+
+function countUserChats(db: Db, userId: string): number {
+	return (
+		db
+			.prepare(
+				`SELECT COUNT(*) AS n FROM conversations
+				 WHERE user_id = ? AND deleted_at IS NULL AND kind = 'chat'`
+			)
+			.get(userId) as { n: number }
+	).n;
+}
+
 /**
  * The search statement. Message text counts only on the version a conversation
- * shows: FTS runs once (an uncorrelated lookup, one index probe per term), then
- * only the conversations it hit have their active path walked (from
- * `active_leaf_id` up `parent_id`), and a hit must lie on it. A conversation
+ * shows: FTS runs once (an uncorrelated lookup, one index probe per term),
+ * keeping only hits in the user's live chats and at most `MAX_FTS_HITS` of
+ * them (newest first), then only the conversations it hit have their active
+ * path walked (from `active_leaf_id` up `parent_id`), and a hit must lie on it. A conversation
  * without a leaf pointer keeps matching any of its messages.
  *
  * Parameters: with FTS `[ftsQuery, userId, userId, like, like, limit, offset]`,
@@ -844,11 +882,12 @@ export function searchConversationsSql(withFts: boolean, scope: PrivateScope = '
 		? `WITH RECURSIVE
 			 hits(id, conversation_id) AS MATERIALIZED (
 			   SELECT m.id, m.conversation_id FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
-			   WHERE messages_fts MATCH ?
+			   WHERE messages_fts MATCH ? AND f.conversation_id IN (${USER_CHAT_IDS})
+			   ORDER BY f.rowid DESC LIMIT ${MAX_FTS_HITS}
 			 ),
 			 hit_conversations(id, leaf) AS MATERIALIZED (
 			   SELECT hc.id, hc.active_leaf_id FROM conversations hc
-			   WHERE hc.id IN (SELECT conversation_id FROM hits) AND hc.user_id = ?
+			   WHERE hc.id IN (SELECT conversation_id FROM hits)
 			 ),
 			 path(conversation_id, id) AS (
 			   SELECT id, leaf FROM hit_conversations WHERE leaf IS NOT NULL

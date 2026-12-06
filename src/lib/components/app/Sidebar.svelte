@@ -541,6 +541,30 @@
 			.catch(() => {});
 	}
 
+	// Every LLM call emits two proxy request events, so their refreshes are
+	// coalesced: at most one per interval (trailing), none while the tab is
+	// hidden, and one when it shows again if anything changed meanwhile.
+	const REQUEST_STATS_INTERVAL_MS = 3000;
+	let requestStatsTimer: ReturnType<typeof setTimeout> | undefined;
+	let requestStatsStale = false;
+	function scheduleRequestCount() {
+		if (document.hidden) {
+			requestStatsStale = true;
+			return;
+		}
+		if (requestStatsTimer) return;
+		requestStatsTimer = setTimeout(() => {
+			requestStatsTimer = undefined;
+			if (document.hidden) requestStatsStale = true;
+			else refreshRequestCount();
+		}, REQUEST_STATS_INTERVAL_MS);
+	}
+	function onVisibilityChange() {
+		if (document.hidden || !requestStatsStale) return;
+		requestStatsStale = false;
+		refreshRequestCount();
+	}
+
 	async function refreshActiveChats() {
 		const res = await fetch('/api/chat/active');
 		if (!res.ok) return;
@@ -627,7 +651,7 @@
 					break;
 				case 'proxy.request.started':
 				case 'proxy.request.finished':
-					if (user.role === 'admin') refreshRequestCount();
+					if (user.role === 'admin') scheduleRequestCount();
 					break;
 				case 'memory.changed':
 					refreshMemoryCount();
@@ -644,9 +668,14 @@
 			if (user.role === 'admin') refreshRequestCount();
 			refreshActiveChats().catch(() => {});
 		});
+		document.addEventListener('visibilitychange', onVisibilityChange);
 		return () => {
 			offEvents();
 			offResync();
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+			clearTimeout(requestStatsTimer);
+			clearTimeout(searchTimer);
+			searchAbort?.abort();
 		};
 	});
 
@@ -720,30 +749,64 @@
 	const flipDuration = $derived(reducedMotion.current ? 0 : 200);
 	const fadeDuration = $derived(reducedMotion.current ? 0 : 150);
 
-	// One request per keystroke; only the latest may set the results, so a slow
-	// earlier response can't replace them (and Enter can't open a stale match).
+	// Typing searches once it pauses, and only from a couple of characters on
+	// (shorter shows the plain list). Only the latest request may set the
+	// results, so a slow earlier response can't replace them (and Enter can't
+	// open a stale match); a superseded request is aborted.
+	const SEARCH_DEBOUNCE_MS = 250;
+	const MIN_SEARCH_CHARS = 2;
 	let searchSeq = 0;
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	let searchAbort: AbortController | null = null;
 	/** The query the shown results answer; while a newer one is loading, keys wait. */
 	let resultsQuery = '';
+
+	function isSearchable(q: string): boolean {
+		return [...q.replace(/\s/g, '')].length >= MIN_SEARCH_CHARS;
+	}
+
+	function onSearchInput() {
+		clearTimeout(searchTimer);
+		if (!isSearchable(query)) void search();
+		else searchTimer = setTimeout(() => void search(), SEARCH_DEBOUNCE_MS);
+	}
+
+	function cancelSearch() {
+		clearTimeout(searchTimer);
+		searchAbort?.abort();
+		searchAbort = null;
+		return ++searchSeq;
+	}
+
 	async function search() {
-		const seq = ++searchSeq;
+		const seq = cancelSearch();
 		const q = query.trim();
-		if (!q) {
+		if (!isSearchable(q)) {
 			searchResults = null;
 			activeResultId = null;
 			return;
 		}
-		const res = await fetch(`/api/conversations/search?q=${encodeURIComponent(q)}`);
-		if (!res.ok) return;
-		const data = (await res.json()) as { conversations: Conversation[] };
+		const controller = new AbortController();
+		searchAbort = controller;
+		let data: { conversations: Conversation[] };
+		try {
+			const res = await fetch(`/api/conversations/search?q=${encodeURIComponent(q)}`, {
+				signal: controller.signal
+			});
+			if (!res.ok) return;
+			data = await res.json();
+		} catch {
+			return; // aborted by a newer search, or offline
+		}
 		if (seq !== searchSeq) return;
+		searchAbort = null;
 		searchResults = data.conversations;
 		resultsQuery = q;
 		activeResultId = null;
 	}
 
 	function clearSearch() {
-		searchSeq++;
+		cancelSearch();
 		query = '';
 		searchResults = null;
 		activeResultId = null;
@@ -1405,7 +1468,7 @@
 				placeholder="Search conversations…"
 				title="Search conversations"
 				bind:value={query}
-				oninput={search}
+				oninput={onSearchInput}
 				onkeydown={onSearchKeydown}
 				onblur={() => (activeResultId = null)}
 				aria-describedby="search-hint"

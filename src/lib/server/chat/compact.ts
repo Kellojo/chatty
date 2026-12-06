@@ -22,6 +22,8 @@ const SAFETY_MARGIN = 0.85;
 const RESPONSE_RESERVE_TOKENS = 4096;
 const MIN_THRESHOLD_TOKENS = 4000;
 const SUMMARY_TARGET_TOKENS = 2000;
+/** Generous: a local model may take minutes to prefill a long transcript. */
+const SUMMARY_TIMEOUT_MS = 5 * 60_000;
 
 // The trailing keep-window is never folded, so a few huge messages in it (e.g.
 // a 1MB webfetch result) would keep the prompt over budget forever. It is
@@ -206,7 +208,8 @@ export async function maybeCompactConversation(
 		const result = await generateText({
 			model: resolveModel(target, privacy),
 			prompt,
-			maxOutputTokens: SUMMARY_TARGET_TOKENS
+			maxOutputTokens: SUMMARY_TARGET_TOKENS,
+			abortSignal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS)
 		});
 		const priceRow = findModel(db, target.providerId, target.modelId);
 		finalizeProxyRequest(db, requestRow.id, {

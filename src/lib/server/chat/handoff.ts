@@ -17,6 +17,8 @@ import { filterTargets, PrivateDataBlockedError, type Privacy } from '../privacy
 /** How much of the chat (newest first) goes into the drafting prompt. */
 const TRANSCRIPT_BUDGET = 24_000;
 const MESSAGE_LIMIT = 4_000;
+/** Drafting reads up to the whole transcript budget; a local model may prefill slowly. */
+const DRAFT_TIMEOUT_MS = 3 * 60_000;
 
 const INSTRUCTIONS = `You are handing a conversation over to an autonomous coding agent that works in a code repository. It has NOT seen the conversation below.
 
@@ -94,7 +96,8 @@ export async function draftHandoffPrompt(
 			model: resolveModel(target, privacyOf(conversation)),
 			system: INSTRUCTIONS,
 			prompt: `<transcript>\n${transcript}\n</transcript>`,
-			maxOutputTokens: 2_000
+			maxOutputTokens: 2_000,
+			abortSignal: AbortSignal.timeout(DRAFT_TIMEOUT_MS)
 		});
 		const priceRow = findModel(db, target.providerId, target.modelId);
 		finalizeProxyRequest(db, requestRow.id, {

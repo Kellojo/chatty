@@ -47,6 +47,8 @@ const RECENT_OUTPUTS_SHARE = 0.5;
 const MIN_RECENT_OUTPUT_CHARS = 2000;
 const TRANSCRIPT_PART_CHARS = 2000;
 const SUMMARY_MAX_TOKENS = 2000;
+/** Generous: a local model may take minutes to prefill a long step transcript. */
+const SUMMARY_TIMEOUT_MS = 5 * 60_000;
 
 export const SUMMARY_MARKER = '[Progress summary of earlier steps in this turn]';
 const SUMMARY_TRAILER =
@@ -417,6 +419,8 @@ export function createStepSummarizer(opts: StepSummarizerOptions): Summarize {
 				prompt,
 				maxOutputTokens: SUMMARY_MAX_TOKENS,
 				abortSignal: opts.abortSignal
+					? AbortSignal.any([opts.abortSignal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)])
+					: AbortSignal.timeout(SUMMARY_TIMEOUT_MS)
 			});
 			finalizeProxyRequest(db, row.id, {
 				status: 'complete',

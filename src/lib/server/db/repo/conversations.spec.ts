@@ -17,6 +17,7 @@ import {
 	settleConversation,
 	snoozeConversation,
 	softDeleteConversation,
+	toFtsQuery,
 	togglePin,
 	unsettleConversation,
 	unsnoozeConversation,
@@ -96,6 +97,46 @@ describe('conversations repo', () => {
 		createConversation(db, 'u1', { title: 'unrelated' });
 		const hits = searchConversations(db, 'u1', 'quarterly');
 		expect(new Set(hits.map((c) => c.id))).toEqual(new Set([byTitle.id, byContent.id]));
+	});
+
+	it("searchConversations only matches messages in the user's own live chats", () => {
+		const say = (conversationId: string, text: string) =>
+			createMessage(db, { conversationId, role: 'user', parts: [{ type: 'text', text }] });
+		const mine = createConversation(db, 'u1', { title: 'mine' });
+		say(mine.id, 'okapi sighting');
+		const theirs = createConversation(db, 'u2', { title: 'theirs' });
+		say(theirs.id, 'okapi too');
+		const gone = createConversation(db, 'u1', { title: 'gone' });
+		say(gone.id, 'okapi deleted');
+		softDeleteConversation(db, 'u1', gone.id);
+		expect(searchConversations(db, 'u1', 'okapi').map((c) => c.id)).toEqual([mine.id]);
+		expect(searchConversations(db, 'u2', 'okapi').map((c) => c.id)).toEqual([theirs.id]);
+		expect(
+			searchConversationsRanked(db, 'u2', 'okapi', { includePrivate: true }).map((c) => c.id)
+		).toEqual([theirs.id]);
+	});
+
+	it('toFtsQuery drops single-character terms', () => {
+		expect(toFtsQuery('a')).toBeNull();
+		expect(toFtsQuery('a b c')).toBeNull();
+		expect(toFtsQuery('a budget')).toBe('"budget"*');
+		expect(toFtsQuery('qu budget')).toBe('"qu"* AND "budget"*');
+	});
+
+	it('single-character queries match titles only, never message text', () => {
+		const byTitle = createConversation(db, 'u1', { title: 'x marks the spot' });
+		const byContent = createConversation(db, 'u1', { title: 'other' });
+		createMessage(db, {
+			conversationId: byContent.id,
+			role: 'user',
+			parts: [{ type: 'text', text: 'xylophone' }]
+		});
+		expect(searchConversations(db, 'u1', 'x').map((c) => c.id)).toEqual([byTitle.id]);
+		expect(
+			searchConversationsRanked(db, 'u1', 'x', { includePrivate: true }).map((c) => c.id)
+		).toEqual([byTitle.id]);
+		// a short term next to a real one only searches the real one
+		expect(searchConversations(db, 'u1', 'x xylo').map((c) => c.id)).toEqual([byContent.id]);
 	});
 
 	it('searchConversations treats LIKE wildcards literally', () => {
