@@ -6,6 +6,15 @@ import { rememberToolImages } from '../../db/repo/tool-images.js';
 import { createLogger } from '../../logger.js';
 import { readBodyLimited } from '../../net/readBody.js';
 import { safeFetch } from '../../net/safeFetch.js';
+import {
+	isAppShell,
+	isBotWall,
+	isDocumentType,
+	mayNeedBrowser,
+	type RenderReason
+} from '../../scrape/detect.js';
+import { MAX_DOCUMENT_PAGES, type RenderKind } from '../../scrape/firecrawl.js';
+import { isRenderingConfigured, renderPage, renderRefusal } from '../../scrape/service.js';
 import type { CallerContext } from '../types.js';
 import { err, text } from './shared.js';
 
@@ -583,8 +592,24 @@ export function rememberImages(userId: string, urls: Iterable<string | null | un
 	}
 }
 
+/** What the first line of a rendered result says about why the page went through a browser. */
+const RENDER_REASONS: Record<RenderReason, string> = {
+	requested: 'as asked',
+	blocked: 'the site turned the plain request away',
+	document: `a document, as text; at most its first ${MAX_DOCUMENT_PAGES} pages`,
+	shell: 'the page builds its content with JavaScript'
+};
+
+const BROWSER_HINT =
+	'[This page shows little text and may build its content with JavaScript: ' +
+	'if it lacks what you need, call fetch again with render: true.]';
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 export function createWebfetchServer(ctx?: CallerContext): McpServer {
 	const server = new McpServer({ name: 'ai-chat-webfetch', version: '0.1.0' });
+	// Firecrawl renders pages fetch can't read alone; the tool only mentions it when it's set up.
+	const canRender = isRenderingConfigured(getDb());
 	server.registerTool(
 		'fetch',
 		{
@@ -594,7 +619,11 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 				'(on an Events card, an event may also carry lineup[], doors and category). ' +
 				`Returns up to max_length characters (default ${DEFAULT_MAX_CHARS}); a longer page says ` +
 				'which start_index continues it. ' +
-				'Text responses only: save PDFs, images and other binary files to the workspace with fs_curl. ' +
+				(canRender
+					? 'Pages that block bots or need JavaScript are loaded in a browser automatically, and ' +
+						'PDF and Word documents come as text; save images and other binary files to the ' +
+						'workspace with fs_curl. '
+					: 'Text responses only: save PDFs, images and other binary files to the workspace with fs_curl. ') +
 				'To cite fetched pages, cite them inline as [1], [2]…, numbered in the order you first cite them, ' +
 				'and put `Links(["url", …])` with those URLs, in that order, last in your answer’s ```openui fence; never list sources as text.',
 			inputSchema: {
@@ -612,38 +641,130 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 					.int()
 					.min(0)
 					.optional()
-					.describe('Character offset to continue a long page from')
+					.describe('Character offset to continue a long page from'),
+				...(canRender && {
+					render: z
+						.boolean()
+						.optional()
+						.describe(
+							'true loads the page in a real browser (costs a paid credit). Only when a fetched ' +
+								'page is missing content it should have.'
+						)
+				})
 			}
 		},
-		async ({ url, format, max_length, start_index }) => {
+		async ({ url, format, max_length, start_index, ...rest }, extra) => {
 			const fmt = format ?? 'markdown';
+			const requested = canRender && 'render' in rest && rest.render === true;
 			const show = (full: string, truncated: boolean) => {
 				const window = textWindow(full, start_index ?? 0, max_length ?? DEFAULT_MAX_CHARS);
 				// The 1 MB read limit only matters once the window reaches what was read.
 				const cut = truncated && window.end >= full.length ? '\n… truncated' : '';
 				return `${window.text}${cut}`;
 			};
+			/** Notes for the model go above the page, outside the windows start_index counts. */
+			const withNote = (note: string | null, shown: string) =>
+				note ? `${note}\n\n${shown}` : shown;
+
+			/** One HTML page as the model sees it, with its source card for the chat. */
+			const htmlPage = (body: string, pageUrl: string, truncated: boolean, note: string | null) => {
+				let page: string;
+				if (fmt === 'html') {
+					page = body;
+				} else {
+					const content = mainContent(body);
+					const converted = fmt === 'text' ? htmlToText(content) : htmlToMarkdown(content, pageUrl);
+					const events = structuredEvents(body, pageUrl);
+					page = events ? `${events}\n\n---\n\n${converted}` : converted;
+				}
+				const card = extractPageMeta(body, pageUrl);
+				const shown = show(page, truncated);
+				if (ctx) {
+					rememberSource(ctx.userId, card);
+					// The page's preview image and the images in the part the model sees.
+					rememberImages(ctx.userId, [card.image, ...markdownImageUrls(shown)]);
+				}
+				// The card is for the chat's Links card only: the model gets `content`.
+				const sources = pageUrl === url ? [card] : [card, { ...card, url }];
+				return {
+					content: [{ type: 'text' as const, text: withNote(note, shown) }],
+					structuredContent: { sources }
+				};
+			};
+
+			/** Why the last render failed, told to the model next to whatever fetch has instead. */
+			let renderNote = null as string | null;
+			/** The page through Firecrawl, or null (with `renderNote` saying why) when that fails. */
+			const rendered = async (kind: RenderKind, reason: RenderReason) => {
+				try {
+					const refusal = await renderRefusal(url);
+					if (refusal) throw new Error(refusal);
+					const r = await renderPage(getDb(), url, kind, { signal: extra.signal });
+					const note = `[Loaded in a browser via Firecrawl: ${RENDER_REASONS[reason]}.]`;
+					if (r.html !== undefined) return htmlPage(r.html, r.url, false, note);
+					const shown = show(r.markdown ?? '', false);
+					const host = URL.canParse(r.url) ? new URL(r.url).hostname.replace(/^www\./, '') : r.url;
+					const card: PageMeta = { url: r.url, title: r.title ?? host };
+					if (ctx) {
+						rememberSource(ctx.userId, card);
+						rememberImages(ctx.userId, markdownImageUrls(shown));
+					}
+					return {
+						content: [{ type: 'text' as const, text: withNote(note, shown) }],
+						structuredContent: { sources: r.url === url ? [card] : [card, { ...card, url }] }
+					};
+				} catch (e) {
+					if (extra.signal.aborted) throw e;
+					renderNote = `[Firecrawl could not load the page: ${message(e)}.]`;
+					log.info('Rendering failed:', { url, error: message(e) });
+					return null;
+				}
+			};
+			const failed = (reason: string) => err(renderNote ? `${reason} ${renderNote}` : reason);
+
+			if (requested) {
+				const page = await rendered('html', 'requested');
+				if (page) return page;
+			}
 			let res: Response;
 			try {
 				res = await safeFetch(url, {
 					headers: { 'user-agent': 'ai-chat/0.1 (+https://localhost)' },
-					signal: AbortSignal.timeout(15000)
+					signal: AbortSignal.any([extra.signal, AbortSignal.timeout(15000)])
 				});
 			} catch (e) {
-				return err(`fetch failed: ${e instanceof Error ? e.message : String(e)}`);
+				if (extra.signal.aborted) throw e;
+				return failed(`fetch failed: ${message(e)}`);
 			}
-			if (!res.ok) return err(`fetch failed with status ${res.status}`);
+			if (!res.ok) {
+				if (canRender && !requested) {
+					const head = await readBodyLimited(res, 64 * 1024).catch(() => null);
+					const snippet = head?.body.toString('utf-8') ?? '';
+					if (isBotWall(res.status, res.headers, snippet)) {
+						const page = await rendered('html', 'blocked');
+						if (page) return page;
+					}
+				} else {
+					await res.body?.cancel().catch(() => {});
+				}
+				return failed(`fetch failed with status ${res.status}`);
+			}
 			const contentType = res.headers.get('content-type') ?? '';
 			const mime = contentType.split(';')[0].trim().toLowerCase();
 			if (mime && !isTextType(mime)) {
 				await res.body?.cancel().catch(() => {});
+				if (canRender && isDocumentType(mime)) {
+					const page = await rendered('document', 'document');
+					if (page) return page;
+					return err(`${renderNote} Use fs_curl to download the file into the workspace instead.`);
+				}
 				return binaryError(mime);
 			}
 			let limited;
 			try {
 				limited = await readBodyLimited(res, MAX_BYTES);
 			} catch (e) {
-				return err(`fetch failed: ${e instanceof Error ? e.message : String(e)}`);
+				return failed(`fetch failed: ${message(e)}`);
 			}
 			// Untyped responses are sniffed: NUL bytes don't occur in text.
 			if (!mime && limited.body.subarray(0, 8192).includes(0)) {
@@ -653,31 +774,23 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 			if (!/text\/html|application\/xhtml/i.test(mime)) {
 				const shown = show(body, limited.truncated);
 				if (ctx) rememberImages(ctx.userId, markdownImageUrls(shown));
-				return text(shown);
+				return text(withNote(renderNote, shown));
 			}
 			const pageUrl = res.url || url;
-			let page: string;
-			if (fmt === 'html') {
-				page = body;
-			} else {
-				const content = mainContent(body);
-				const converted = fmt === 'text' ? htmlToText(content) : htmlToMarkdown(content, pageUrl);
-				const events = structuredEvents(body, pageUrl);
-				page = events ? `${events}\n\n---\n\n${converted}` : converted;
+			let note = renderNote;
+			// A render the model asked for already failed; otherwise check whether the page needs one.
+			if (canRender && !requested) {
+				const pageText = htmlToText(body);
+				const wall = isBotWall(res.status, res.headers, body);
+				if (wall || isAppShell(body, pageText)) {
+					const page = await rendered('html', wall ? 'blocked' : 'shell');
+					if (page) return page;
+					note = renderNote;
+				} else if (mayNeedBrowser(body, pageText)) {
+					note = BROWSER_HINT;
+				}
 			}
-			const card = extractPageMeta(body, pageUrl);
-			const shown = show(page, limited.truncated);
-			if (ctx) {
-				rememberSource(ctx.userId, card);
-				// The page's preview image and the images in the part the model sees.
-				rememberImages(ctx.userId, [card.image, ...markdownImageUrls(shown)]);
-			}
-			// The card is for the chat's Links card only: the model gets `content`.
-			const sources = pageUrl === url ? [card] : [card, { ...card, url }];
-			return {
-				content: [{ type: 'text', text: shown }],
-				structuredContent: { sources }
-			};
+			return htmlPage(body, pageUrl, limited.truncated, note);
 		}
 	);
 	return server;
