@@ -6,6 +6,7 @@
 	import ImageViewer from '$lib/components/app/ImageViewer.svelte';
 	import { autoImageUrl } from '$lib/components/ai/markdown/image-url.js';
 	import { getToolResultsContext } from '$lib/openui/tool-results.js';
+	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import type { OpenUIComponentProps } from '../../context.js';
 	import { num, str } from '../values.js';
 	import { imageSource } from './media.js';
@@ -42,12 +43,16 @@
 	const fit = $derived(props.fit === 'contain' ? 'object-contain' : 'object-cover');
 
 	const toolResults = getToolResultsContext();
+	const trustedHosts = getTrustedImageHosts();
 	/**
-	 * A remote image the reply's own tool results returned loads by itself, through the
-	 * image proxy (see image-url.ts); any other only once the user clicks its placeholder.
+	 * A remote image the reply's own tool results returned, or one on a host the user
+	 * trusts, loads by itself through the image proxy (see image-url.ts); any other only
+	 * once the user clicks its placeholder.
 	 */
 	const proxied = $derived(
-		source?.kind === 'remote' ? autoImageUrl(source.src, toolResults?.scope) : null
+		source?.kind === 'remote'
+			? autoImageUrl(source.src, toolResults?.scope, trustedHosts?.hosts)
+			: null
 	);
 	let requested = $state(false);
 	/** The proxy refused or failed: the placeholder shows instead. */
@@ -63,11 +68,40 @@
 	let loadedSrc = $state<string | null>(null);
 	const loaded = $derived(!!displaySrc && loadedSrc === displaySrc);
 	let img = $state<HTMLImageElement | null>(null);
+	/** The loaded picture's own pixel size, for the src it belongs to. */
+	let natural = $state<{ src: string; w: number; h: number } | null>(null);
+	function markLoaded(el: HTMLImageElement) {
+		const src = el.getAttribute('src');
+		loadedSrc = src;
+		if (src) natural = { src, w: el.naturalWidth, h: el.naturalHeight };
+	}
 	// An image that loaded before hydration fired its load event already.
 	$effect(() => {
-		if (img?.complete && img.naturalWidth > 0) loadedSrc = img.getAttribute('src');
+		if (img?.complete && img.naturalWidth > 0) markLoaded(img);
 	});
+	let figureWidth = $state(0);
+	/** A vector image scales without blurring, so it may fill the frame at any size. */
+	const vector = $derived(
+		!!displaySrc &&
+			(displaySrc.startsWith('data:image/svg') ||
+				/\.svgz?$/i.test(source?.kind === 'remote' ? new URL(source.src).pathname : ''))
+	);
+	/**
+	 * A bitmap smaller than the frame (an item icon, a thumbnail) stretched to fill it is a
+	 * blur: it shows at its own size and shape instead, centred. Once capped the frame is
+	 * exactly that wide, so the check holds steady rather than flipping back.
+	 */
+	const small = $derived(
+		loaded && !vector && natural?.src === displaySrc && natural.w > 0 && natural.h > 0
+			? natural.w <= figureWidth + 1
+			: false
+	);
 	let viewing = $state(false);
+	/** Trusts the host for good; when that can't be saved, this image still loads once. */
+	async function alwaysLoad(host: string) {
+		proxyFailed = false;
+		if (!(await trustedHosts?.set(host, true))) requested = true;
+	}
 	function onerror() {
 		if (displaySrc === proxied && !requested) proxyFailed = true;
 		else failed = true;
@@ -84,8 +118,10 @@
 	data-openui-image
 	class="relative w-full min-w-0 overflow-hidden bg-muted {rounded} {loaded
 		? ''
-		: 'border border-border/60'}"
-	style:aspect-ratio={ratio}
+		: 'border border-border/60'} {small ? 'mx-auto' : ''}"
+	style:aspect-ratio={small && natural ? natural.w / natural.h : ratio}
+	style:max-width={small && natural ? `${natural.w}px` : undefined}
+	bind:clientWidth={figureWidth}
 >
 	{#if displaySrc}
 		<button
@@ -101,7 +137,7 @@
 				referrerpolicy="no-referrer"
 				decoding="async"
 				class="size-full transition-opacity duration-300 {fit} {loaded ? '' : 'opacity-0'}"
-				onload={() => (loadedSrc = displaySrc)}
+				onload={() => img && markLoaded(img)}
 				{onerror}
 			/>
 		</button>
@@ -116,21 +152,29 @@
 		{/if}
 		<ImageViewer bind:open={viewing} src={displaySrc} {alt} filename={alt || undefined} />
 	{:else if source?.kind === 'remote' && !failed}
-		<button
-			type="button"
-			class="group flex size-full cursor-pointer flex-col items-center justify-center gap-2 p-4 text-center text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-			aria-label={loadLabel}
-			onclick={() => (requested = true)}
+		<!-- The load button's hit area covers the whole placeholder; "Always load" sits above it. -->
+		<div
+			class="group relative flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
 		>
 			<ImageIcon class="size-6" aria-hidden="true" />
 			{#if alt}<span class="line-clamp-2 text-sm font-medium text-pretty text-foreground"
 					>{alt}</span
 				>{/if}
-			<span
-				class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium wrap-anywhere text-primary-foreground shadow-xs transition-colors group-hover:bg-primary/90"
-				><DownloadIcon class="size-3.5 shrink-0" aria-hidden="true" />Load from {source.host}</span
+			<button
+				type="button"
+				class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium wrap-anywhere text-primary-foreground shadow-xs transition-colors group-hover:bg-primary/90 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+				aria-label={loadLabel}
+				onclick={() => (requested = true)}
+				><DownloadIcon class="size-3.5 shrink-0" aria-hidden="true" />Load from {source.host}</button
 			>
-		</button>
+			{#if trustedHosts}
+				<button
+					type="button"
+					class="relative z-10 cursor-pointer rounded-sm text-xs wrap-anywhere underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					onclick={() => alwaysLoad(source.host)}>Always load from this site</button
+				>
+			{/if}
+		</div>
 	{:else}
 		<div
 			class="flex size-full flex-col items-center justify-center gap-1.5 p-4 text-center text-xs text-muted-foreground"

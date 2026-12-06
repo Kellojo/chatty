@@ -10,6 +10,7 @@
 	import { cn } from '$lib/utils.js';
 	import { daysBetween } from './mealplan-payload.js';
 	import { autoImageUrl } from './image-url.js';
+	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { getToolResultsContext } from '$lib/openui/tool-results.js';
 	import { parseEvents, type EventItem, type EventStatus } from './events-payload.js';
 
@@ -175,11 +176,14 @@
 
 	const failedImages = new SvelteSet<string>();
 	const toolResults = getToolResultsContext();
+	const trustedImageHosts = getTrustedImageHosts();
 
 	/** A poster to show: inline, or a remote one this reply's tool results returned (via the proxy). */
 	function imageSrc(e: EventItem): string | null {
 		if (!e.image || failedImages.has(e.image)) return null;
-		return e.image.startsWith('data:') ? e.image : autoImageUrl(e.image, toolResults?.scope);
+		return e.image.startsWith('data:')
+			? e.image
+			: autoImageUrl(e.image, toolResults?.scope, trustedImageHosts?.hosts);
 	}
 
 	let pendingUrl = $state<string | null>(null);

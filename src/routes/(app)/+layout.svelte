@@ -6,6 +6,10 @@
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { FavoriteModels, setFavoriteModels } from '$lib/state/favorite-models.svelte.js';
+	import {
+		TrustedImageHosts,
+		setTrustedImageHosts
+	} from '$lib/state/trusted-image-hosts.svelte.js';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Sidebar from '$lib/components/app/Sidebar.svelte';
 	import AttentionNotifier from '$lib/components/app/AttentionNotifier.svelte';
@@ -40,6 +44,7 @@
 	const isDesktop = new MediaQuery('(min-width: 768px)');
 
 	setFavoriteModels(new FavoriteModels(untrack(() => data.settings.favoriteModels)));
+	setTrustedImageHosts(new TrustedImageHosts(untrack(() => data.settings.trustedImageHosts)));
 
 	let sidebarOpen = $state(data.sidebarOpen);
 	let mobileOpen = $state(false);

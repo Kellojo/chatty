@@ -5,6 +5,7 @@ import TestHost from './test-host.svelte';
 import HtmlView from './html-view.svelte';
 import Image from './image.svelte';
 import YouTube from './youtube.svelte';
+import { TrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 import { HTML_VIEW_MESSAGE, htmlViewCsp, sanitizeHtml } from './html-view.js';
 import '../../../../../routes/layout.css';
 
@@ -275,6 +276,46 @@ describe('OpenUI Image', () => {
 		const figure = screen.container.querySelector('[data-openui-image]') as HTMLElement;
 		expect(figure.style.aspectRatio).toBe('1 / 1');
 		expect(load.element().getAttribute('aria-label')).not.toMatch(/\s{2}/);
+	});
+
+	it('shows a bitmap smaller than its frame at its own size instead of stretching it', async () => {
+		const screen = render(TestHost, {
+			component: Image,
+			node: el('Image', { src: remote, alt: 'Small icon' })
+		});
+		await screen.getByRole('button', { name: /Load image Small icon/ }).click();
+		const img = screen.getByRole('img', { name: 'Small icon' });
+		await expect.poll(() => (img.element() as HTMLImageElement).naturalWidth).toBe(192);
+		const figure = screen.container.querySelector('[data-openui-image]') as HTMLElement;
+		await expect.poll(() => figure.getBoundingClientRect().width).toBe(192);
+		expect(figure.getBoundingClientRect().height).toBe(192);
+	});
+
+	it('trusts a host from the placeholder, then loads its images through the proxy', async () => {
+		const src = `${location.origin}/pwa-192x192.png?openui-trust`;
+		const hosts = new TrustedImageHosts([]);
+		const puts: unknown[] = [];
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) !== '/api/user/settings') return realFetch(input, init);
+			puts.push(JSON.parse(String(init?.body)));
+			return new Response('{}');
+		}) as typeof fetch;
+		try {
+			const seen = watchImageSources();
+			const screen = render(TestHost, {
+				component: Image,
+				node: el('Image', { src, alt: 'Shirt' }),
+				trustedHosts: hosts
+			});
+			await screen.getByRole('button', { name: 'Always load from this site' }).click();
+			await expect.poll(() => seen.has(`/api/image?url=${encodeURIComponent(src)}`)).toBe(true);
+			expect(hosts.hosts).toEqual([location.hostname]);
+			expect(puts).toEqual([{ trustedImageHosts: [location.hostname] }]);
+			expect(seen.has(src)).toBe(false);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
 	});
 
 	it('shows nothing it may not load', async () => {

@@ -14,7 +14,11 @@
  *   so it can't have put chat data into them: the server records them per
  *   user when the tool runs, and the proxy serves nothing else (a URL the
  *   model made up, or changed by one character, is a 404). The proxy also
- *   keeps the user's IP address and browser away from the image's host.
+ *   keeps the user's IP address and browser away from the image's host;
+ * - remote images on a host the user chose to trust (from an image's
+ *   placeholder), also only through the proxy. That URL may be the model's
+ *   own, so only that host's operator could read what it carries; the proxy
+ *   refuses redirects off the host.
  *
  * Anything else stays click-to-load (the Image component) or blocked
  * (markdown).
@@ -98,18 +102,22 @@ export function toolResultsMention(
 
 /**
  * The proxy URL that shows a remote image without a click: when `src` is an
- * http(s) URL that one of the reply's own tool results returned. Null
- * otherwise. The proxy has the last word: it serves only URLs the server
- * recorded from this user's tool calls.
+ * http(s) URL that one of the reply's own tool results returned, or one on a
+ * host in `trustedHosts`. Null otherwise. The proxy has the last word: it
+ * serves only URLs the server recorded from this user's tool calls, and
+ * images on the hosts this user trusts.
  */
 export function autoImageUrl(
 	src: unknown,
-	scope: ToolResultScope | null | undefined
+	scope: ToolResultScope | null | undefined,
+	trustedHosts: readonly string[] = []
 ): string | null {
-	if (typeof src !== 'string' || !scope) return null;
+	if (typeof src !== 'string') return null;
 	const raw = src.trim();
 	const url = normalizeImageUrl(raw);
 	if (!url) return null;
+	if (trustedHosts.includes(new URL(url).hostname)) return proxiedImageUrl(url);
+	if (!scope) return null;
 	return toolResultsMention(scope, raw) || toolResultsMention(scope, url)
 		? proxiedImageUrl(url)
 		: null;

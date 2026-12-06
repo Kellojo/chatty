@@ -164,6 +164,7 @@
 	import type { SourceIndex } from '$lib/source-cards.js';
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
 	import { fenceStrayLinks } from '$lib/openui/stray-links.js';
+	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 
 	type Props = {
 		content: string;
@@ -219,6 +220,8 @@
 		}
 	});
 
+	const trustedImageHosts = getTrustedImageHosts();
+
 	// Coding agents embed screenshots by their path on the coding machine.
 	// Streamdown would block those (`C:` reads as a URL scheme), so they are
 	// rewritten to Chatty's relay to the T3 server before its URL checks run.
@@ -228,9 +231,9 @@
 		if (key === 'src' && conversationId && isLocalImagePath(url)) {
 			return codingAssetUrl(conversationId, url);
 		}
-		// A remote image the reply's own tools returned shows through the image proxy
-		// (see image-url.ts); any other remote image stays blocked.
-		if (key === 'src') return autoImageUrl(url, toolResults) ?? url;
+		// A remote image the reply's own tools returned, or one on a host the user trusts,
+		// shows through the image proxy (see image-url.ts); any other stays blocked.
+		if (key === 'src') return autoImageUrl(url, toolResults, trustedImageHosts?.hosts) ?? url;
 		if (key !== 'href') return url;
 		// T3 Code thread links open the thread's conversation in Chatty.
 		const thread = t3ThreadLinkToPath(url);

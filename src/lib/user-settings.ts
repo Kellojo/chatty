@@ -27,6 +27,20 @@ export const MAX_GLOBAL_INSTRUCTIONS_LENGTH = 2000;
 /** Cap on starred models (encoded `providerId/modelId` refs). */
 export const MAX_FAVORITE_MODELS = 50;
 
+/** Cap on image hosts the user trusts to load without a click. */
+export const MAX_TRUSTED_IMAGE_HOSTS = 100;
+
+/**
+ * `v` as a lowercase hostname (no port, path or credentials), or null when it
+ * isn't one. Trusted image hosts are stored and matched in this form.
+ */
+export function normalizeImageHost(v: unknown): string | null {
+	if (typeof v !== 'string') return null;
+	const s = v.trim().toLowerCase();
+	if (!s || s.length > 253 || !URL.canParse(`https://${s}/`)) return null;
+	return new URL(`https://${s}/`).hostname === s ? s : null;
+}
+
 /**
  * Which events may alert the user. Kept per channel: `notificationTriggers` for
  * an open tab (title flash, pop-up, sound), `pushTriggers` for Web Push.
@@ -85,6 +99,11 @@ export interface UserSettings {
 	 * is trusted with it). Coding tasks are never private.
 	 */
 	privateByDefault: boolean;
+	/**
+	 * Hosts whose remote images in replies load without a click (through the
+	 * image proxy), added from an image's click-to-load placeholder.
+	 */
+	trustedImageHosts: string[];
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
@@ -99,5 +118,6 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
 	pushTriggers: DEFAULT_NOTIFICATION_TRIGGERS,
 	speechVolume: 1,
 	strictMemoryPrivacy: false,
-	privateByDefault: false
+	privateByDefault: false,
+	trustedImageHosts: []
 };
