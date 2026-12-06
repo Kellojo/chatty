@@ -163,6 +163,7 @@
 	import { loadKatexCss, mayContainMath } from './katex-css.js';
 	import type { SourceIndex } from '$lib/source-cards.js';
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
+	import { fenceStrayLinks } from '$lib/openui/stray-links.js';
 
 	type Props = {
 		content: string;
@@ -221,7 +222,8 @@
 	// Coding agents embed screenshots by their path on the coding machine.
 	// Streamdown would block those (`C:` reads as a URL scheme), so they are
 	// rewritten to Chatty's relay to the T3 server before its URL checks run.
-	const markdown = $derived(conversationId ? escapeLocalPaths(content) : content);
+	// A sources line written as text instead of in a fence becomes its card.
+	const markdown = $derived(fenceStrayLinks(conversationId ? escapeLocalPaths(content) : content));
 	function urlTransform(url: string, key: string): string {
 		if (key === 'src' && conversationId && isLocalImagePath(url)) {
 			return codingAssetUrl(conversationId, url);

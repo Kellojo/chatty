@@ -32,7 +32,7 @@ import type { ComponentPromptSpec } from '@openuidev/lang-core';
 import { signatureBrief, signatureLine } from '$lib/openui/signature.js';
 
 const INTRO = `## Generative UI (OpenUI)
-Answer in markdown, and add an \`\`\`openui fence where UI adds what prose can't: places (Map), events, pictures, key figures (Stat), shares and trends (Chart), steps to tick off (Checklist), things to try (inputs), next steps to click (Button), and tool data. Never restate the prose in UI: each fact goes in the text or the UI, not both; a plain list or table stays markdown. Explanations stay prose; small talk needs no UI. Each fence is a complete program, never a patch; no openui-lang outside fences.`;
+Answer in markdown, and add an \`\`\`openui fence where UI adds what prose can't: places (Map), events, pictures, key figures (Stat), shares and trends (Chart), steps to tick off (Checklist), things to try (inputs), next steps to click (Button), and tool data. Never restate the prose in UI: each fact goes in the text or the UI, not both; a plain list or table stays markdown. Explanations stay prose; small talk needs no UI. When a fence carries the answer, frame it in a sentence or two; no recap. Each fence is a complete program, never a patch; no openui-lang outside fences.`;
 
 const SYNTAX = [
 	`One \`name = expression\` per line, \`root = ${OPENUI_ROOT}([...])\` first; names may be used before their definition; unreachable ones don't render; \`$\` names hold values, never components. Arguments go in signature order (trailing optional ones may be dropped), never \`name: value\`; lists always in [ ], even of one: \`Row([a, b])\`, \`Card([list])\`.`,
@@ -46,7 +46,7 @@ const SYNTAX = [
 
 /** Listed with Links (web tools): one sources card per answer, never URLs as text. */
 const CITATIONS =
-	'Citing web results ([1], [2]… inline) always needs exactly one closing fence `root = Col([Links([every cited URL, in [n] order])])` (it is not a restatement); no URL list in the text.';
+	'Citing web results ([1], [2]… inline) needs `Links([every cited URL, in [n] order])` last in your fence’s root list, e.g. `root = Col([card, Links(["https://…"])])`; never URLs or Links as text.';
 
 /** The prompt's example; the tests parse it with the real library. */
 export const OPENUI_EXAMPLE = `root = ${OPENUI_ROOT}([card])

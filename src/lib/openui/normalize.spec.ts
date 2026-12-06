@@ -117,6 +117,32 @@ describe('normalizeOpenUI: missing root', () => {
 	});
 });
 
+describe('normalizeOpenUI: bare calls beside a root', () => {
+	it('moves them to the end of the root list, keeping lines', () => {
+		const source =
+			'root = Col([video, tips], "lg")\nvideo = YouTube("VaoV1PrYft4")\ntips = Text("Breathe")\nLinks(["https://www.youtube.com/watch?v=VaoV1PrYft4"])';
+		const out = normalize(source);
+		expect(out).toBe(
+			'root = Col([video, tips, Links(["https://www.youtube.com/watch?v=VaoV1PrYft4"])], "lg")\nvideo = YouTube("VaoV1PrYft4")\ntips = Text("Breathe")\n'
+		);
+		expect(issues(out)).toEqual([]);
+	});
+
+	it('moves several, multi-line ones too, into an empty list', () => {
+		const out = normalize('$won = false\nroot = Col([])\nCelebration($won)\nText(\n"hi")');
+		expect(out).toBe('$won = false\nroot = Col([Celebration($won), Text(\n"hi")])\n\n\n');
+		expect(issues(out)).toEqual([]);
+	});
+
+	it('leaves them alone without a list-taking root', () => {
+		for (const source of [
+			'root = Text("x")\nLinks(["https://a.b"])',
+			'a = Text("x")\nLinks(["https://a.b"])'
+		])
+			expect(normalize(source)).toBe(source);
+	});
+});
+
 describe('normalizeOpenUI: choices', () => {
 	it('turns an empty string for an optional choice into null', () => {
 		expect(normalize('r = Row([a], "", "")')).toBe('r = Row([a], null, null)');
@@ -140,8 +166,22 @@ describe('normalizeOpenUI: choices', () => {
 		expect(normalize('c = Col([a], 24.5)')).toBe('c = Col([a], "lg")');
 	});
 
-	it('leaves numbers for other choices and non-number gaps alone', () => {
-		for (const source of ['r = Row([a], "md", 3)', 't = Text("x", 16)', 'c = Col([a], $gap)'])
+	it('drops any other literal an optional choice does not take', () => {
+		expect(normalize('c = Col([a], "Party prep")')).toBe('c = Col([a], null)');
+		expect(normalize('r = Row([a], "between", "center")')).toBe('r = Row([a], null, "center")');
+		expect(normalize('r = Row([a], "md", 3)')).toBe('r = Row([a], "md", null)');
+		expect(normalize("t = Text('x', 2)")).toBe("t = Text('x', null)");
+		expect(issues(normalize('root = Col([Text("x", 2)], "Party prep")'))).toEqual([]);
+	});
+
+	it('leaves valid choices, expressions and required choices alone', () => {
+		for (const source of [
+			'r = Row([a], "md", "center")',
+			'c = Col([a], $gap)',
+			't = Text("x", $on ? "success" : "muted")',
+			's = Stat("Interest", 12, "", "warning")',
+			'c = Chart("donut", ["a"], [{label: "x", data: [1]}])'
+		])
 			expect(normalize(source)).toBe(source);
 	});
 });

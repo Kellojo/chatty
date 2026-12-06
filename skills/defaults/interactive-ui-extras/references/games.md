@@ -21,18 +21,21 @@ result = Col([Title(score + " / 3 correct", 3), Text(score == 3 ? "Perfect — a
 again = Row([Button("Start over", @Reset($q1, $q2, $q3), "outline"), Button("Harder questions", @ToAssistant("Quiz me again with harder chemical symbols"))], "sm")
 ```
 
-## Dice roller
+## Dice game
 
-@Random in a Button action draws anew on every click.
+@Random in a Button action draws anew on every click; once the game is over, Play again replaces Roll.
 
 ```openui
-root = Col([card, Celebration($a == $b)])
-$a = 3
-$b = 5
+root = Col([card, Celebration(over)])
+$a = 1
+$b = 1
+$score = 0
+over = $score >= 30
 face1 = Box([Title("" + $a)], "col", 0, 4, "muted", "lg", true, 64, 64, null, "center", "center")
 face2 = Box([Title("" + $b)], "col", 0, 4, "muted", "lg", true, 64, 64, null, "center", "center")
-card = Card([Row([face1, face2], "md", "center"), Stat("Total", $a + $b, $a == $b ? "doubles!" : ""), roll], "Two dice")
-roll = Button("Roll", Action([@Set($a, @Random(1, 6, true)), @Set($b, @Random(1, 6, true))]))
+card = Card([Row([face1, face2], "md", "center"), Stat("Score", $score, over ? "done!" : "goal: 30"), over ? again : roll], "Roll to 30")
+roll = Button("Roll", Action([@Set($a, @Random(1, 6, true)), @Set($b, @Random(1, 6, true)), @Set($score, $score + $a + $b)]))
+again = Button("Play again", @Reset($a, $b, $score), "outline")
 ```
 
 ## Flashcard

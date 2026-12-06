@@ -10,9 +10,11 @@
  * - Components where a list of them belongs: `Row(a, b, c)` becomes
  *   `Row([a, b, c])`, `Card(list, "Steps")` becomes `Card([list], "Steps")`
  *   when `list = List(...)`.
- * - `""` for an optional choice, `Row(xs, "", "")`, becomes `null`; a number
- *   for a `Gap`, `Col([a], 16)`, the size closest to it (`"md"`).
- * - A fence that is one bare component call, `Links([...])`, gets `root = `.
+ * - `""` or any other value an optional choice doesn't take, `Row(xs, "", "")`
+ *   or `Col([a], "Party prep")`, becomes `null`; a number for a `Gap`,
+ *   `Col([a], 16)`, the size closest to it (`"md"`).
+ * - A fence that is one bare component call, `Links([...])`, gets `root = `;
+ *   one beside a root, `Celebration($won)` on its own line, joins the root's list.
  * - Table rows passed one argument each, `Table(cols, ["a", 1], ["b", 2])`,
  *   become one list of rows.
  * - A triple-quoted string, `HtmlView("""<style>…""")`, becomes a plain one
@@ -40,8 +42,8 @@ interface ParamSpec {
 	name: string;
 	/** An array of components (`children`, List's `items`): where a lone component gets wrapped. */
 	componentArray: boolean;
-	/** An optional parameter taking one of fixed strings: where `""` means absent. */
-	optionalChoice: boolean;
+	/** The fixed strings of an optional parameter limited to them: where any other literal means absent. */
+	optionalChoice?: string[];
 	/** Typed `Gap` ("sm" | "md" | "lg"): where a pixel number maps to a size. */
 	gap: boolean;
 	/** An array of arrays (Table's `rows`): where rows passed one argument each are joined. */
@@ -99,7 +101,8 @@ function specsOf(schema: LibraryJSONSchema): Specs {
 				return {
 					name: param,
 					componentArray,
-					optionalChoice: !!values && !values.includes('') && !required.includes(param),
+					optionalChoice:
+						values && !values.includes('') && !required.includes(param) ? values : undefined,
 					gap: !!values && isGap(values),
 					rowArray: type === 'array' && items?.type === 'array'
 				};
@@ -224,6 +227,41 @@ function statementsOf(masked: string): Statement[] {
 		const at = start + m[0].indexOf(m[1]);
 		return [{ name: m[1], start, at, end, value: text.slice(m[0].length).trim() }];
 	});
+}
+
+/**
+ * Component calls on a line of their own beside a root, `Links([...])` or
+ * `Celebration($won)` (lang-core drops them), moved to the end of the root's
+ * list; their lines stay, empty.
+ */
+function adoptBareCalls(src: string, specs: Specs): string {
+	const { masked } = mask(src);
+	const bare = statementRanges(masked).filter(([start, end]) => {
+		const text = masked.slice(start, end);
+		return !ASSIGNMENT.test(text) && componentCall(text.trim(), specs) !== undefined;
+	});
+	const root = statementsOf(masked)
+		.filter((s) => s.name === 'root')
+		.at(-1);
+	const rootCall = root && componentCall(root.value, specs);
+	if (!bare.length || !root || !rootCall || !specs.get(rootCall)?.[0]?.componentArray) return src;
+	const open = masked.indexOf('(', root.at);
+	let list = open + 1;
+	while (masked[list] === ' ' || masked[list] === '\t') list++;
+	const close = masked[list] === '[' ? matchingClose(masked, list) : -1;
+	if (close < 0) return src;
+	const calls = bare.map(([start, end]) => src.slice(start, end).trim()).join(', ');
+	const empty = masked.slice(list + 1, close).trim() === '';
+	let out = src.slice(0, close) + (empty ? calls : `, ${calls}`) + src.slice(close);
+	// Later lines first, so earlier offsets hold; all of them come after the root's list or before it.
+	for (const [start, end] of [...bare].reverse()) {
+		const shift = start > close ? calls.length + (empty ? 0 : 2) : 0;
+		out =
+			out.slice(0, start + shift) +
+			'\n'.repeat(newlines(src.slice(start, end))) +
+			out.slice(end + shift);
+	}
+	return out;
 }
 
 /** Statements whose value is a single component call: `list = List([...])`. */
@@ -533,10 +571,10 @@ function fixCall(
 		let fixed: string | undefined;
 		// A lone component where a list of them belongs: `Card(list)` → `Card([list])`.
 		if (param.componentArray && isComponent(slot)) fixed = `[${slot}]`;
-		// `Row(xs, "", "")`: an empty choice means none.
-		else if (param.optionalChoice && (slot === '""' || slot === "''")) fixed = 'null';
 		// `Col([a], 16)`: pixels where a gap size belongs.
 		else if (param.gap && NUMBER.test(slot)) fixed = gapSize(Number(slot));
+		// `Row(xs, "")`, `Col([a], "Party prep")`, `Text(t, 2)`: a value the choice doesn't take means none.
+		else if (param.optionalChoice && isOtherLiteral(slot, param.optionalChoice)) fixed = 'null';
 		if (fixed !== undefined) {
 			slots[i] = fixed;
 			changed = true;
@@ -601,6 +639,14 @@ function roundFormatted(args: string[]): string | null {
 }
 
 const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
+const STRING = /^"([^"\\]*)"$|^'([^'\\]*)'$/;
+
+/** Whether an argument is a string or number literal that isn't one of `choices`. */
+function isOtherLiteral(arg: string, choices: string[]): boolean {
+	if (NUMBER.test(arg)) return true;
+	const m = STRING.exec(arg);
+	return !!m && !choices.includes(m[1] ?? m[2]);
+}
 
 /** The gap size for a gap in pixels: up to 8 small, up to 16 medium, more large. */
 const gapSize = (px: number) => (px <= 8 ? '"sm"' : px <= 16 ? '"md"' : '"lg"');
@@ -622,7 +668,7 @@ export function normalizeOpenUI(source: string, schema: LibraryJSONSchema): stri
 	if (!/[A-Z][A-Za-z0-9_]*[ \t]*\(/.test(source)) return source;
 	try {
 		const specs = specsOf(schema);
-		const named = repairNames(untripleQuote(source), specs);
+		const named = repairNames(adoptBareCalls(untripleQuote(source), specs), specs);
 		const normalizer = new Normalizer(named, specs, componentStatements(named, specs));
 		const [repaired] = normalizer.expr(0, '');
 		const out = isBareCall(repaired, specs) ? `root = ${repaired.trimStart()}` : repaired;

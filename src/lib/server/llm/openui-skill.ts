@@ -32,16 +32,19 @@ const DESCRIPTION =
 
 /** A dice game the gallery has no example of: a click draws anew (see `functions/volatile.ts`). */
 const DICE: ExampleProgram = {
-	name: 'Dice roller',
+	name: 'Dice game',
 	group: 'Play',
-	note: '@Random in a Button action draws anew on every click.',
-	program: `root = Col([card, Celebration($a == $b)])
-$a = 3
-$b = 5
+	note: '@Random in a Button action draws anew on every click; once the game is over, Play again replaces Roll.',
+	program: `root = Col([card, Celebration(over)])
+$a = 1
+$b = 1
+$score = 0
+over = $score >= 30
 face1 = Box([Title("" + $a)], "col", 0, 4, "muted", "lg", true, 64, 64, null, "center", "center")
 face2 = Box([Title("" + $b)], "col", 0, 4, "muted", "lg", true, 64, 64, null, "center", "center")
-card = Card([Row([face1, face2], "md", "center"), Stat("Total", $a + $b, $a == $b ? "doubles!" : ""), roll], "Two dice")
-roll = Button("Roll", Action([@Set($a, @Random(1, 6, true)), @Set($b, @Random(1, 6, true))]))`
+card = Card([Row([face1, face2], "md", "center"), Stat("Score", $score, over ? "done!" : "goal: 30"), over ? again : roll], "Roll to 30")
+roll = Button("Roll", Action([@Set($a, @Random(1, 6, true)), @Set($b, @Random(1, 6, true)), @Set($score, $score + $a + $b)]))
+again = Button("Play again", @Reset($a, $b, $score), "outline")`
 };
 
 const EXAMPLES: ExampleProgram[] = [
@@ -90,7 +93,7 @@ const REFERENCES: Reference[] = [
 		file: 'games.md',
 		title: 'Games and practice',
 		when: 'quizzes, flashcards, dice, timers and celebrations',
-		examples: ['Quiz', 'Dice roller', 'Flashcard', 'Timer (short)']
+		examples: ['Quiz', 'Dice game', 'Flashcard', 'Timer (short)']
 	}
 ];
 
@@ -149,14 +152,16 @@ function extraTypeLines(): string[] {
 function skillFile(): string {
 	const types = extraTypeLines();
 	const body = [
+		'**Say each thing once.** The fence carries the content: one framing sentence before it, nothing after it that repeats it, and no markdown table or list beside swatches, stats or steps it shows. A direct answer ("about 3 hours by train") stays in the text; the UI adds only what is new (the route on a map, not the same figure again). Every card earns its place: no tips or notes card the user didn’t ask for, no decorative mock-up.',
 		`These extend the openui components and functions in your system prompt: use them in the same \`\`\`openui fences, mixed freely with the core ones, under the same syntax rules (\`root = ${OPENUI_ROOT}([...])\`, positional arguments, lists in [ ]). Define every name you use; never leave a placeholder.`,
-		'Only the listed components exist: you cannot define new ones. Write exactly one ```openui fence per reply; never show a draft and then a fix. Define no unused names; every Button does something.',
+		'Only the listed components exist: you cannot define new ones. Write exactly one ```openui fence per reply; draft and check it in your thinking, then write it once; never show a draft and then a fix (the app repairs small slips). Define only names the root reaches; every control changes what shows (a SegmentedControl switches views: `$view == "Grid" ? grid : flex`).',
 		'Headings are `Title(text, level)`; `Text(text, tone?)` takes no level. Action steps run in order, and later steps see earlier @Set values; `Action([steps])` takes only that list, and each `Button(label, action, variant?)` closes before the next.',
-		'HtmlView: one HTML string with its own `<style>`; never nest one CSS rule inside another.',
+		'HtmlView is only for live HTML/CSS demos: one HTML string holding all its CSS in its own `<style>` (classes without one render blank); never nest one CSS rule inside another.',
 		'Box is for coloured tiles; prefer Card/Row/Col otherwise. Its arguments are positional too (children, direction, gap, padding, background, radius, border, width, height, …), skipped ones `null`. A die face: `Box([Title("6")], "col", 0, 4, "muted", "lg", true, 64, 64, null, "center", "center")`; a colour swatch: `Box([Caption("#C2A08B")], "col", 0, 3, "#C2A08B", "md", true, 96, 64)`.',
-		'Celebration and other effects go inside the root list, never in a fence of their own.',
-		'Only the listed functions exist (no @String, @Number or if()): join a number into text with `"" + n`, branch with `c ? a : b`, and show computed dates with @FormatDate instead of typing them.',
-		'Svg: every shape goes in its Svg children list (inline or by a name listed there).',
+		'Celebration and other effects go inside the root list, never in a fence of their own. A game that ends swaps its controls for the result once someone wins: `over ? Col([result, again]) : play`.',
+		'Only the listed functions exist (no @String, @Number or if()): join a number into text with `"" + n`, branch with `c ? a : b`, and show computed dates and weekdays with @FormatDate instead of typing them (`@FormatDate(day, "weekday")`).',
+		'Svg: every shape goes in its Svg children list (inline or by a name listed there). With sliders, labels and shapes that depend on them are computed from them (`SvgText("a² = " + $a * $a, …)`); otherwise draw it fixed and leave the sliders out.',
+		'Captions and notes describe only what the UI does or a tool returned.',
 		'',
 		'## Components (? = optional, untyped = string)',
 		...componentSections(),
