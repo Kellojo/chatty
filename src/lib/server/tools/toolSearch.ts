@@ -172,6 +172,18 @@ export function deferredToolsPrompt(catalog: ToolCatalog): string {
 	].join('\n');
 }
 
+/**
+ * How the model gives chat files to external MCP tools (see attachmentRefs.ts).
+ * Empty when the turn offers no external server's tools.
+ */
+export function attachmentRefsPrompt(externalServers: readonly string[]): string {
+	if (externalServers.length === 0) return '';
+	return [
+		'## Chat files in tools',
+		`To give a chat file to a tool from ${externalServers.join(', ')}, put \`attachment://<id>\` (the id from the file's \`[attachment id: …]\` note) as the whole value of a field whose description says it accepts a \`data:\` URL. Chatty replaces it with the file as a \`data:\` URL. Never use it in a field for a web address such as \`url\`. Only files of this conversation can be passed; if a refused id isn't listed in the error, tell the user instead of retrying.`
+	].join('\n');
+}
+
 function outputNames(output: unknown): string[] {
 	const loaded = (output as Partial<SearchToolsOutput> | null)?.loaded;
 	if (!Array.isArray(loaded)) return [];

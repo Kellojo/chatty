@@ -88,6 +88,7 @@ vi.mock('../tools/registry.js', async () => {
 			},
 			toolToServer: { big_fetch: 'test' },
 			deferred: new Set(),
+			externalServers: [],
 			close: async () => undefined
 		})
 	};

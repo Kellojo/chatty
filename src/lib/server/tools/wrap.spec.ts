@@ -42,4 +42,30 @@ describe('wrapMcpTools', () => {
 		expect(onError).toHaveBeenCalledOnce();
 		expect(onCall).toHaveBeenCalledWith(expect.objectContaining({ tool: 'boom', ok: false }));
 	});
+	it('hands the prepared input to the server and leaves the model input as it was', async () => {
+		const execute = vi.fn(async (input: unknown) => ({ content: [], input }));
+		const prepareInput = vi.fn(async (input: unknown, tool: string) => ({
+			...(input as object),
+			data: `resolved for ${tool}`
+		}));
+		const set = wrapMcpTools({ put: { execute } as unknown as Tool }, 'srv', { prepareInput });
+		const input = { data: 'attachment://x' };
+		await set.put.execute!(input, { toolCallId: 'c1', messages: [] } as unknown as ExecuteOptions);
+		expect(execute).toHaveBeenCalledWith({ data: 'resolved for put' }, expect.anything());
+		expect(input).toEqual({ data: 'attachment://x' });
+	});
+
+	it('reports a failed preparation like any tool error', async () => {
+		const onCall = vi.fn();
+		const execute = vi.fn();
+		const set = wrapMcpTools({ put: { execute } as unknown as Tool }, 'srv', {
+			prepareInput: async () => {
+				throw new Error('No attachment x');
+			},
+			onCall
+		});
+		await expect(run(set.put)).rejects.toThrow('[srv/put] No attachment x');
+		expect(execute).not.toHaveBeenCalled();
+		expect(onCall).toHaveBeenCalledWith(expect.objectContaining({ tool: 'put', ok: false }));
+	});
 });

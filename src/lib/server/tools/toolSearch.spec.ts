@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { withAnthropicPromptCache } from '../llm/promptCache.js';
 import { mcpResultToModelOutput } from './replayTools.js';
 import {
+	attachmentRefsPrompt,
 	DEFER_MIN_CHARS,
 	deferredToolsPrompt,
 	loadedToolsFromHistory,
@@ -138,6 +139,16 @@ describe('deferredToolsPrompt', () => {
 
 	it('is empty when nothing is deferred', () => {
 		expect(deferredToolsPrompt({ ...catalog(), deferred: new Set() })).toBe('');
+	});
+});
+
+describe('attachmentRefsPrompt', () => {
+	it('explains attachment references only when external servers are offered', () => {
+		expect(attachmentRefsPrompt([])).toBe('');
+		const prompt = attachmentRefsPrompt(['whiteboard']);
+		expect(prompt).toContain('from whiteboard');
+		expect(prompt).toContain('`attachment://<id>`');
+		expect(prompt).toContain('accepts a `data:` URL');
 	});
 });
 

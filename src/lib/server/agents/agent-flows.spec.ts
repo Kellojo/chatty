@@ -100,6 +100,7 @@ vi.mock('../tools/registry.js', () => ({
 		tools: {},
 		toolToServer: {},
 		deferred: new Set(),
+		externalServers: [],
 		close: async () => undefined
 	})
 }));

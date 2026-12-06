@@ -13,10 +13,17 @@ import { recordMcpToolCall } from '../db/repo/mcp-tool-usage.js';
 import { createLogger } from '../logger.js';
 import { connectServer, listServerTools } from '../mcp/clientManager.js';
 import { McpSignInRequiredError } from '../mcp/oauth.js';
-import { acquireMcpServer, cachedMcpTools, type McpLease } from '../mcp/pool.js';
+import {
+	acquireMcpServer,
+	cachedMcpTools,
+	MCP_CATALOG_TTL_MS,
+	refreshMcpTools,
+	type McpLease
+} from '../mcp/pool.js';
 import type { CallerContext } from '../mcp/types.js';
 import { reportPrivate, seesPrivate } from '../mcp/servers/private-items.js';
 import { isWebSearchConfigured, placeProviders } from '../websearch/service.js';
+import { resolveAttachmentRefs } from './attachmentRefs.js';
 import { pickDeferredTools, SEARCH_TOOLS_NAME, type ToolCatalog } from './toolSearch.js';
 import { wrapMcpTools, type McpToolCallOutcome } from './wrap.js';
 
@@ -54,6 +61,11 @@ export interface BuildToolsInput {
 }
 
 export interface BuiltTools extends ToolCatalog {
+	/**
+	 * Non-builtin servers among the offered tools: their calls accept
+	 * `attachment://<id>` references (see attachmentRefs.ts).
+	 */
+	externalServers: string[];
 	close: () => Promise<void>;
 }
 
@@ -114,6 +126,10 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 				row.private === 1
 					? () => reportPrivate(ctx, `the private MCP server "${row.name}"`)
 					: undefined,
+			prepareInput:
+				row.transport === 'builtin'
+					? undefined
+					: (toolInput, tool) => prepareExternalInput(row, tool, ctx, toolInput),
 			onError: result.value.onError,
 			onCall: (outcome) => {
 				trackCall(row, ctx.userId, outcome);
@@ -150,16 +166,55 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 			deferred.delete(name);
 		}
 	}
+	const external = new Set(
+		rows.filter((row) => row.transport !== 'builtin').map((row) => row.name)
+	);
+	const externalServers = [
+		...new Set(Object.keys(filtered).map((name) => toolToServer[name]))
+	].filter((server) => external.has(server));
 	return {
 		tools: filtered,
 		toolToServer,
 		deferred,
+		externalServers: externalServers.sort(),
 		close: async () => {
 			for (const closer of closers.reverse()) {
 				await closer().catch(() => undefined);
 			}
 		}
 	};
+}
+
+/**
+ * Swaps `attachment://<id>` arguments for the conversation's files before an
+ * external server's tool runs, and logs which files went to which server.
+ */
+async function prepareExternalInput(
+	row: McpServerRow,
+	tool: string,
+	ctx: CallerContext,
+	input: unknown
+): Promise<unknown> {
+	try {
+		const resolved = await resolveAttachmentRefs(input, { conversationId: ctx.conversationId });
+		if (resolved.sent.length > 0) {
+			log.info(`Sent attachments to MCP server ${row.name}`, {
+				tool,
+				user: ctx.userId,
+				conversation: ctx.conversationId,
+				attachments: resolved.sent
+			});
+		}
+		return resolved.input;
+	} catch (e) {
+		log.warn(`Refused attachment references for MCP server ${row.name}`, {
+			tool,
+			user: ctx.userId,
+			conversation: ctx.conversationId,
+			error: e instanceof Error ? e.message : String(e)
+		});
+		throw e;
+	}
 }
 
 interface OpenedServer {
@@ -187,12 +242,14 @@ const CONNECTION_ERROR =
 /**
  * External servers come from the shared pool; the lease is returned when the
  * turn ends. Once a server's tool list is known, a turn offers those tools
- * without connecting, and connects on the first call of one of them. OAuth
- * servers are pooled per user, since they act as the signed-in user.
+ * without connecting, and connects on the first call of one of them. A list
+ * older than MCP_CATALOG_TTL_MS is listed again in the background, so the next
+ * turn sees tools the server added or changed. OAuth servers are pooled per
+ * user, since they act as the signed-in user.
  */
 async function openPooled(row: McpServerRow, userId: string): Promise<OpenedServer> {
-	const cached = cachedMcpTools(row, userId);
-	if (!cached) {
+	const catalog = cachedMcpTools(row, userId);
+	if (!catalog) {
 		const lease = await acquireMcpServer(row, userId);
 		return {
 			tools: lease.tools,
@@ -210,8 +267,9 @@ async function openPooled(row: McpServerRow, userId: string): Promise<OpenedServ
 		});
 		return pending;
 	};
+	if (Date.now() - catalog.listedAt > MCP_CATALOG_TTL_MS) void refreshMcpTools(row, userId);
 	const tools: Record<string, Tool> = {};
-	for (const [name, listed] of Object.entries(cached)) {
+	for (const [name, listed] of Object.entries(catalog.tools)) {
 		tools[name] = {
 			...listed,
 			execute: async (input: unknown, options: Parameters<NonNullable<Tool['execute']>>[1]) => {

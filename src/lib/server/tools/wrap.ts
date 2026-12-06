@@ -12,6 +12,12 @@ export interface McpToolCallOutcome {
 export interface WrapMcpToolsOptions {
 	/** Runs before every call; throwing refuses the call (e.g. a private server in an untrusted turn). */
 	beforeCall?: () => void;
+	/**
+	 * Turns the model's input into what the server receives (e.g. attachment
+	 * references into files), after `beforeCall`. Must not mutate the input: the
+	 * model's own input is what the turn records.
+	 */
+	prepareInput?: (input: unknown, tool: string) => Promise<unknown>;
 	/** Sees every thrown error first (e.g. to drop a dead pooled connection). */
 	onError?: (error: unknown) => void;
 	/** Called once per finished call. */
@@ -31,7 +37,7 @@ function isErrorResult(result: unknown): boolean {
 export function wrapMcpTools(
 	set: Record<string, Tool>,
 	serverName: string,
-	{ beforeCall, onError, onCall }: WrapMcpToolsOptions = {}
+	{ beforeCall, prepareInput, onError, onCall }: WrapMcpToolsOptions = {}
 ): Record<string, Tool> {
 	const wrapped: Record<string, Tool> = {};
 	for (const [name, tool] of Object.entries(set)) {
@@ -49,8 +55,9 @@ export function wrapMcpTools(
 				let result: unknown;
 				try {
 					beforeCall?.();
+					const prepared = prepareInput ? await prepareInput(input, name) : input;
 					result = await runInToolCall(options?.toolCallId, () =>
-						execute(input as never, options as never)
+						execute(prepared as never, options as never)
 					);
 				} catch (e) {
 					settle(false);

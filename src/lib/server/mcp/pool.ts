@@ -3,12 +3,15 @@ import type { Tool } from 'ai';
 import type { McpServerRow } from '../db/repo/mcp-servers.js';
 import { createLogger } from '../logger.js';
 import { connectServer, listServerTools, type ServerConnection } from './clientManager.js';
+import { McpSignInRequiredError } from './oauth.js';
 import type { CallerContext } from './types.js';
 
 const log = createLogger('mcp-pool');
 
 /** A pooled connection nobody has used for this long is closed. */
 export const MCP_IDLE_MS = 10 * 60_000;
+/** A remembered tool list older than this is listed again in the background (see refreshMcpTools). */
+export const MCP_CATALOG_TTL_MS = 10 * 60_000;
 /** After a failed connect, the server is skipped for this long instead of retried every turn. */
 export const MCP_FAILURE_BACKOFF_MS = 30_000;
 const SWEEP_INTERVAL_MS = 60_000;
@@ -30,7 +33,9 @@ interface Entry {
 	serverId: string;
 	/** Set for per-user (OAuth) connections. */
 	userId: string | null;
-	ready: Promise<{ conn: ServerConnection; tools: Record<string, Tool> }>;
+	ready: Promise<{ conn: ServerConnection }>;
+	/** The server's current tools: set on connect, replaced by a refresh. */
+	tools?: Record<string, Tool>;
 	leases: number;
 	lastUsed: number;
 	/** Set once connected, so liveness can be checked synchronously. */
@@ -49,7 +54,10 @@ interface Failure {
 }
 
 export interface McpLease {
-	/** The server's tools, as listed when the connection was opened. */
+	/**
+	 * The server's tools when the lease was taken. A later refresh doesn't change
+	 * them, so a turn keeps one stable tool set.
+	 */
 	tools: Record<string, Tool>;
 	/** Call when the turn is done with the tools. Idempotent. */
 	release: () => void;
@@ -61,14 +69,20 @@ const entries = new Map<string, Entry>();
 /** By connection slot (server, plus user for OAuth servers). */
 const failures = new Map<string, Failure>();
 /**
- * The tools each server listed on its last successful connect, by pool key.
+ * The tools each server listed last (on connect or refresh), by pool key.
  * They outlive idle connections, so a turn can offer a server's tools without
  * connecting and only connect when one of them is called.
  */
-const catalogs = new Map<
-	string,
-	{ serverId: string; userId: string | null; tools: Record<string, Tool> }
->();
+interface Catalog {
+	serverId: string;
+	userId: string | null;
+	tools: Record<string, Tool>;
+	/** When the tools were listed, or a refresh last failed (so it isn't retried every turn). */
+	listedAt: number;
+}
+const catalogs = new Map<string, Catalog>();
+/** Refreshes in flight, by pool key: concurrent turns share one. */
+const refreshing = new Map<string, Promise<void>>();
 let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Identifies a server's connection settings: an edit yields a new key, so stale clients are never reused. */
@@ -170,15 +184,13 @@ function open(row: McpServerRow, key: string, userId: string | null): Entry {
 		lastUsed: Date.now(),
 		evicted: false,
 		closed: false,
-		ready: connect()
-	};
-	entry.ready.then(
-		({ conn, tools }) => {
+		ready: connect().then(({ conn, tools }) => {
 			entry.conn = conn;
-			catalogs.set(key, { serverId: row.id, userId, tools });
-		},
-		() => undefined
-	);
+			entry.tools = tools;
+			catalogs.set(key, { serverId: row.id, userId, tools, listedAt: Date.now() });
+			return { conn };
+		})
+	};
 	entry.ready.catch((e: unknown) => {
 		if (entries.get(key) === entry) entries.delete(key);
 		failures.set(slotId(row.id, userId), {
@@ -192,17 +204,17 @@ function open(row: McpServerRow, key: string, userId: string | null): Entry {
 	return entry;
 }
 
+/** A lease on a pool entry, taken by acquireMcpServer and refreshMcpTools. */
+interface EntryLease {
+	entry: Entry;
+	release: () => void;
+}
+
 /**
- * Leases a pooled connection to an external (non-builtin) MCP server, opening
- * one if needed. Concurrent callers share one connect. A server that just
- * failed to connect is not retried until the backoff expires.
+ * Takes a lease on the pooled connection for a server (and user), opening one
+ * if needed. Throws the stored error while a failed connect is backing off.
  */
-export async function acquireMcpServer(
-	row: McpServerRow,
-	userId?: string | null
-): Promise<McpLease> {
-	if (row.transport === 'builtin') throw new Error('Builtin MCP servers are not pooled');
-	const user = connectionUser(row, userId);
+function leaseEntry(row: McpServerRow, user: string | null): EntryLease {
 	const key = poolKey(row, user);
 	// Settings changed: connections under the old settings are never used again.
 	for (const entry of [...entries.values()]) {
@@ -238,9 +250,23 @@ export async function acquireMcpServer(
 		current.lastUsed = Date.now();
 		if (current.evicted && current.leases === 0) closeEntry(current);
 	};
+	return { entry: current, release };
+}
+
+/**
+ * Leases a pooled connection to an external (non-builtin) MCP server, opening
+ * one if needed. Concurrent callers share one connect. A server that just
+ * failed to connect is not retried until the backoff expires.
+ */
+export async function acquireMcpServer(
+	row: McpServerRow,
+	userId?: string | null
+): Promise<McpLease> {
+	if (row.transport === 'builtin') throw new Error('Builtin MCP servers are not pooled');
+	const { entry, release } = leaseEntry(row, connectionUser(row, userId));
 	try {
-		const { tools } = await current.ready;
-		return { tools, release, markBroken: () => evict(current) };
+		await entry.ready;
+		return { tools: entry.tools!, release, markBroken: () => evict(entry) };
 	} catch (e) {
 		release();
 		throw e;
@@ -248,19 +274,60 @@ export async function acquireMcpServer(
 }
 
 /**
- * The tools a server listed when it last connected under its current
- * settings, or undefined if it never did or its last connect just failed.
- * Their `execute` belongs to that connection: call tools through a lease.
+ * Lists a server's tools again so a remembered list doesn't go stale after the
+ * server changes. Runs on the pooled connection (opening one if none is live);
+ * concurrent calls share one refresh. The result is dropped if the list was
+ * invalidated or replaced by a reconnect meanwhile. A failure keeps the old list
+ * and only marks it as tried, so it isn't retried until the TTL passes again.
+ */
+export function refreshMcpTools(row: McpServerRow, userId?: string | null): Promise<void> {
+	const user = connectionUser(row, userId);
+	const key = poolKey(row, user);
+	const running = refreshing.get(key);
+	if (running) return running;
+	const before = catalogs.get(key);
+	const job = (async () => {
+		let lease: EntryLease | undefined;
+		try {
+			lease = leaseEntry(row, user);
+			const { conn } = await lease.entry.ready;
+			// A fresh connect has just stored a new list: nothing left to do.
+			if (catalogs.get(key) !== before) return;
+			const tools = (await listServerTools(conn, row)) as unknown as Record<string, Tool>;
+			if (catalogs.get(key) !== before) return;
+			if (!lease.entry.evicted) lease.entry.tools = tools;
+			catalogs.set(key, { serverId: row.id, userId: user, tools, listedAt: Date.now() });
+		} catch (e) {
+			if (before && catalogs.get(key) === before) before.listedAt = Date.now();
+			if (!(e instanceof McpSignInRequiredError)) {
+				log.warn(`Refreshing the tools of MCP server ${row.name} failed`, {
+					error: e instanceof Error ? e.message : String(e)
+				});
+			}
+		} finally {
+			lease?.release();
+			refreshing.delete(key);
+		}
+	})();
+	refreshing.set(key, job);
+	return job;
+}
+
+/**
+ * The tools a server last listed under its current settings, and when, or
+ * undefined if it never did or its last connect just failed. Their `execute`
+ * belongs to that connection: call tools through a lease.
  */
 export function cachedMcpTools(
 	row: McpServerRow,
 	userId?: string | null
-): Record<string, Tool> | undefined {
+): { tools: Record<string, Tool>; listedAt: number } | undefined {
 	const user = connectionUser(row, userId);
 	const key = poolKey(row, user);
 	const failure = failures.get(slotId(row.id, user));
 	if (failure && failure.key === key && failure.until > Date.now()) return undefined;
-	return catalogs.get(key)?.tools;
+	const catalog = catalogs.get(key);
+	return catalog && { tools: catalog.tools, listedAt: catalog.listedAt };
 }
 
 /** Drops (and closes, once idle) every pooled connection of a server, e.g. after it was edited or deleted. */

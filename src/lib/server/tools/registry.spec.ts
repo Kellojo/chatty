@@ -3,14 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.resetModules();
 process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
+process.env.WORKSPACES_VOLUME = '.test-workspaces-registry';
 
 const { getDb, closeDb } = await import('../db/index.js');
 const { buildTools } = await import('./registry.js');
 const repo = await import('../db/repo/mcp-servers.js');
 const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
-const { closeAllMcpClients, sweepIdleMcpClients } = await import('../mcp/pool.js');
+const { closeAllMcpClients, sweepIdleMcpClients, cachedMcpTools, MCP_CATALOG_TTL_MS } =
+	await import('../mcp/pool.js');
 const { createConversation } = await import('../db/repo/conversations.js');
 const { TurnPrivacy } = await import('../privacy/taint.js');
+const { createAttachment } = await import('../db/repo/attachments.js');
+const fsp = await import('node:fs/promises');
+const path = await import('node:path');
+const WORKSPACES = path.resolve('.test-workspaces-registry');
+
+const ECHO_SERVER = `
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+const server = new McpServer({ name: 'echo', version: '0.0.0' });
+server.registerTool('echo_data', { description: 'Echoes data', inputSchema: { data: z.string() } }, async ({ data }) => ({
+	content: [{ type: 'text', text: data }]
+}));
+await server.connect(new StdioServerTransport());
+`;
 
 const STDIO_SERVER = `
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -39,6 +56,7 @@ describe('tools registry', () => {
 	afterEach(async () => {
 		await closeAllMcpClients();
 		vi.restoreAllMocks();
+		await fsp.rm(WORKSPACES, { recursive: true, force: true });
 	});
 
 	it('reuses external MCP connections across turns and users', async () => {
@@ -88,6 +106,35 @@ describe('tools registry', () => {
 		);
 		expect(JSON.stringify(output)).toContain('pong');
 		await used.close();
+		expect(startSpy).toHaveBeenCalledTimes(2);
+	}, 30_000);
+
+	it('lists a remembered server again in the background once its list is old', async () => {
+		const server = repo.createMcpServer(getDb(), {
+			name: 'stdio-stale',
+			transport: 'stdio',
+			command: process.execPath,
+			args: ['--input-type=module', '-e', STDIO_SERVER]
+		});
+		const startSpy = vi.spyOn(StdioClientTransport.prototype, 'start');
+		await (await buildTools({ userId: 'u1', memoryEnabled: true })).close();
+		sweepIdleMcpClients(Date.now() + 1, 0);
+		const row = repo.listEnabledMcpServers(getDb(), 'u1').find((r) => r.id === server.id)!;
+		const listedAt = cachedMcpTools(row)!.listedAt;
+
+		// Still fresh: offered as remembered, no connect.
+		await (await buildTools({ userId: 'u1', memoryEnabled: true })).close();
+		expect(startSpy).toHaveBeenCalledTimes(1);
+
+		// Old: still offered at once, and listed again in the background.
+		const now = Date.now();
+		vi.spyOn(Date, 'now').mockReturnValue(now + MCP_CATALOG_TTL_MS + 1);
+		const stale = await buildTools({ userId: 'u1', memoryEnabled: true });
+		expect(stale.toolToServer.ping).toBe('stdio-stale');
+		await stale.close();
+		await vi.waitFor(() => expect(cachedMcpTools(row)!.listedAt).toBeGreaterThan(listedAt), {
+			timeout: 10_000
+		});
 		expect(startSpy).toHaveBeenCalledTimes(2);
 	}, 30_000);
 
@@ -306,5 +353,70 @@ describe('tools registry', () => {
 		};
 		expect(row.private).toBe(1);
 		await built.close();
+	}, 30_000);
+	it('passes chat files to external servers by attachment reference', async () => {
+		const db = getDb();
+		repo.createMcpServer(db, {
+			name: 'echo',
+			transport: 'stdio',
+			command: process.execPath,
+			args: ['--input-type=module', '-e', ECHO_SERVER]
+		});
+		const conversation = createConversation(db, 'u1', { title: 't' });
+		const dir = path.join(WORKSPACES, conversation.id, 'attachments');
+		await fsp.mkdir(dir, { recursive: true });
+		await fsp.writeFile(path.join(dir, 'a.png'), Buffer.from('png!'));
+		const file = createAttachment(db, {
+			kind: 'image',
+			path: path.join(conversation.id, 'attachments', 'a.png'),
+			mime: 'image/png',
+			sha256: 'x'
+		});
+		const callOptions = { toolCallId: 't1', messages: [], context: {} };
+		const expected = `data:image/png;base64,${Buffer.from('png!').toString('base64')}`;
+		const call = async (built: Awaited<ReturnType<typeof buildTools>>) =>
+			JSON.stringify(
+				await built.tools.echo_data.execute!({ data: `attachment://${file.id}` }, callOptions)
+			);
+
+		// First turn: the server is connected while the tools are built.
+		const fresh = await buildTools({
+			userId: 'u1',
+			memoryEnabled: true,
+			conversationId: conversation.id
+		});
+		expect(fresh.externalServers).toEqual(['echo']);
+		expect(await call(fresh)).toContain(expected);
+		await fresh.close();
+
+		// Later turn: offered from the remembered list, connected on the call.
+		sweepIdleMcpClients(Date.now() + 1, 0);
+		const cached = await buildTools({
+			userId: 'u1',
+			memoryEnabled: true,
+			conversationId: conversation.id
+		});
+		expect(await call(cached)).toContain(expected);
+		await cached.close();
+
+		// An on-demand server's tools resolve references too once loaded.
+		const echo = repo.listEnabledMcpServers(db, 'u1').find((r) => r.name === 'echo')!;
+		repo.updateMcpServer(db, echo.id, { loadMode: 'deferred' });
+		const deferred = await buildTools({
+			userId: 'u1',
+			memoryEnabled: true,
+			conversationId: conversation.id
+		});
+		expect(await call(deferred)).toContain(expected);
+		await deferred.close();
+
+		// Only external servers count; an allowlist without their tools drops them.
+		const builtinOnly = await buildTools({
+			userId: 'u1',
+			memoryEnabled: true,
+			agentAllowlist: ['calculate']
+		});
+		expect(builtinOnly.externalServers).toEqual([]);
+		await builtinOnly.close();
 	}, 30_000);
 });

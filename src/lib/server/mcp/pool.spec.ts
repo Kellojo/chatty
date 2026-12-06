@@ -4,6 +4,25 @@ vi.resetModules();
 process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
 
+// Refresh tests hold or fail a listing; every other call lists for real.
+const listHook = vi.hoisted(() => ({
+	next: null as null | ((list: () => Promise<unknown>) => Promise<unknown>),
+	calls: 0
+}));
+vi.mock('./clientManager.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./clientManager.js')>();
+	return {
+		...actual,
+		listServerTools: (...args: Parameters<typeof actual.listServerTools>) => {
+			listHook.calls++;
+			const hook = listHook.next;
+			listHook.next = null;
+			const list = () => actual.listServerTools(...args);
+			return hook ? hook(list) : list();
+		}
+	};
+});
+
 const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
 const pool = await import('./pool.js');
 type McpServerRow = import('../db/repo/mcp-servers.js').McpServerRow;
@@ -60,14 +79,35 @@ async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
 afterEach(async () => {
 	await pool.closeAllMcpClients();
 	vi.restoreAllMocks();
+	listHook.next = null;
+	listHook.calls = 0;
 });
+
+/** A promise the test settles by hand. */
+function deferred<T = void>() {
+	let resolve!: (value: T) => void;
+	let reject!: (error: unknown) => void;
+	const promise = new Promise<T>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	return { promise, resolve, reject };
+}
+
+/** Makes the next tool listing wait until `gate` settles, then list for real (or fail). */
+function holdNextList(gate: Promise<unknown>) {
+	listHook.next = async (list) => {
+		await gate;
+		return list();
+	};
+}
 
 describe('MCP client pool', () => {
 	it('remembers tool lists past idle connections until the server is changed', async () => {
 		expect(pool.cachedMcpTools(row())).toBeUndefined();
 		(await pool.acquireMcpServer(row())).release();
 		expect(pool.sweepIdleMcpClients(Date.now() + 1, 0)).toBe(1);
-		expect(Object.keys(pool.cachedMcpTools(row()) ?? {})).toEqual(['ping']);
+		expect(Object.keys(pool.cachedMcpTools(row())?.tools ?? {})).toEqual(['ping']);
 		// Other connection settings are a different server as far as the cache goes.
 		expect(pool.cachedMcpTools(row({ args: JSON.stringify(['-e', '0']) }))).toBeUndefined();
 		pool.invalidateMcpServer('stdio-1');
@@ -153,5 +193,92 @@ describe('MCP client pool', () => {
 		await expect(pool.acquireMcpServer(row({ transport: 'builtin' }))).rejects.toThrow(
 			/not pooled/
 		);
+	});
+	describe('refreshing remembered tool lists', () => {
+		const names = () => Object.keys(pool.cachedMcpTools(row())?.tools ?? {});
+
+		it('lists the tools again on the live connection and stamps the time', async () => {
+			const startSpy = vi.spyOn(StdioClientTransport.prototype, 'start');
+			(await pool.acquireMcpServer(row())).release();
+			const before = pool.cachedMcpTools(row())!;
+			await new Promise((r) => setTimeout(r, 5));
+			await pool.refreshMcpTools(row());
+			const after = pool.cachedMcpTools(row())!;
+			expect(after.listedAt).toBeGreaterThan(before.listedAt);
+			expect(after.tools).not.toBe(before.tools);
+			expect(names()).toEqual(['ping']);
+			// Leases now hand out the refreshed list, on the same connection.
+			const lease = await pool.acquireMcpServer(row());
+			expect(lease.tools).toBe(after.tools);
+			lease.release();
+			expect(startSpy).toHaveBeenCalledTimes(1);
+		}, 30_000);
+
+		it('shares one refresh between concurrent callers', async () => {
+			(await pool.acquireMcpServer(row())).release();
+			const calls = listHook.calls;
+			const gate = deferred();
+			holdNextList(gate.promise);
+			const a = pool.refreshMcpTools(row());
+			const b = pool.refreshMcpTools(row());
+			gate.resolve();
+			await Promise.all([a, b]);
+			expect(listHook.calls - calls).toBe(1);
+		}, 30_000);
+
+		it('keeps the old list after a failure and stamps it so it waits a TTL', async () => {
+			(await pool.acquireMcpServer(row())).release();
+			const before = pool.cachedMcpTools(row())!;
+			listHook.next = async () => {
+				throw new Error('listing failed');
+			};
+			await new Promise((r) => setTimeout(r, 5));
+			await pool.refreshMcpTools(row());
+			const after = pool.cachedMcpTools(row())!;
+			expect(after.tools).toBe(before.tools);
+			expect(after.listedAt).toBeGreaterThan(before.listedAt);
+		}, 30_000);
+
+		it('drops a refresh that finishes after the server was invalidated', async () => {
+			(await pool.acquireMcpServer(row())).release();
+			const gate = deferred();
+			holdNextList(gate.promise);
+			const refresh = pool.refreshMcpTools(row());
+			await new Promise((r) => setTimeout(r, 20));
+			pool.invalidateMcpServer('stdio-1');
+			gate.resolve();
+			await refresh;
+			expect(pool.cachedMcpTools(row())).toBeUndefined();
+		}, 30_000);
+
+		it("doesn't update a connection that was dropped as broken meanwhile", async () => {
+			const lease = await pool.acquireMcpServer(row());
+			lease.release();
+			const gate = deferred();
+			holdNextList(gate.promise);
+			const refresh = pool.refreshMcpTools(row());
+			await new Promise((r) => setTimeout(r, 20));
+			const broken = await pool.acquireMcpServer(row());
+			broken.markBroken();
+			broken.release();
+			gate.resolve();
+			await refresh;
+			// The broken connection keeps the tools it was opened with.
+			expect(broken.tools).toBe(lease.tools);
+			// The next acquire reconnects and gets a fresh list.
+			const next = await pool.acquireMcpServer(row());
+			expect(next.tools).not.toBe(lease.tools);
+			next.release();
+		}, 30_000);
+
+		it('returns its lease, also when the server is backing off', async () => {
+			const dead = row({ id: 'dead', args: JSON.stringify(['-e', 'process.exit(0)']) });
+			await expect(pool.acquireMcpServer(dead)).rejects.toThrow();
+			await expect(pool.refreshMcpTools(dead)).resolves.toBeUndefined();
+			(await pool.acquireMcpServer(row())).release();
+			await pool.refreshMcpTools(row());
+			// Leases are back to zero: the sweep may close the idle connection.
+			expect(pool.sweepIdleMcpClients(Date.now() + 1, 0)).toBe(1);
+		}, 30_000);
 	});
 });

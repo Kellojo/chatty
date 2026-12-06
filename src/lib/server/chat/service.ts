@@ -103,6 +103,7 @@ import { replayHistoryTools } from '../tools/replayTools.js';
 import { resolveSkill } from '../skills/scanner.js';
 import { buildTools } from '../tools/registry.js';
 import {
+	attachmentRefsPrompt,
 	deferredToolsPrompt,
 	loadedToolsFromHistory,
 	supportsNativeToolSearch,
@@ -1175,7 +1176,9 @@ export async function runChatTurn(
 			toolNames: Object.keys(tools),
 			today: new Date()
 		});
-		toolsSection = deferredToolsPrompt(catalog);
+		toolsSection = [deferredToolsPrompt(catalog), attachmentRefsPrompt(catalog.externalServers)]
+			.filter(Boolean)
+			.join('\n\n');
 		system = [
 			promptParts.base,
 			promptParts.widgets,
