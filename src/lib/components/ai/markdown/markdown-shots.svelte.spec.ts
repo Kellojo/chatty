@@ -439,6 +439,26 @@ const STATES = [
 	'```openui\nroot = Col([Weather({"location":'
 ].join('\n');
 
+/** More loading skeletons, each the streaming fence of its own shot. */
+const STATES_LOADING: Record<string, string> = {
+	'states-chart': '```openui\nroot = Col([Chart("bar", ["Mon", "Tue"',
+	'states-map': '```openui\nroot = Col([Map([{"name": "Café A Brasileira"',
+	'states-chats': '```openui\nroot = Col([Chats([{"id": "c-1"'
+};
+
+/** A widget whose data didn't fit, inside a program that otherwise rendered. */
+const STATES_ERRORS = [
+	'Sources given as numbers instead of URLs:',
+	'',
+	'```openui\nroot = Col([Links([1, 2], "Sources")])',
+	'```',
+	'',
+	'Weather without its data:',
+	'',
+	'```openui\nroot = Col([Weather("Lisbon")])',
+	'```'
+].join('\n');
+
 const SECTIONS: Record<string, string> = {
 	tables: TABLES,
 	basics: BASICS,
@@ -447,7 +467,9 @@ const SECTIONS: Record<string, string> = {
 	'widgets-b': WIDGETS_B,
 	'widgets-c': WIDGETS_C,
 	'widgets-d': WIDGETS_D,
-	states: STATES
+	states: STATES,
+	...STATES_LOADING,
+	'states-errors': STATES_ERRORS
 };
 
 afterEach(() => {
@@ -466,6 +488,8 @@ async function shoot(name: string, el: HTMLElement, width: number) {
 	if (frame) {
 		frame.style.cssText = `position:fixed;top:0;left:0;z-index:2147483647;width:${width}px;height:4000px;border:0;`;
 	}
+	// Left-aligned: a centred column can sit past a narrower browser window and come out cropped.
+	el.style.marginLeft = '0';
 	await new Promise((r) => setTimeout(r, 1500));
 	await browserPage.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css', element: el });
 }
@@ -493,7 +517,8 @@ describe.skipIf(!SHOTS)('Markdown screenshots', () => {
 					// Same column as MessageTimeline: max-w-3xl, px-4.
 					const screen = render(Markdown, {
 						content,
-						streaming: section === 'states',
+						// The errors section is a finished reply: its widgets resolve to their error cards.
+						streaming: section.startsWith('states') && section !== 'states-errors',
 						class: 'w-full max-w-none',
 						conversationId: 'conv-shots'
 					});
