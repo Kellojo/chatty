@@ -16,6 +16,7 @@
 	import UsageTile from '$lib/components/app/usage/UsageTile.svelte';
 	import AnimatedNumber from '$lib/components/app/AnimatedNumber.svelte';
 	import {
+		distinctUsageAccounts,
 		formatApiValue,
 		mostUsedWindow,
 		remainingPercent,
@@ -80,7 +81,9 @@
 	const noCost = (p: { pricedRequests: number }) => p.pricedRequests === 0;
 
 	// ── subscriptions ──
-	const topWindow = $derived(mostUsedWindow(subs.accounts, now));
+	// The same login synced from several environments shows once (its most recent reading).
+	const accounts = $derived(distinctUsageAccounts(subs.accounts));
+	const topWindow = $derived(mostUsedWindow(accounts, now));
 	const subSeries = $derived(
 		subs.providers.map((p) => ({
 			key: p.provider,
@@ -241,7 +244,7 @@
 	</div>
 
 	<!-- Plan limits: their own full-width strip, so the chart columns below mirror each other. -->
-	{#if hasEnvironments && subs.accounts.length > 0}
+	{#if hasEnvironments && accounts.length > 0}
 		<Card.Root class="gap-3 rounded-2xl border-border/40">
 			<Card.Header>
 				<Card.Title class="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -251,7 +254,7 @@
 			</Card.Header>
 			<Card.Content>
 				<div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-8 gap-y-5">
-					{#each subs.accounts as account (account.key)}
+					{#each accounts as account (account.key)}
 						<div class="flex flex-col gap-2">
 							<span class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
 								<span
