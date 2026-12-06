@@ -233,3 +233,14 @@ export function parseEvents(code: string, viewerTimeZone?: string): EventList | 
 	}
 	return { title: str(root?.title), events, months, total: all.length, timeZone: venueZone };
 }
+
+/**
+ * Whether a list is calendar entries (from a calendar tool) rather than things to buy tickets
+ * for: most entries carry a calendar or colour. A stray `color` on a ticketed list (prices,
+ * posters, ticket status) keeps it a list of events.
+ */
+export function isCalendarList(events: readonly EventItem[]): boolean {
+	const entries = events.filter((e) => e.calendar || e.color).length;
+	const tickets = events.filter((e) => e.price || e.image || e.status).length;
+	return entries > 0 && entries > tickets;
+}

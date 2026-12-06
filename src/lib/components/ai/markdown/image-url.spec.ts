@@ -71,6 +71,14 @@ describe('autoImageUrl', () => {
 		expect(toolResultsMention(scope, 'https://cdn.example/og.jpg')).toBe(true);
 	});
 
+	it('proxies images an earlier message’s tool returned, for a re-rendered list', () => {
+		const later = { parts: [{ type: 'text', text: 'Same list again' }], earlier: [fetchPart] };
+		expect(autoImageUrl('https://cdn.example/a.png', later)).toBe(
+			proxiedImageUrl('https://cdn.example/a.png')
+		);
+		expect(autoImageUrl('https://cdn.example/a.png', { parts: [] })).toBeNull();
+	});
+
 	it('leaves everything else alone', () => {
 		// Only in the reply's own text, not a tool result.
 		expect(autoImageUrl('https://cdn.example/fake.png', scope)).toBeNull();
