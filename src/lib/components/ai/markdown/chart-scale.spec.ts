@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { niceScale } from './chart-scale.js';
+import { niceScale, zoomsIn } from './chart-scale.js';
 
 describe('niceScale', () => {
 	it('ends on a labelled tick above the highest value', () => {
@@ -25,5 +25,25 @@ describe('niceScale', () => {
 
 	it('keeps fractional ticks free of float drift', () => {
 		expect(niceScale([0.3]).ticks).toEqual([0, 0.1, 0.2, 0.3]);
+	});
+
+	it('zooms in on a narrow band when zero is left out', () => {
+		const { domain, ticks } = niceScale([82.4, 79.8, 81.1], 4, false);
+		expect(domain[0]).toBeGreaterThan(70);
+		expect(domain[0]).toBeLessThan(79.8);
+		expect(domain[1]).toBeGreaterThan(82.4);
+		expect(ticks[0]).toBe(domain[0]);
+		expect(ticks.at(-1)).toBe(domain[1]);
+	});
+});
+
+describe('zoomsIn', () => {
+	it('zooms only when values sit far from zero on one side', () => {
+		expect(zoomsIn([82.4, 79.8, 81.1])).toBe(true);
+		expect(zoomsIn([-120, -100])).toBe(true);
+		expect(zoomsIn([12, 830, 410])).toBe(false);
+		expect(zoomsIn([-5, 10])).toBe(false);
+		expect(zoomsIn([5, 5])).toBe(false);
+		expect(zoomsIn([7])).toBe(false);
 	});
 });

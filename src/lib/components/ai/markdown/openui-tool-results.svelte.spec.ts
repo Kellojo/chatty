@@ -94,7 +94,8 @@ describe('OpenUI @Tool references', () => {
 			.toBeInTheDocument();
 		expect(screen.container.querySelector('[data-openui-error]')).not.toBeNull();
 		expect(screen.container.textContent).not.toContain('@Tool threw');
-		expect(screen.container.textContent).not.toContain('Could not render');
+		// One error card, the program's, naming the widget: not also the widget's own.
+		expect(screen.container.textContent?.split('Could not render').length).toBe(2);
 	});
 
 	it('leads the warning row with the missing result’s cause', async () => {
@@ -135,7 +136,8 @@ describe('OpenUI @Tool references', () => {
 			.element(screen.getByText('The “get_weather” tool wasn’t called in this reply.'))
 			.toBeInTheDocument();
 		expect(screen.container.textContent).not.toContain('Loading weather…');
-		expect(screen.container.textContent).not.toContain('Could not render');
+		// One error card, the program's, naming the widget: not also the widget's own.
+		expect(screen.container.textContent?.split('Could not render').length).toBe(2);
 	});
 
 	it('collects the reply’s memory writes into a bare Memory()', async () => {

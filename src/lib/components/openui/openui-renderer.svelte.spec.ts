@@ -89,18 +89,25 @@ describe('OpenUIRenderer', () => {
 
 	it('explains a program that renders nothing, with its source', async () => {
 		const screen = render(OpenUIRenderer, { source: 'root = Foo(1)' });
-		await expect.element(screen.getByText('This UI couldn’t be displayed')).toBeInTheDocument();
+		await expect
+			.element(screen.getByText('Could not render this part of the reply'))
+			.toBeInTheDocument();
 		await expect
 			.element(screen.getByText('Foo isn’t a component this chat can show.'))
 			.toBeInTheDocument();
-		await expect.element(screen.getByText('Show source')).toBeInTheDocument();
+		await expect.element(screen.getByText('Show details')).toBeInTheDocument();
+		expect(screen.container.querySelector('[data-openui-source]')?.textContent).toBe(
+			'root = Foo(1)'
+		);
 		expect(screen.container.textContent).not.toContain('raw data');
 		expect(screen.container.textContent).not.toContain('widget couldn’t read');
 	});
 
 	it('shows text that is not a program as an error without a fallback', async () => {
 		const screen = render(OpenUIRenderer, { source: 'this is not openui-lang' });
-		await expect.element(screen.getByText('This UI couldn’t be displayed')).toBeInTheDocument();
+		await expect
+			.element(screen.getByText('Could not render this part of the reply'))
+			.toBeInTheDocument();
 	});
 
 	it('says what failed first in a collapsed warning row', async () => {
@@ -142,7 +149,7 @@ describe('OpenUIRenderer', () => {
 		const items = [...details.querySelectorAll('[data-openui-issue-text]')].map(
 			(el) => el.textContent
 		);
-		expect(items).toEqual(['Slider got the wrong kind of value for its value.']);
+		expect(items).toEqual(['Slider expects its value to be a number, but got text.']);
 	});
 
 	it('shows a bare text child as Text', async () => {
@@ -201,9 +208,8 @@ describe('OpenUIRenderer', () => {
 		const screen = render(OpenUIRenderer, { source });
 		const card = screen.container.querySelector<HTMLElement>('[data-openui-error]')!;
 		await expect.element(card).toBeInTheDocument();
-		expect(card.getAttribute('role')).toBe('note');
-		expect(card.querySelector('[data-openui-error-summary]')?.textContent?.trim()).toBe(
-			'2 problems'
+		expect(card.querySelector('[data-widget-error-reason]')?.textContent?.trim()).toBe(
+			'Foo isn’t a component this chat can show. And 1 more.'
 		);
 		const items = [...card.querySelectorAll('[data-openui-issue-text]')].map(
 			(el) => el.textContent
@@ -216,6 +222,17 @@ describe('OpenUIRenderer', () => {
 			(el) => el.textContent
 		);
 		expect(lines).toEqual(['foo = Foo(1)', 'root = Col([foo, Bar(2)])']);
+	});
+
+	it('reports a widget’s unreadable data on its own card only, with the reason', async () => {
+		const screen = render(OpenUIRenderer, {
+			source: 'root = Col([Text("Kept"), Links([1, 2], "Sources")])'
+		});
+		await expect.element(screen.getByText('Could not render sources')).toBeInTheDocument();
+		expect(screen.container.querySelector('[data-widget-error-reason]')?.textContent).toBe(
+			'Links expects each of its urls to be text, but got a number.'
+		);
+		expect(screen.container.querySelector('[data-openui-issues]')).toBeNull();
 	});
 
 	it('names the problem count in the warning row’s accessible name', async () => {

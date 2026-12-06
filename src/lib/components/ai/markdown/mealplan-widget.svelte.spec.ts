@@ -42,10 +42,16 @@ describe('MealplanWidget', () => {
 			]
 		});
 		await expect.element(screen.getByText('This week')).toBeInTheDocument();
-		await expect.element(screen.getByText('2 meals · 1,110 kcal')).toBeInTheDocument();
+		await expect
+			.element(screen.getByText('2 meals · 2 days planned · 1,110 kcal'))
+			.toBeInTheDocument();
 		await expect.element(screen.getByText('Butter Chicken')).toBeInTheDocument();
 		await expect.element(screen.getByText(/Monday, November 9, Today/)).toBeInTheDocument();
-		expect(screen.getByText('Nothing planned', { exact: true }).elements()).toHaveLength(5);
+		// The five empty days after the plan fold into a single row.
+		expect(screen.getByText('Nothing planned', { exact: true }).elements()).toHaveLength(1);
+		await expect
+			.element(screen.getByText(/to Sunday, November 15: nothing planned/))
+			.toBeInTheDocument();
 	});
 
 	it('says so when nothing is planned', async () => {

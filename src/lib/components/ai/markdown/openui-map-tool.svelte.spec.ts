@@ -80,6 +80,7 @@ describe('Map(@Tool("search_places"))', () => {
 		await expect
 			.element(screen.getByText('The “search_places” tool wasn’t called in this reply.'))
 			.toBeInTheDocument();
-		expect(screen.container.textContent).not.toContain('Could not render');
+		// One error card, the program's, naming the widget: not also the widget's own.
+		expect(screen.container.textContent?.split('Could not render').length).toBe(2);
 	});
 });

@@ -4,6 +4,7 @@
 	import { getOpenUIRuntime } from '../context.js';
 	import { isPendingToolResult } from '$lib/openui/tool-results.js';
 	import { payload } from './values.js';
+	import { setWidgetIssue } from '$lib/components/ai/markdown/widget-issue.js';
 
 	/**
 	 * Shows one of the app's rich widgets (weather, map, events, …) for an
@@ -29,6 +30,13 @@
 	} = $props();
 
 	const runtime = getOpenUIRuntime();
+	// A widget that can't read its data says why in its own card, instead of the warning row too.
+	setWidgetIssue({
+		get reason() {
+			return runtime.issueFor(node);
+		},
+		claim: () => runtime.claimIssue(node)
+	});
 	const json = $derived(code ?? payload(node.props, keys ?? []));
 	// An `@Tool(…)` whose result may still arrive: the widget shows its loading state.
 	const waiting = $derived(pending || Object.values(node.props).some(isPendingToolResult));

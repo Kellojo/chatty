@@ -5,7 +5,7 @@
  * few friendlier aliases (`name`, `image`, `minutes`, `url`).
  */
 
-import { inlineImageUrl } from './image-url.js';
+import { inlineImageUrl, normalizeImageUrl } from './image-url.js';
 
 export const SLOTS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -16,6 +16,11 @@ export type Meal = {
 	slot: Slot;
 	name: string;
 	recipeId: string | null;
+	/**
+	 * An inline `data:image/` URI, or a remote http(s) URL as the payload wrote it.
+	 * The widget loads a remote one only via the image proxy, and only when this
+	 * reply's tool results returned it (see `autoImageUrl`).
+	 */
 	image: string | null;
 	url: string | null;
 	servings: number | null;
@@ -76,6 +81,11 @@ function slotOf(v: unknown): Slot | null {
 	return SLOTS.find((slot) => slot.toLowerCase() === s) ?? null;
 }
 
+function imageOf(v: unknown): string | null {
+	const s = typeof v === 'string' ? v.trim() : '';
+	return inlineImageUrl(s) ?? (normalizeImageUrl(s) ? s : null);
+}
+
 function webUrl(v: unknown): string | null {
 	const s = str(v);
 	return s && URL.canParse(s) && /^https?:$/.test(new URL(s).protocol) ? new URL(s).href : null;
@@ -95,7 +105,7 @@ function parseMeal(v: unknown, i: number): Meal | null {
 		slot,
 		name,
 		recipeId: str(m.recipeId),
-		image: inlineImageUrl(m.recipeImage ?? m.image),
+		image: imageOf(m.recipeImage ?? m.image),
 		url: webUrl(m.url ?? m.recipeUrl),
 		servings: num(m.servings),
 		calories: num(m.calories),

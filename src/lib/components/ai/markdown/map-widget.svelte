@@ -470,13 +470,33 @@
 	});
 </script>
 
+<!-- While loading: the map's area with a few faint pins, then the start of its list. -->
+{#snippet skeleton()}
+	<div class="relative h-52 shrink-0">
+		{#each [[22, 38], [48, 62], [70, 30]] as [x, y], i (i)}
+			<div class="absolute -translate-x-1/2 -translate-y-full" style:left="{x}%" style:top="{y}%">
+				<MapPinIcon class="size-5 text-muted-foreground/60" />
+			</div>
+		{/each}
+	</div>
+	<div class="flex flex-col gap-3 border-t border-border/60 p-4">
+		{#each [55, 40] as w, i (i)}
+			<div class="flex items-center gap-3">
+				<div class="widget-bone size-6 shrink-0 rounded-full"></div>
+				<div class="widget-bone h-2.5 rounded-full" style:width="{w}%"></div>
+			</div>
+		{/each}
+	</div>
+{/snippet}
+
 <WidgetCard
 	icon={MapPinIcon}
 	class="map-widget @container"
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading map…"
 	errorLabel="Could not render map"
-	skeletonClass="h-64 md:h-80"
+	skeletonClass="h-80 p-0 gap-0"
+	{skeleton}
 	raw={code}
 	title={data?.title ?? 'Map'}
 	meta={`${markers.length} ${data?.route ? 'stop' : 'place'}${markers.length === 1 ? '' : 's'}`}
