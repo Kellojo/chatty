@@ -76,7 +76,8 @@ describe('CalcWidget', () => {
 			}),
 			isIncomplete: false
 		});
-		await expect.element(screen.getByText('Statistics · 4 values')).toBeInTheDocument();
+		await expect.element(screen.getByText('Statistics', { exact: true })).toBeInTheDocument();
+		await expect.element(screen.getByText('4 values')).toBeInTheDocument();
 		await expect.element(screen.getByText('Median', { exact: true })).toBeInTheDocument();
 		await expect.element(screen.getByText('IQR', { exact: true })).toBeInTheDocument();
 		await expect.element(screen.getByRole('button', { name: 'Copy summary' })).toBeInTheDocument();

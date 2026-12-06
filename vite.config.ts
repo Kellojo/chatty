@@ -76,6 +76,9 @@ export default defineConfig(({ mode }) => {
 						// audio elements (for Safari) with a silent data: WAV.
 						'media-src': ['self', 'data:', 'blob:'],
 						'connect-src': ['self'],
+						// The OpenUI YouTube component embeds the privacy-enhanced player,
+						// and only after the user clicks play.
+						'frame-src': ['self', 'https://www.youtube-nocookie.com'],
 						'worker-src': ['self'],
 						'manifest-src': ['self'],
 						'object-src': ['none'],

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
 import { rememberSourceSite } from '../../db/repo/source-sites.js';
+import { rememberToolImages } from '../../db/repo/tool-images.js';
 import { createLogger } from '../../logger.js';
 import { readBodyLimited } from '../../net/readBody.js';
 import { safeFetch } from '../../net/safeFetch.js';
@@ -26,7 +27,7 @@ const MAX_EVENTS = 25;
 
 /**
  * A page's source card. Tools hand cards to the chat in `structuredContent.sources`
- * (which the model never sees); the ```links widget fills cited URLs in from them.
+ * (which the model never sees); the Links card fills cited URLs in from them.
  */
 export type PageMeta = {
 	url: string;
@@ -557,6 +558,31 @@ export function rememberSource(userId: string, card: PageMeta): void {
 	}
 }
 
+/** Most image URLs recorded from one tool result. */
+const MAX_RECORDED_IMAGES = 100;
+
+/** Markdown image targets: an http(s) URL, allowing one level of balanced parentheses. */
+const MARKDOWN_IMAGE = /!\[[^\]\n]*\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/gi;
+
+/** The http(s) image URLs of the `![alt](url)` images in `markdown`, in order, without repeats. */
+export function markdownImageUrls(markdown: string): string[] {
+	return [...new Set([...markdown.matchAll(MARKDOWN_IMAGE)].map((m) => m[1]))];
+}
+
+/**
+ * Lets /api/image show these images (a tool returned them, so the model can't have put
+ * chat data into them) without a click. Recording never fails the tool.
+ */
+export function rememberImages(userId: string, urls: Iterable<string | null | undefined>): void {
+	try {
+		rememberToolImages(getDb(), userId, [...urls].slice(0, MAX_RECORDED_IMAGES));
+	} catch (e) {
+		log.warn('Recording tool images failed:', {
+			error: e instanceof Error ? e.message : String(e)
+		});
+	}
+}
+
 export function createWebfetchServer(ctx?: CallerContext): McpServer {
 	const server = new McpServer({ name: 'ai-chat-webfetch', version: '0.1.0' });
 	server.registerTool(
@@ -564,12 +590,13 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 		{
 			description:
 				'Fetch a URL as text. HTML pages come as markdown (default) or plain text of their main ' +
-				'content, or as raw html; events the page declares in structured data are listed first. ' +
+				'content, or as raw html; events the page declares in structured data are listed first ' +
+				'(on an Events card, an event may also carry lineup[], doors and category). ' +
 				`Returns up to max_length characters (default ${DEFAULT_MAX_CHARS}); a longer page says ` +
 				'which start_index continues it. ' +
 				'Text responses only: save PDFs, images and other binary files to the workspace with fs_curl. ' +
 				'To cite fetched pages, cite inline as [1], [2]… and end your answer with a ' +
-				'```links block of {"links":[{"url":"…"}, …]} (the pages’ URLs, in citation order).',
+				'```openui block `root = Col([Links(["url", …])])` (the pages’ URLs, in citation order).',
 			inputSchema: {
 				url: z.string(),
 				format: z.enum(['markdown', 'text', 'html']).optional(),
@@ -623,7 +650,11 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 				return binaryError('binary (no content type)');
 			}
 			const body = limited.body.toString('utf-8');
-			if (!/text\/html|application\/xhtml/i.test(mime)) return text(show(body, limited.truncated));
+			if (!/text\/html|application\/xhtml/i.test(mime)) {
+				const shown = show(body, limited.truncated);
+				if (ctx) rememberImages(ctx.userId, markdownImageUrls(shown));
+				return text(shown);
+			}
 			const pageUrl = res.url || url;
 			let page: string;
 			if (fmt === 'html') {
@@ -635,11 +666,16 @@ export function createWebfetchServer(ctx?: CallerContext): McpServer {
 				page = events ? `${events}\n\n---\n\n${converted}` : converted;
 			}
 			const card = extractPageMeta(body, pageUrl);
-			if (ctx) rememberSource(ctx.userId, card);
-			// The card is for the chat's ```links widget only: the model gets `content`.
+			const shown = show(page, limited.truncated);
+			if (ctx) {
+				rememberSource(ctx.userId, card);
+				// The page's preview image and the images in the part the model sees.
+				rememberImages(ctx.userId, [card.image, ...markdownImageUrls(shown)]);
+			}
+			// The card is for the chat's Links card only: the model gets `content`.
 			const sources = pageUrl === url ? [card] : [card, { ...card, url }];
 			return {
-				content: [{ type: 'text', text: show(page, limited.truncated) }],
+				content: [{ type: 'text', text: shown }],
 				structuredContent: { sources }
 			};
 		}

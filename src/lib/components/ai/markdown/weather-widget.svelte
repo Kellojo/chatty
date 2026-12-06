@@ -17,7 +17,6 @@
 	import NavigationIcon from '@lucide/svelte/icons/navigation-2';
 	import UmbrellaIcon from '@lucide/svelte/icons/umbrella';
 	import ThermometerIcon from '@lucide/svelte/icons/thermometer';
-	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import type { Component, Snippet } from 'svelte';
 	import WidgetCard from './widget-card.svelte';
 	import { mode } from 'mode-watcher';
@@ -145,14 +144,18 @@
 		'radial-gradient(50% 65% at 86% 42%, oklch(0.93 0.11 85 / 0.32), transparent 70%), linear-gradient(160deg, oklch(0.5 0.14 50), oklch(0.4 0.13 30))';
 
 	// Small-icon tints for the forecast rows, readable on the card surface in both themes.
+	// Two accents only, sun and wet; the wet blue is the temperature bars' cool hue, so the
+	// forecast shows one blue. The rest stay neutral.
+	const SUN = 'text-amber-500 dark:text-amber-400';
+	const WET = 'text-[oklch(0.55_0.11_242)] dark:text-[oklch(0.76_0.1_242)]';
 	const SKY_TINT: Record<Sky, string> = {
-		clear: 'text-amber-500 dark:text-amber-400',
-		partly: 'text-amber-500 dark:text-amber-300',
-		cloudy: 'text-slate-500 dark:text-slate-400',
-		fog: 'text-slate-500 dark:text-slate-400',
-		rain: 'text-sky-600 dark:text-sky-400',
-		snow: 'text-cyan-600 dark:text-cyan-300',
-		storm: 'text-violet-600 dark:text-violet-400'
+		clear: SUN,
+		partly: SUN,
+		cloudy: 'text-muted-foreground',
+		fog: 'text-muted-foreground',
+		rain: WET,
+		snow: WET,
+		storm: WET
 	};
 
 	/** Whole number with a typographic minus (U+2212) rather than a hyphen. */
@@ -187,20 +190,18 @@
 	}
 
 	// Map temperature (°C) to a color, interpolated in OKLCH between curated
-	// keyframes: violet-blue -> blue -> cyan -> teal -> yellow -> amber -> orange -> red.
-	// Chroma stays moderate so neighbouring bars read as one calm family.
+	// keyframes: two families only, cool blues and warm ambers, meeting through a
+	// near-neutral at ~15°C so no greens or violets creep in between.
 	const TEMP_STOPS: Array<{ t: number; l: number; c: number; h: number }> = [
-		{ t: -15, l: 0.58, c: 0.15, h: 290 }, // bitter
-		{ t: -8, l: 0.62, c: 0.14, h: 268 }, // frigid
-		{ t: -3, l: 0.68, c: 0.12, h: 245 }, // freezing
-		{ t: 2, l: 0.74, c: 0.1, h: 222 }, // icy
-		{ t: 8, l: 0.76, c: 0.1, h: 205 }, // cold
-		{ t: 13, l: 0.76, c: 0.11, h: 200 }, // cool
-		{ t: 19, l: 0.8, c: 0.13, h: 150 }, // mild
-		{ t: 23, l: 0.84, c: 0.15, h: 75 }, // warm
-		{ t: 28, l: 0.76, c: 0.16, h: 65 }, // hot
-		{ t: 34, l: 0.68, c: 0.18, h: 42 }, // very hot
-		{ t: 42, l: 0.6, c: 0.19, h: 25 } // scorching
+		// The cool half shares the rain chance's blue (WET, hue 242) so the forecast has one blue.
+		{ t: -15, l: 0.58, c: 0.15, h: 248 }, // bitter
+		{ t: -3, l: 0.66, c: 0.14, h: 242 }, // freezing
+		{ t: 8, l: 0.74, c: 0.11, h: 242 }, // cold
+		{ t: 14, l: 0.79, c: 0.06, h: 242 }, // cool, fading out
+		{ t: 16, l: 0.81, c: 0.05, h: 85 }, // mild, fading in
+		{ t: 23, l: 0.8, c: 0.13, h: 75 }, // warm
+		{ t: 30, l: 0.72, c: 0.16, h: 55 }, // hot
+		{ t: 42, l: 0.63, c: 0.18, h: 35 } // scorching
 	];
 
 	// Light surfaces need a deeper ramp so the bars keep contrast against the track.
@@ -261,6 +262,9 @@
 	const region = $derived(
 		[loc?.admin1, loc?.country].filter((v) => v && v !== loc?.name).join(', ') || null
 	);
+	// Header: the location (with its region) as the subtitle, the units at the right.
+	const locationLine = $derived([place, region].filter(Boolean).join(', ') || null);
+	const unitsLine = $derived(`${tempUnit} · ${windUnit}`);
 
 	// Shared scale for the forecast range bars: the whole week on one axis.
 	const range = $derived.by(() => {
@@ -280,24 +284,28 @@
 
 {#snippet stat(icon: Component, label: string, value: string, extra?: Snippet)}
 	{@const Icon = icon}
+	<!-- Label above value, two per row even on phones; a long label wraps instead of truncating. -->
 	<div
-		class="flex min-w-0 flex-col gap-1 rounded-xl bg-white/10 px-3 py-2.5 ring-1 ring-white/20 backdrop-blur-md ring-inset"
+		class="flex min-w-0 flex-col items-start gap-1 rounded-xl bg-white/10 px-2.5 py-2 ring-1 ring-white/20 backdrop-blur-md ring-inset @[22rem]:px-3 @[22rem]:py-2.5"
 	>
-		<span
-			class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-white/90 uppercase"
-		>
+		<span class="flex min-w-0 items-center gap-1.5 text-xs leading-4 font-medium text-white/90">
 			<Icon class="size-3.5 shrink-0" aria-hidden="true" />
-			<span class="truncate">{label}</span>
+			<span class="min-w-0 break-words">{label}</span>
 		</span>
-		<span class="flex items-center gap-1.5 text-base font-semibold text-white tabular-nums">
-			{value}
+		<span
+			class="flex flex-wrap items-center gap-x-1.5 text-base font-semibold text-white tabular-nums"
+		>
+			<span class="whitespace-nowrap">{value}</span>
 			{@render extra?.()}
 		</span>
 	</div>
 {/snippet}
 
 <WidgetCard
-	icon={MapPinIcon}
+	icon={CloudSunIcon}
+	title={data ? 'Weather' : null}
+	subtitle={locationLine}
+	meta={unitsLine}
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading weather…"
 	errorLabel="Could not render weather"
@@ -315,19 +323,7 @@
 				: SKY_BG[cond.sky][night ? 'night' : 'day']}
 		<!-- Hero: the current conditions on a sky that matches them -->
 		<div class="relative isolate overflow-hidden text-white" style="background: {bg}">
-			<div class="flex min-w-0 flex-col px-5 pt-4">
-				{#if place}
-					<h3 class="flex min-w-0 items-center gap-1.5 text-base font-semibold" title={place}>
-						<MapPinIcon class="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
-						<span class="truncate">{place}</span>
-					</h3>
-				{/if}
-				{#if region}
-					<p class="truncate pl-5 text-xs text-white/80" title={region}>{region}</p>
-				{/if}
-			</div>
-
-			<div class="flex items-center justify-between gap-4 px-5 pt-2 pb-4">
+			<div class="flex items-center justify-between gap-4 px-5 pt-4 pb-4">
 				<div class="flex min-w-0 flex-col">
 					<div class="flex items-start [text-shadow:0_2px_12px_rgb(0_0_0/0.18)]">
 						<span
@@ -380,7 +376,7 @@
 					{@const nowTemp = isToday && num(cur?.temp) ? cur.temp : null}
 					<li
 						class="grid grid-cols-[2.75rem_2.5rem_2.25rem_1fr_2.25rem] items-center gap-x-2 rounded-xl px-2.5 py-2 @md:grid-cols-[4rem_5rem_2.5rem_1fr_2.5rem] @md:gap-x-3 @md:px-3 {isToday
-							? 'bg-muted/60 dark:bg-white/[0.06]'
+							? 'bg-muted/40 dark:bg-white/[0.04]'
 							: ''}"
 					>
 						<span
@@ -396,7 +392,7 @@
 								aria-label={dc.label}
 							/>
 							<span
-								class="flex items-center gap-0.5 text-[11px] leading-none font-medium text-sky-700 tabular-nums @md:text-xs dark:text-sky-400 {rain
+								class="flex items-center gap-0.5 text-[11px] leading-none font-medium tabular-nums @md:text-xs {WET} {rain
 									? ''
 									: 'invisible'}"
 								aria-hidden={!rain}
@@ -420,7 +416,7 @@
 								></span>
 								{#if nowTemp !== null}
 									<span
-										class="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground shadow-[0_0_0_3px_rgb(0_0_0/0.15)] ring-2 ring-white dark:shadow-none dark:ring-muted"
+										class="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card"
 										style="left: clamp(5px, {pos(nowTemp)}%, calc(100% - 5px))"
 									></span>
 								{/if}
@@ -440,7 +436,7 @@
 
 {#snippet windArrow()}
 	{#if num(cur?.windDir)}
-		<span class="flex items-center gap-1 text-xs font-medium text-white/80">
+		<span class="flex items-center gap-1 text-xs font-medium whitespace-nowrap text-white/80">
 			<NavigationIcon
 				class="size-3"
 				style="transform: rotate({(cur.windDir + 180) % 360}deg)"

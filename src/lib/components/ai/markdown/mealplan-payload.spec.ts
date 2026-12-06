@@ -87,4 +87,9 @@ describe('mealplan-payload', () => {
 		);
 		expect(empty?.total).toBe(0);
 	});
+
+	it('keeps a meal without a name under a stand-in', () => {
+		const plan = parseMealPlan(JSON.stringify([{ date: '2026-11-09', slot: 'Dinner' }]));
+		expect(plan?.days[0].meals[0].name).toBe('Untitled meal');
+	});
 });

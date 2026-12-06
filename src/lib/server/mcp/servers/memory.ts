@@ -103,7 +103,7 @@ const NOT_FOUND = 'concept not found';
 const ALREADY_EXISTS = 'concept already exists';
 const INVALID_PATH = 'invalid concept path';
 
-/** A one-line plain-text preview of a concept for the ```memory widget. */
+/** A one-line plain-text preview of a concept for the Memory card. */
 export function memorySnippet(description: string | undefined, body: string): string {
 	const source = description?.trim() || body;
 	const plain = source
@@ -120,8 +120,8 @@ export function memorySnippet(description: string | undefined, body: string): st
 }
 
 /**
- * The tool result, plus the item the ```memory chat widget renders, so the
- * model can paste it into the fence verbatim.
+ * The tool result, plus the item the chat's Memory card renders (a bare
+ * `Memory()` collects the reply's items itself).
  */
 function written(
 	action: 'created' | 'updated' | 'deleted',
@@ -145,8 +145,8 @@ function written(
 
 /** Widget instructions, given once (create_concept); the other writes point at them. */
 const FENCE_HINT =
-	'To show what was remembered, end your reply with a ```memory block of {"items":[…]}: the returned items of all memory writes this turn, verbatim.';
-const SAME_ITEM = 'Returns a ```memory item (see create_concept).';
+	'To show what was remembered, end your reply with ```openui `root = Col([Memory()])` (all memory writes this turn).';
+const SAME_ITEM = 'Returns a Memory card item (see create_concept).';
 const pathSchema = z
 	.string()
 	.describe('Concept path, e.g. "people/john.md" (".md" is appended automatically if missing)');

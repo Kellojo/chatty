@@ -45,19 +45,33 @@
 	});
 </script>
 
+<!-- In an OpenUI Card the chart is a section of it (the bridge drops its frame): no hairlines,
+     and under the Card's own title no second header line — just the chart's own title, if it
+     has one, as a plain subheading without the icon chip. -->
 <WidgetCard
+	class={[
+		'in-data-openui-card:border-t-0 in-data-openui-card:[&>header]:border-b-0 in-data-openui-card:[&>header]:pt-0',
+		'in-data-openui-card-titled:[&>header>[aria-hidden]]:hidden',
+		'in-data-openui-card-titled:[&>header_h3]:font-medium in-data-openui-card-titled:[&>header_h3]:text-muted-foreground in-data-openui-card-titled:[&>header>div]:min-h-0',
+		data && !data.title && 'in-data-openui-card-titled:[&>header]:hidden'
+	]
+		.filter(Boolean)
+		.join(' ')}
 	icon={data ? TYPE_ICON[data.type] : ChartColumnIcon}
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading chart…"
 	errorLabel="Could not render chart"
-	skeletonClass="h-64"
+	skeletonClass="h-55"
 	raw={code}
 	title={data?.title ?? (data ? TYPE_LABEL[data.type] : null)}
 >
 	{#if data}
 		<!-- layerchart is heavy; load it only once a chart is shown. -->
 		{#await import('./chart-widget-chart.svelte')}
-			<div class="h-64 animate-pulse px-4 pt-4 pb-3"></div>
+			<!-- Same box as a typical chart: the padding around a 220px (h-55) plot. -->
+			<div class="px-4 pt-4 pb-3">
+				<div class="h-55 animate-pulse rounded-xl bg-muted/40 motion-reduce:animate-none"></div>
+			</div>
 		{:then { default: ChartView }}
 			<ChartView {data} />
 		{:catch}

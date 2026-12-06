@@ -1,3 +1,7 @@
+import { DEFAULT_OPENUI_TIER, type OpenUITier } from '$lib/openui/tier.js';
+
+export { OPENUI_TIERS, type OpenUITier } from '$lib/openui/tier.js';
+
 export const THEMES = ['light', 'dark', 'system'] as const;
 
 export type Theme = (typeof THEMES)[number];
@@ -85,6 +89,12 @@ export interface UserSettings {
 	 * is trusted with it). Coding tasks are never private.
 	 */
 	privateByDefault: boolean;
+	/**
+	 * How much interactive UI (OpenUI) the assistant is taught: `essential`
+	 * keeps the prompt small for local models, `full` lists every component and
+	 * function. Replies render either way.
+	 */
+	openuiTier: OpenUITier;
 }
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
@@ -99,5 +109,6 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
 	pushTriggers: DEFAULT_NOTIFICATION_TRIGGERS,
 	speechVolume: 1,
 	strictMemoryPrivacy: false,
-	privateByDefault: false
+	privateByDefault: false,
+	openuiTier: DEFAULT_OPENUI_TIER
 };

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationRow } from '../db/repo/conversations.js';
 import { BASE_PROMPT, buildSystemPrompt, todayLine } from './systemPrompt.js';
-import { widgetsPrompt } from './widgets.js';
+import { openuiPrompt } from './openui.js';
 
 // Without tool names only the always-on widgets are listed.
-const widgets = widgetsPrompt();
+const widgets = openuiPrompt();
 const basePrompt = `${BASE_PROMPT}
 
 ${widgets}`;
@@ -84,5 +84,16 @@ describe('todayLine', () => {
 			today: new Date('2026-11-21T12:00:00Z')
 		});
 		expect(result).toMatch(/\n\nToday is Saturday, 21 November 2026 \([^)]+\)\.\n\nbe brief$/);
+	});
+
+	it("teaches the interactive UI at the user's tier", async () => {
+		const conv = makeConv();
+		expect(await buildSystemPrompt(conv, { openuiTier: 'essential' })).toBe(basePrompt);
+		const full = await buildSystemPrompt(conv, { openuiTier: 'full' });
+		expect(full).toBe(`${BASE_PROMPT}
+
+${openuiPrompt([], { tier: 'full' })}`);
+		expect(full).toContain('@GroupBy(');
+		expect(basePrompt).not.toContain('@GroupBy(');
 	});
 });

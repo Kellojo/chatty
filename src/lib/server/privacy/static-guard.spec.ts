@@ -43,6 +43,7 @@ const FETCH_FILES: Record<string, string> = {
 	'lib/server/t3/client.ts': 'coding chats are never private',
 	'lib/server/net/safeFetch.ts': 'the guarded fetch itself',
 	'lib/server/net/favicon.ts': 'site icons only, no chat content',
+	'lib/server/net/remote-image.ts': 'images tool results returned, no chat content',
 	'lib/server/mcp/servers/weather.ts': 'a tool; tools are not restricted',
 	'lib/server/mcp/servers/webfetch.ts': 'a tool; tools are not restricted',
 	'lib/server/mcp/servers/fs.ts': 'fs_curl, a tool; tools are not restricted',

@@ -78,7 +78,10 @@ describe('events-payload', () => {
 
 	it('rejects payloads without a usable event', () => {
 		expect(parseEvents('nope')).toBeNull();
-		expect(parseEvents('[]')).toBeNull();
 		expect(parseEvents(JSON.stringify([{ title: 'No date' }]))).toBeNull();
+	});
+
+	it('keeps an empty list as an empty answer', () => {
+		expect(parseEvents('[]')).toMatchObject({ events: [], months: [], total: 0 });
 	});
 });

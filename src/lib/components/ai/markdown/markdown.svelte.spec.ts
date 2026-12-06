@@ -8,6 +8,27 @@ const tokenColors = (container: HTMLElement) =>
 		.map((span) => span.style.color)
 		.filter(Boolean);
 
+/** Every src an <img> in the document gets from now on, even one that is gone again. */
+function watchImageSources(): Set<string> {
+	const seen = new Set<string>();
+	const note = (node: Node) => {
+		if (node instanceof HTMLImageElement) seen.add(node.getAttribute('src') ?? '');
+		if (node instanceof Element) node.querySelectorAll('img').forEach(note);
+	};
+	new MutationObserver((records) => {
+		for (const r of records) {
+			if (r.type === 'attributes') note(r.target);
+			r.addedNodes.forEach(note);
+		}
+	}).observe(document.body, {
+		subtree: true,
+		childList: true,
+		attributes: true,
+		attributeFilter: ['src']
+	});
+	return seen;
+}
+
 describe('Markdown', () => {
 	it('highlights code blocks', async () => {
 		const content = '```ts\nconst answer: number = 42;\n```';
@@ -60,6 +81,37 @@ describe('Markdown', () => {
 		expect(screen.container.textContent).toContain('Image blocked: leak');
 	});
 
+	// An image a tool returned can't carry chat data: it loads through the image proxy.
+	it('loads images from the reply’s tool results through the proxy, and blocks the rest', async () => {
+		const photo = 'https://cdn.example/md-photo.png';
+		const toolResults = {
+			parts: [
+				{
+					type: 'dynamic-tool',
+					toolName: 'fetch',
+					state: 'output-available',
+					output: { content: [{ type: 'text', text: `![Photo](${photo})` }] }
+				}
+			]
+		};
+		const content = `![photo](${photo})
+
+![leak](https://cdn.example/md-photo.png?d=secret)`;
+		const seen = watchImageSources();
+		const screen = render(Markdown, { content, streaming: false, toolResults });
+		const proxied = `/api/image?url=${encodeURIComponent(photo)}`;
+		const img = () => screen.container.querySelector<HTMLImageElement>('img[alt="photo"]');
+		await expect.poll(() => seen.has(proxied)).toBe(true);
+		expect(screen.container.textContent).toContain('Image blocked: leak');
+		expect(
+			[...screen.container.querySelectorAll('img')].some((i) => i.src.includes('d=secret'))
+		).toBe(false);
+		// When the proxy refuses (a URL it has no record of), the image counts as blocked.
+		// (The test server has no proxy; fail the request now if it hasn't failed yet.)
+		if (img()?.getAttribute('src') === proxied) img()!.dispatchEvent(new Event('error'));
+		await expect.element(screen.getByText('[Image blocked: photo]')).toBeInTheDocument();
+	});
+
 	it('renders math with KaTeX', async () => {
 		const screen = render(Markdown, { content: '$$x^2$$', streaming: false });
 		await expect.poll(() => screen.container.querySelector('.katex')).not.toBeNull();
@@ -68,9 +120,32 @@ describe('Markdown', () => {
 	// Without isAnimating, Streamdown treats an unclosed fence as finished and
 	// the widget flashed "Could not render" until the reply completed.
 	it('shows a widget loading state while its fence is still streaming', async () => {
-		const screen = render(Markdown, { content: '```weather\n{"location":', streaming: true });
+		const screen = render(Markdown, {
+			content: '```openui\nroot = Col([Weather({"location":',
+			streaming: true
+		});
 		await expect.element(screen.getByText('Loading weather…')).toBeInTheDocument();
 		expect(screen.container.textContent).not.toContain('Could not render');
+	});
+
+	it('renders ```openui fences as UI', async () => {
+		const screen = render(Markdown, {
+			content: 'Here:\n\n```openui\nroot = Col([Stat("Users", 42)])\n```',
+			streaming: false
+		});
+		await expect.element(screen.getByText('Users')).toBeInTheDocument();
+		await expect.element(screen.getByText('42')).toBeInTheDocument();
+	});
+
+	it('shows legacy JSON widget fences as plain code', async () => {
+		const screen = render(Markdown, {
+			content: '```weather\n{"location":{"name":"Lisbon"}}\n```',
+			streaming: false
+		});
+		await expect
+			.poll(() => screen.container.querySelector('[data-streamdown="code-block-body"]'))
+			.not.toBeNull();
+		expect(screen.container.textContent).toContain('Lisbon');
 	});
 
 	it('keeps links in table cells from breaking mid-word', async () => {

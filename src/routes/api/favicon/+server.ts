@@ -6,7 +6,7 @@ import { loadSiteIcon } from '$lib/server/net/favicon.js';
 import type { RequestHandler } from './$types';
 
 /**
- * The favicon of a site the user's tools fetched, for the ```links source cards.
+ * The favicon of a site the user's tools fetched, for the Links source cards.
  *
  * Model output may only load inline or same-origin images (see image-url.ts),
  * so source cards ask here instead of loading the site's icon directly. Only

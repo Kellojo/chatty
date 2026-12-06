@@ -1,5 +1,5 @@
 /**
- * The pages a conversation's tools returned, for the ```links widget. The model
+ * The pages a conversation's tools returned, for the Links widget (an OpenUI component). The model
  * cites sources by URL only; the widget fills each one in from the card the tool
  * returned (title, site, favicon) and drops URLs no tool ever returned, which the
  * model made up or misremembered.

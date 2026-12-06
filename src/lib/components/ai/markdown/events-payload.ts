@@ -209,7 +209,8 @@ export function parseEvents(code: string, viewerTimeZone?: string): EventList | 
 		.map((e, i) => parseEvent(e, i, timeZone))
 		.filter((e): e is EventItem => e !== null)
 		.sort((a, b) => sortKey(a.start).localeCompare(sortKey(b.start)));
-	if (all.length === 0) return null;
+	// An empty list is an answer ("nothing on"); entries that are all unreadable are not.
+	if (all.length === 0 && list.length > 0) return null;
 	const events = all.slice(0, MAX_EVENTS);
 
 	const months: EventMonth[] = [];

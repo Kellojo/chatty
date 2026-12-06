@@ -254,13 +254,13 @@ describe('memory widget items', () => {
 		expect(widgetItem(deleted)).toMatchObject({ action: 'deleted', path: 'people/maria.md' });
 	});
 
-	it('mentions the fence in the write tool descriptions', async () => {
+	it('mentions the Memory card in the write tool descriptions', async () => {
 		const { createMemoryServer: create } = await import('./memory.js');
 		const server = create(userCtx) as unknown as {
 			_registeredTools: Record<string, { description?: string }>;
 		};
-		expect(server._registeredTools.create_concept.description).toContain('```memory');
-		expect(server._registeredTools.update_concept.description).toContain('```memory');
+		expect(server._registeredTools.create_concept.description).toContain('Memory()');
+		expect(server._registeredTools.update_concept.description).toContain('Memory card');
 	});
 });
 

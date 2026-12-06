@@ -67,6 +67,20 @@ describe('seedDefaultSkills', () => {
 		expect(skill?.references).toEqual(['references/new.md']);
 	});
 
+	it('upgrades on a reference-only change and keeps a copy whose reference was edited', async () => {
+		bundle('demo', 'v1', { 'references/guide.md': 'one' });
+		await seedDefaultSkills();
+		bundle('demo', 'v1', { 'references/guide.md': 'two' });
+		expect((await seedDefaultSkills()).updated).toEqual(['demo']);
+		const guide = path.join(shared(), 'demo', 'references', 'guide.md');
+		expect(fs.readFileSync(guide, 'utf8')).toBe('two');
+
+		fs.writeFileSync(guide, 'local edit');
+		bundle('demo', 'v1', { 'references/guide.md': 'three' });
+		expect((await seedDefaultSkills()).skipped).toEqual(['demo']);
+		expect(fs.readFileSync(guide, 'utf8')).toBe('local edit');
+	});
+
 	it('keeps the on/off state and treats a toggle as unedited', async () => {
 		bundle('demo', 'v1');
 		await seedDefaultSkills();

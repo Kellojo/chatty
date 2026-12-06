@@ -77,7 +77,7 @@ services:
 | `CONVERSATION_AUTO_SETTLE_DAYS` | `7`                    | Idle days before a chat is auto-settled (hidden from sidebar); `0` disables                      |
 | `AGENT_QUESTION_TTL_DAYS`       | `7`                    | Days before an agent's unanswered question is dismissed; `0` disables                            |
 | `AGENT_RUN_CHAT_RETENTION_DAYS` | `30`                   | Days before settled agent-run chats you never replied to are deleted; `0` disables               |
-| `ALLOW_PRIVATE_NETWORK_FETCH`   | `false`                | Let agent fetch tools reach localhost, LAN and metadata addresses                                |
+| `ALLOW_PRIVATE_NETWORK_FETCH`   | `false`                | Let agent fetch tools and the image proxy reach localhost, LAN and metadata addresses            |
 | `AUTO_PROMOTE_FIRST_USER`       | `true`                 | First user becomes admin                                                                         |
 | `ARTIFICIAL_ANALYSIS_API_KEY`   | —                      | Key for model Intelligence Index scores; overrides the key saved in Settings → Services          |
 | `SEARXNG_URL`                   | —                      | SearXNG URL for the `web_search` tool; overrides the one saved in Settings → Services            |
@@ -134,7 +134,7 @@ search:
 
 ### Maps
 
-Chat maps (the ```` ```map ```` widget) show OpenStreetMap tiles by default. Connecting **Google Maps** in **Settings → Services → Maps** (or setting `GOOGLE_MAPS_API_KEY`) does two things:
+Chat maps (the OpenUI `Map` component) show OpenStreetMap tiles by default. Connecting **Google Maps** in **Settings → Services → Maps** (or setting `GOOGLE_MAPS_API_KEY`) does two things:
 
 - `search_places` asks Google first (then Brave, then SearXNG, when Google fails or finds nothing), with ratings, opening hours, a short summary, up to 3 photos and up to 3 reviews per place. Even without a web search provider, models get `search_places` then.
 - Chat maps switch to Google map tiles, with the Google Maps logo and Google's copyright line, since Google's terms want its places shown on a Google map.

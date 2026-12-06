@@ -114,8 +114,8 @@ export function createWeatherServer(): McpServer {
 		'get_weather',
 		{
 			description:
-				'Current weather and daily forecast for a place. For a weather widget, reply with a ' +
-				'```weather block of the result JSON verbatim (nothing else inside the fence).',
+				'Current weather and daily forecast for a place. Weather card: ```openui ' +
+				'`root = Col([Weather(@Tool("get_weather"))])`.',
 			inputSchema: {
 				location: z
 					.string()

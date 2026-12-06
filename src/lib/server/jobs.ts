@@ -10,6 +10,7 @@ import {
 } from './db/repo/agent-runs.js';
 import { purgeCachedFavicons } from './db/repo/favicon-cache.js';
 import { deleteStalePushSubscriptions } from './db/repo/push-subscriptions.js';
+import { purgeToolImages, TOOL_IMAGE_TTL_MS } from './db/repo/tool-images.js';
 import {
 	deleteUnlinkedAttachment,
 	listAttachmentPaths,
@@ -163,6 +164,9 @@ export async function runDailyJobs(db: Db = getDb()): Promise<void> {
 
 	const staleIcons = purgeCachedFavicons(db, Date.now() - ICON_TTL_MS);
 	if (staleIcons > 0) log.info(`Removed ${staleIcons} site icon(s) cached over a month ago`);
+
+	const staleImages = purgeToolImages(db, Date.now() - TOOL_IMAGE_TTL_MS);
+	if (staleImages > 0) log.info(`Forgot ${staleImages} tool image URL(s) unseen for 90 days`);
 
 	const stalePush = deleteStalePushSubscriptions(db);
 	if (stalePush > 0) log.info(`Removed ${stalePush} push subscription(s) of ended sessions`);

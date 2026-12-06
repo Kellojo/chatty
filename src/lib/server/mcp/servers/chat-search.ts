@@ -56,7 +56,7 @@ export function createChatSearchServer(ctx: CallerContext): McpServer {
 		{
 			description:
 				"Search the user's chats by title and content (any word matches, best first: use a few distinctive keywords) and/or list chats updated since a time. Coding threads include a `coding` field (project, status, branch, PR, pending question). " +
-				'For an overview, reply with a ```chats block of {"title"?, "chats":[…]}: result objects verbatim, each optionally with a one-line "summary".',
+				'Overview card: ```openui `root = Col([Chats(@Tool("search_chats"), "title"?)])`.',
 			inputSchema: {
 				query: z.string().optional(),
 				since: z

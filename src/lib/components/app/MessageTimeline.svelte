@@ -99,7 +99,7 @@
 		class?: string;
 	} = $props();
 
-	/** What the replies' ```links fences may cite, filled in from the tools' source cards. */
+	/** What the replies' Links cards may cite, filled in from the tools' source cards. */
 	const sourceIndex = $derived(indexSources(messages));
 
 	let mounted = $state(false);
@@ -196,6 +196,7 @@
 								content={part.text}
 								{conversationId}
 								{sourceIndex}
+								toolResults={{ parts: message.parts }}
 								streaming={messageActive}
 							/>
 						{/if}

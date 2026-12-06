@@ -2,9 +2,11 @@ import type { Db } from '../index.js';
 import {
 	DEFAULT_USER_SETTINGS,
 	NOTIFICATION_TRIGGER_KEYS,
+	OPENUI_TIERS,
 	THEMES,
 	TIME_FORMATS,
 	type NotificationTriggers,
+	type OpenUITier,
 	type Theme,
 	type TimeFormat,
 	type UserSettings
@@ -84,6 +86,12 @@ function parsePrivateByDefault(value: unknown): boolean {
 	return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.privateByDefault;
 }
 
+function parseOpenUITier(value: unknown): OpenUITier {
+	return OPENUI_TIERS.includes(value as OpenUITier)
+		? (value as OpenUITier)
+		: DEFAULT_USER_SETTINGS.openuiTier;
+}
+
 /** Stored trigger flags merged over `base`, so new trigger keys default sensibly. */
 function readTriggers(value: unknown, base: NotificationTriggers): NotificationTriggers {
 	const triggers = { ...base };
@@ -138,6 +146,11 @@ export function getStrictMemoryPrivacy(db: Db, userId: string): boolean {
 /** New chats start private (the caller checks that private data is on and available). */
 export function getPrivateByDefault(db: Db, userId: string): boolean {
 	return parsePrivateByDefault(getUserSetting<unknown>(db, userId, 'privateByDefault'));
+}
+
+/** How much interactive UI (OpenUI) the system prompt teaches. */
+export function getOpenUITier(db: Db, userId: string): OpenUITier {
+	return parseOpenUITier(getUserSetting<unknown>(db, userId, 'openuiTier'));
 }
 
 /** What an open tab alerts about. */
@@ -204,7 +217,8 @@ export function getUserSettings(db: Db, userId: string): UserSettings {
 		pushTriggers: readTriggers(stored.get('pushTriggers'), notificationTriggers),
 		speechVolume: parseSpeechVolume(stored.get('speechVolume')),
 		strictMemoryPrivacy: parseStrictMemoryPrivacy(stored.get('strictMemoryPrivacy')),
-		privateByDefault: parsePrivateByDefault(stored.get('privateByDefault'))
+		privateByDefault: parsePrivateByDefault(stored.get('privateByDefault')),
+		openuiTier: parseOpenUITier(stored.get('openuiTier'))
 	};
 }
 

@@ -57,8 +57,8 @@ export function createDatetimeServer(): McpServer {
 		'now',
 		{
 			description:
-				'Current date and time. For a clock widget, reply with a ```clock block of the result’s `clock` JSON; ' +
-				'add {"label","tz"} entries to its `zones` to compare cities.',
+				'Current date and time. Clock card: ```openui `root = Col([Clock(@Tool("now"))])`; ' +
+				'to compare cities, `Clock({zones: [{label, tz}, …]})`.',
 			inputSchema: {
 				tz: z.string().optional().describe('IANA zone, e.g. "Europe/Berlin"; default: server zone')
 			}
@@ -75,8 +75,8 @@ export function createDatetimeServer(): McpServer {
 		'convert',
 		{
 			description:
-				'Convert an ISO timestamp between timezones (IANA names). For a widget, reply with a ' +
-				'```clock block of the result’s `clock` JSON.',
+				'Convert an ISO timestamp between timezones (IANA names). Clock card: ' +
+				'```openui `root = Col([Clock(@Tool("convert"))])`.',
 			inputSchema: { iso: z.string(), fromTz: z.string(), toTz: z.string() }
 		},
 		async ({ iso, fromTz, toTz }) => {

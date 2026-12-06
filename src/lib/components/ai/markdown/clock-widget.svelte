@@ -208,12 +208,12 @@
 	// Sky per light phase, in the spirit of the weather widget. Every stop stays
 	// dark enough (L ≤ ~0.6) for white text at small sizes, in both app themes.
 	const SKY: Record<Exclude<Phase, 'night'>, string> = {
-		day: 'radial-gradient(40% 70% at 72% 0%, oklch(0.97 0.05 85 / 0.24), transparent 70%), linear-gradient(160deg, oklch(0.54 0.15 248), oklch(0.43 0.16 262))',
-		dawn: 'radial-gradient(60% 90% at 10% 100%, oklch(0.9 0.08 70 / 0.28), transparent 70%), linear-gradient(170deg, oklch(0.52 0.08 240), oklch(0.53 0.08 10) 60%, oklch(0.56 0.1 60))',
-		dusk: 'radial-gradient(60% 90% at 90% 100%, oklch(0.75 0.17 50 / 0.35), transparent 70%), linear-gradient(165deg, oklch(0.3 0.1 300), oklch(0.47 0.16 30))'
+		day: 'radial-gradient(40% 70% at 72% 0%, oklch(0.97 0.04 85 / 0.18), transparent 70%), linear-gradient(160deg, oklch(0.51 0.08 248), oklch(0.42 0.085 260))',
+		dawn: 'radial-gradient(60% 90% at 10% 100%, oklch(0.9 0.05 70 / 0.18), transparent 70%), linear-gradient(170deg, oklch(0.5 0.05 240), oklch(0.5 0.05 10) 60%, oklch(0.53 0.06 60))',
+		dusk: 'radial-gradient(60% 90% at 90% 100%, oklch(0.75 0.09 50 / 0.2), transparent 70%), linear-gradient(165deg, oklch(0.32 0.055 300), oklch(0.44 0.08 30))'
 	};
 	const NIGHT =
-		'radial-gradient(70% 90% at 90% 0%, oklch(0.45 0.08 270 / 0.55), transparent 60%), linear-gradient(160deg, oklch(0.3 0.08 270), oklch(0.2 0.06 275))';
+		'radial-gradient(70% 90% at 90% 0%, oklch(0.45 0.06 270 / 0.4), transparent 60%), linear-gradient(160deg, oklch(0.31 0.06 270), oklch(0.22 0.045 275))';
 
 	function sky(phase: Phase, seed = 0): string {
 		return phase === 'night' ? `${stars(seed)}, ${NIGHT}` : SKY[phase];
@@ -312,39 +312,43 @@
 	</div>
 {/snippet}
 
+<!-- List rows stay neutral, like the rest of the widget family; a small sky swatch per city
+     carries the time of day (on very narrow cards the phase icon alone does). Only the single-city
+     hero gets the full sky. -->
 {#snippet tile(row: Row, seed: number, eyebrow?: string, hideRef = false)}
 	{@const P = PHASE[row.phase]}
 	<div
-		class="relative isolate flex min-w-0 items-center gap-3 overflow-hidden rounded-xl px-4 py-3 text-white"
-		style="background: {sky(row.phase, seed)}"
+		class="flex min-w-0 items-center gap-3 rounded-xl bg-muted/40 px-3 py-2.5 ring-1 ring-border/60 ring-inset"
 		role="group"
 		aria-label={row.spoken}
 	>
-		{@render dial(
-			row.hour,
-			row.minute,
-			'hidden size-11 shrink-0 drop-shadow-[0_4px_10px_rgb(0_0_0/0.2)] @md:block',
-			true
-		)}
 		<div
-			class="flex min-w-0 flex-1 flex-col gap-0.5 [text-shadow:0_1px_2px_rgb(0_0_0/0.25)]"
+			class="relative isolate hidden size-10 shrink-0 place-items-center overflow-hidden rounded-lg @[20rem]:grid"
+			title={P.label}
 			aria-hidden="true"
 		>
+			<!-- The sky sits a step back from the hero's, so the list rows stay quiet. -->
+			<span class="absolute inset-0 -z-10 opacity-85" style="background: {sky(row.phase, seed)}"
+			></span>
+			{@render dial(row.hour, row.minute, 'size-7', true)}
+		</div>
+		<div class="flex min-w-0 flex-1 flex-col gap-0.5" aria-hidden="true">
 			{#if eyebrow}
-				<span class="text-[11px] font-semibold tracking-wide text-white/90 uppercase @max-md:hidden"
+				<span
+					class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase @max-md:hidden"
 					>{eyebrow}</span
 				>
 			{/if}
 			<span class="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
 				<span class="truncate" title={row.tz}>{row.label}</span>
-				<span class="shrink-0" title={P.label}><P.icon class="size-4 opacity-90" /></span>
+				<span class="shrink-0 text-muted-foreground" title={P.label}
+					><P.icon class="size-3.5" /></span
+				>
 			</span>
 			{#if row.relative}
-				<span class="text-xs text-white/90"
-					>{`${row.date} · `}<span class="font-semibold">{row.relative}</span></span
-				>
+				<span class="truncate text-xs text-muted-foreground">{row.date}</span>
 			{/if}
-			<span class="truncate text-xs text-white/90 tabular-nums"
+			<span class="truncate text-xs text-muted-foreground tabular-nums"
 				>{row.diff
 					? `${row.offset} · ${row.diff}`
 					: row.offset}{#if row.diffRef === 'you' || (row.diffRef && !hideRef)}<span
@@ -352,18 +356,26 @@
 					>{/if}</span
 			>
 		</div>
-		<div
-			class="flex shrink-0 items-baseline gap-1 [text-shadow:0_2px_12px_rgb(0_0_0/0.18)]"
-			aria-hidden="true"
-		>
-			<span class="text-3xl leading-none font-light tracking-tight tabular-nums @md:text-4xl"
-				>{row.time}</span
-			>
-			{#if row.period}
-				<span class="text-sm font-medium text-white/90">{row.period}</span>
-			{/if}
+		<div class="flex shrink-0 flex-col items-end gap-1" aria-hidden="true">
+			<div class="flex items-baseline gap-1">
+				<span class="text-2xl leading-none font-light tracking-tight tabular-nums @md:text-3xl"
+					>{row.time}</span
+				>
+				{#if row.period}
+					<span class="text-xs font-medium text-muted-foreground">{row.period}</span>
+				{/if}
+			</div>
+			{#if row.relative}{@render dayChip(row.relative, true)}{/if}
 		</div>
 	</div>
+{/snippet}
+
+{#snippet dayChip(label: string, neutral = false)}
+	<span
+		class="shrink-0 rounded-full px-1.5 py-px text-[10px] leading-4 font-medium ring-1 ring-inset {neutral
+			? 'bg-background text-muted-foreground ring-border'
+			: 'bg-white/15 text-white/95 ring-white/20'}">{label}</span
+	>
 {/snippet}
 
 {#snippet chips(row: Row)}
@@ -433,9 +445,9 @@
 							{/if}
 						</div>
 						{#if row.relative}
-							<span class="mt-2 truncate text-sm text-white/90"
-								>{`${row.date} · `}<span class="font-semibold">{row.relative}</span></span
-							>
+							<span class="mt-2 flex min-w-0 items-center gap-2 text-sm text-white/90">
+								<span class="truncate">{row.date}</span>{@render dayChip(row.relative)}
+							</span>
 						{/if}
 						<div class="mt-3">{@render chips(row)}</div>
 					</div>

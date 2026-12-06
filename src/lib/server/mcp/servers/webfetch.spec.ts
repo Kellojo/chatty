@@ -8,9 +8,11 @@ process.env.APP_SECRET = 'test-secret-test-secret';
 // The fixture server listens on 127.0.0.1, which the SSRF guard blocks by default.
 process.env.ALLOW_PRIVATE_NETWORK_FETCH = 'true';
 
-const { createWebfetchServer, extractPageMeta, pageIcons } = await import('./webfetch.js');
+const { createWebfetchServer, extractPageMeta, markdownImageUrls, pageIcons } =
+	await import('./webfetch.js');
 const { getDb } = await import('../../db/index.js');
 const { findSourceSite } = await import('../../db/repo/source-sites.js');
+const { isToolImage } = await import('../../db/repo/tool-images.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { createMCPClient } = await import('@ai-sdk/mcp');
 
@@ -130,6 +132,16 @@ beforeAll(async () => {
 		}
 		if (req.url === '/moved') {
 			res.writeHead(302, { location: '/article' }).end();
+			return;
+		}
+		if (req.url === '/gallery') {
+			res
+				.writeHead(200, { 'content-type': 'text/html' })
+				.end(
+					'<html><head><meta property="og:image" content="/og.jpg"></head><body>' +
+						'<p>Photos</p><img src="/a.png" alt="A"><img src="https://cdn.example/b%20c.webp#x">' +
+						'</body></html>'
+				);
 			return;
 		}
 		if (req.url === '/article') {
@@ -354,19 +366,37 @@ describe('webfetch server', () => {
 		expect(findSourceSite(getDb(), 'u2', '127.0.0.1')).toBeNull();
 	});
 
+	it("records the page's preview image and shown images for the user's /api/image", async () => {
+		getDb()
+			.prepare(
+				'INSERT OR IGNORE INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, role) VALUES (?, ?, ?, 0, 0, 0, \'user\')'
+			)
+			.run('u3', 'u3', 'u3@example.com');
+		const ctx = { userId: 'u3', role: 'user', workspaceDir: null, documentsDir: '' };
+		const res = await callFetch({ url: `${base}/gallery` }, ctx);
+		expect(resultText(res)).toContain(`![A](${base}/a.png)`);
+		const db = getDb();
+		expect(isToolImage(db, 'u3', `${base}/og.jpg`)).toBe(true);
+		expect(isToolImage(db, 'u3', `${base}/a.png`)).toBe(true);
+		expect(isToolImage(db, 'u3', 'https://cdn.example/b%20c.webp')).toBe(true);
+		// Exact URLs only, and only for the user whose tool returned them.
+		expect(isToolImage(db, 'u3', `${base}/a.png?x=1`)).toBe(false);
+		expect(isToolImage(db, 'u1', `${base}/a.png`)).toBe(false);
+	});
+
 	it('adds no source card for non-HTML responses', async () => {
 		const res = (await callFetch({ url: `${base}/plain` })) as { content: unknown[] };
 		expect(res.content).toHaveLength(1);
 	});
 
-	it('mentions the links fence in the tool description', async () => {
+	it('mentions the Links card in the tool description', async () => {
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 		const server = createWebfetchServer();
 		await server.connect(serverTransport);
 		const client = await createMCPClient({ transport: clientTransport, maxRetries: 0 });
 		try {
 			const tools = await client.tools();
-			expect(tools.fetch.description).toContain('```links');
+			expect(tools.fetch.description).toContain('Links([');
 		} finally {
 			await client.close();
 			await server.close();
@@ -460,5 +490,18 @@ describe('extractPageMeta', () => {
 		expect(meta.site).toBeUndefined();
 		expect(meta.description!.length).toBeLessThanOrEqual(201);
 		expect(meta.description!.endsWith('word…')).toBe(true);
+	});
+});
+
+describe('markdownImageUrls', () => {
+	it('finds http(s) image targets, with balanced parentheses, once each', () => {
+		const md =
+			'![a](https://x.example/a.png) [link](https://x.example/page) ' +
+			'![b](https://x.example/w/File_(1).jpg) ![a again](https://x.example/a.png) ' +
+			'![rel](/local.png) ![js](javascript:alert(1))';
+		expect(markdownImageUrls(md)).toEqual([
+			'https://x.example/a.png',
+			'https://x.example/w/File_(1).jpg'
+		]);
 	});
 });

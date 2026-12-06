@@ -6,6 +6,7 @@ import BlocksIcon from '@lucide/svelte/icons/blocks';
 import BoxesIcon from '@lucide/svelte/icons/boxes';
 import BrainIcon from '@lucide/svelte/icons/brain';
 import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 import LockIcon from '@lucide/svelte/icons/lock';
 import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 import Link2Icon from '@lucide/svelte/icons/link-2';
@@ -42,6 +43,13 @@ export const SETTINGS_SECTIONS = [
 		href: '/settings/conversation',
 		label: 'Conversation',
 		icon: MessageCircleIcon,
+		adminOnly: false,
+		group: 'You'
+	},
+	{
+		href: '/settings/interactive-ui',
+		label: 'Interactive UI',
+		icon: LayoutDashboardIcon,
 		adminOnly: false,
 		group: 'You'
 	},

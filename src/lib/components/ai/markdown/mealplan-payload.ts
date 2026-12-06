@@ -86,8 +86,9 @@ function parseMeal(v: unknown, i: number): Meal | null {
 	if (!m) return null;
 	const date = isoDay(m.date);
 	const slot = slotOf(m.slot ?? m.meal ?? m.category);
-	const name = str(m.recipeName) ?? str(m.name) ?? str(m.title);
-	if (!date || !slot || !name) return null;
+	// A planned slot without a recipe name still shows, under a stand-in.
+	const name = str(m.recipeName) ?? str(m.name) ?? str(m.title) ?? 'Untitled meal';
+	if (!date || !slot) return null;
 	return {
 		key: str(m.id) ?? `${date}-${slot}-${i}`,
 		date,

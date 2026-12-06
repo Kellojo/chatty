@@ -4,21 +4,10 @@
 	import MarkdownImage from './markdown-image.svelte';
 	import MarkdownLink from './markdown-link.svelte';
 	import MarkdownInlineCode from './markdown-inline-code.svelte';
-	import WeatherWidget from './weather-widget.svelte';
-	import ChartWidget from './chart-widget.svelte';
-	import MapWidget from './map-widget.svelte';
-	import FileWidget from './file-widget.svelte';
-	import ChatsWidget from './chats-widget.svelte';
-	import ClockWidget from './clock-widget.svelte';
-	import LinksWidget from './links-widget.svelte';
-	import CalcWidget from './calc-widget.svelte';
-	import MemoryWidget from './memory-widget.svelte';
-	import AgentWidget from './agent-widget.svelte';
-	import MealplanWidget from './mealplan-widget.svelte';
-	import EventsWidget from './events-widget.svelte';
-	import TodosWidget from './todos-widget.svelte';
+	import OpenUIFence from './openui-fence.svelte';
+	import { OPENUI_FENCES } from '$lib/openui/library.js';
 	import { createCachedCodePlugin, streamdownHighlighter } from './code-highlight.js';
-	import { ALLOWED_IMAGE_PREFIXES } from './image-url.js';
+	import { ALLOWED_IMAGE_PREFIXES, autoImageUrl } from './image-url.js';
 
 	// Import Shiki themes
 	import githubLightDefault from '@shikijs/themes/github-light-default';
@@ -52,21 +41,8 @@
 		),
 		math,
 		mermaid,
-		renderers: [
-			{ language: 'weather', component: WeatherWidget },
-			{ language: 'chart', component: ChartWidget },
-			{ language: 'map', component: MapWidget },
-			{ language: 'file', component: FileWidget },
-			{ language: 'chats', component: ChatsWidget },
-			{ language: 'clock', component: ClockWidget },
-			{ language: 'links', component: LinksWidget },
-			{ language: 'calc', component: CalcWidget },
-			{ language: 'memory', component: MemoryWidget },
-			{ language: 'agent', component: AgentWidget },
-			{ language: 'mealplan', component: MealplanWidget },
-			{ language: 'events', component: EventsWidget },
-			{ language: 'todos', component: TodosWidget }
-		]
+		// Generative UI: the chat's widgets are OpenUI components (see components/openui).
+		renderers: OPENUI_FENCES.map((language) => ({ language, component: OpenUIFence }))
 	};
 
 	const components = { img: MarkdownImage, a: MarkdownLink, inlineCode: MarkdownInlineCode };
@@ -186,14 +162,17 @@
 	} from '$lib/coding-file-links.js';
 	import { loadKatexCss, mayContainMath } from './katex-css.js';
 	import type { SourceIndex } from '$lib/source-cards.js';
+	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
 
 	type Props = {
 		content: string;
 		id?: string;
 		class?: string;
 		conversationId?: string | null;
-		/** The pages the conversation's tools returned: what a ```links fence may cite. */
+		/** The pages the conversation's tools returned: what an OpenUI Links card may cite. */
 		sourceIndex?: SourceIndex | null;
+		/** The reply's tool calls: what OpenUI's `@Tool(…)` reads. */
+		toolResults?: ToolResultScope | null;
 		/**
 		 * Whether the content may still grow. Finished content is parsed once as
 		 * a whole instead of block by block with incomplete-markdown repair, which
@@ -211,6 +190,7 @@
 		class: className,
 		conversationId,
 		sourceIndex = null,
+		toolResults = null,
 		streaming = true,
 		...restProps
 	}: Props = $props();
@@ -229,6 +209,14 @@
 			return sourceIndex;
 		}
 	});
+	setToolResultsContext({
+		get scope() {
+			return toolResults;
+		},
+		get streaming() {
+			return streaming;
+		}
+	});
 
 	// Coding agents embed screenshots by their path on the coding machine.
 	// Streamdown would block those (`C:` reads as a URL scheme), so they are
@@ -238,6 +226,9 @@
 		if (key === 'src' && conversationId && isLocalImagePath(url)) {
 			return codingAssetUrl(conversationId, url);
 		}
+		// A remote image the reply's own tools returned shows through the image proxy
+		// (see image-url.ts); any other remote image stays blocked.
+		if (key === 'src') return autoImageUrl(url, toolResults) ?? url;
 		if (key !== 'href') return url;
 		// T3 Code thread links open the thread's conversation in Chatty.
 		const thread = t3ThreadLinkToPath(url);

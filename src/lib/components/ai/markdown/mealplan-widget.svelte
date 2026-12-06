@@ -34,22 +34,23 @@
 		new Intl.DateTimeFormat('en-CA', { timeZone: viewerTimeZone }).format(now ?? Date.now())
 	);
 
+	/** Neutral 32px muted tiles like the other widgets' icons; only the glyph carries a faint tint. */
 	const SLOT_STYLE: Record<Slot, { icon: Component<{ class?: string }>; tint: string }> = {
 		Breakfast: {
 			icon: CoffeeIcon,
-			tint: 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300'
+			tint: 'text-amber-600/75 dark:text-amber-400/75'
 		},
 		Lunch: {
 			icon: SandwichIcon,
-			tint: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+			tint: 'text-emerald-600/75 dark:text-emerald-400/75'
 		},
 		Dinner: {
 			icon: SoupIcon,
-			tint: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300'
+			tint: 'text-indigo-600/75 dark:text-indigo-400/75'
 		},
 		Snack: {
 			icon: CookieIcon,
-			tint: 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300'
+			tint: 'text-rose-600/75 dark:text-rose-400/75'
 		}
 	};
 
@@ -133,7 +134,7 @@
 					</div>
 					<div class="flex flex-1 items-center gap-3">
 						<div
-							class="size-10 animate-pulse rounded-lg bg-muted-foreground/15 motion-reduce:animate-none"
+							class="size-8 animate-pulse rounded-lg bg-muted-foreground/15 motion-reduce:animate-none"
 						></div>
 						<div class="flex flex-1 flex-col gap-2">
 							<div
@@ -164,7 +165,7 @@
 						<span
 							class={cn(
 								'flex w-11 shrink-0 items-baseline justify-center gap-1 text-xs whitespace-nowrap tabular-nums',
-								isToday ? 'font-semibold text-foreground' : 'text-muted-foreground'
+								isToday ? 'font-semibold text-foreground' : 'text-foreground/70'
 							)}
 							aria-hidden="true"
 						>
@@ -184,14 +185,14 @@
 							<span
 								class={cn(
 									'text-[11px] font-medium tracking-wide uppercase',
-									isToday ? 'text-foreground' : 'text-muted-foreground'
+									isToday ? 'text-foreground' : 'text-foreground/70'
 								)}>{weekdayFmt.format(utc(day.date))}</span
 							>
 							<span
 								class={cn(
 									'mt-0.5 flex size-8 items-center justify-center rounded-full text-base font-semibold tabular-nums',
 									isToday && 'bg-foreground text-background',
-									past && 'text-muted-foreground'
+									past && 'text-foreground/60'
 								)}>{Number(day.date.slice(8))}</span
 							>
 						</div>
@@ -205,7 +206,7 @@
 											<img
 												src={meal.image}
 												alt=""
-												class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-border/60 dark:ring-white/10"
+												class="size-8 shrink-0 rounded-lg object-cover ring-1 ring-border/60 dark:ring-white/10"
 												loading="lazy"
 												decoding="async"
 												referrerpolicy="no-referrer"
@@ -214,12 +215,12 @@
 										{:else}
 											<div
 												class={cn(
-													'flex size-10 shrink-0 items-center justify-center rounded-lg',
+													'flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/60 ring-1 ring-border/50 ring-inset',
 													style.tint
 												)}
 												aria-hidden="true"
 											>
-												<style.icon class="size-[18px]" />
+												<style.icon class="size-4" />
 											</div>
 										{/if}
 										<div class="flex min-w-0 flex-1 flex-col">

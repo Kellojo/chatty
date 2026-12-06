@@ -13,6 +13,7 @@ import {
 	MAX_FAVORITE_MODELS,
 	MAX_GLOBAL_INSTRUCTIONS_LENGTH,
 	MAX_SUGGESTIONS,
+	OPENUI_TIERS,
 	THEMES,
 	TIME_FORMATS
 } from '$lib/user-settings.js';
@@ -50,7 +51,8 @@ const putSchema = z
 		notificationTriggers: triggerPatch.optional(),
 		pushTriggers: triggerPatch.optional(),
 		speechVolume: z.number().min(0).max(1).optional(),
-		privateByDefault: z.boolean().optional()
+		privateByDefault: z.boolean().optional(),
+		openuiTier: z.enum(OPENUI_TIERS).optional()
 	})
 	.refine(
 		(data) =>
@@ -64,7 +66,8 @@ const putSchema = z
 			data.notificationTriggers !== undefined ||
 			data.pushTriggers !== undefined ||
 			data.speechVolume !== undefined ||
-			data.privateByDefault !== undefined,
+			data.privateByDefault !== undefined ||
+			data.openuiTier !== undefined,
 		{ message: 'Nothing to update' }
 	);
 
@@ -94,6 +97,9 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	}
 	if (parsed.data.privateByDefault !== undefined) {
 		setUserSetting(db, user.id, 'privateByDefault', parsed.data.privateByDefault);
+	}
+	if (parsed.data.openuiTier !== undefined) {
+		setUserSetting(db, user.id, 'openuiTier', parsed.data.openuiTier);
 	}
 	if (parsed.data.suggestions !== undefined) {
 		setUserSetting(db, user.id, 'suggestions', parsed.data.suggestions);

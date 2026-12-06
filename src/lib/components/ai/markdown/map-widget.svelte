@@ -42,6 +42,8 @@
 		center?: [number, number];
 		zoom?: number;
 		markers: Marker[];
+		/** Join the places in order with a line (straight: no routing service). */
+		route?: boolean;
 	};
 
 	type Props = {
@@ -94,6 +96,8 @@
 	const markers = $derived(validMarkers());
 	// A side list only pays off with several places; a few sit under the map.
 	const sideList = $derived(markers.length > 3);
+	// Up to five places are all shown, never cut mid-row; longer lists scroll in a fixed height.
+	const scrollList = $derived(markers.length > 5);
 
 	function validMarkers(): Marker[] {
 		if (!data) return [];
@@ -324,7 +328,33 @@
 				.addTo(map);
 		}
 		layer = leaf.layerGroup().addTo(map);
+		watchSize(m);
 		initialized = true;
+	}
+
+	// Leaflet measures its container once, at creation, which can be before the card's
+	// container-width layout settles (side list or stacked); a stale size leaves an
+	// untiled strip. Re-measure whenever the container's size changes, and re-frame the
+	// places until the user has moved the map themselves.
+	let sizeObserver: ResizeObserver | undefined;
+	let userMoved = false;
+	function watchSize(m: L.Map): void {
+		const el = m.getContainer();
+		const moved = () => (userMoved = true);
+		for (const type of ['pointerdown', 'wheel', 'keydown']) {
+			el.addEventListener(type, moved, { passive: true });
+		}
+		let frame = 0;
+		const resize = () => {
+			if (map !== m) return;
+			m.invalidateSize({ pan: false });
+			if (!userMoved) fitView(false);
+		};
+		sizeObserver = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(resize);
+		});
+		sizeObserver.observe(el);
 	}
 
 	function renderMarkers(): void {
@@ -334,11 +364,15 @@
 		if (!group) return;
 		group.clearLayers();
 		const all = validMarkers();
-		if (all.length === 0) {
-			if (data?.center && data.center.length === 2) map.setView(data.center, data.zoom ?? 13);
-			return;
+		if (data?.route === true && all.length > 1) {
+			// A halo under the line keeps it readable on any tiles; colours come from the CSS.
+			const path: L.LatLngTuple[] = all.map((m) => [m.lat, m.lng]);
+			const line = { interactive: false, lineCap: 'round', lineJoin: 'round' } as const;
+			leaf.polyline(path, { ...line, className: 'map-widget-route-halo', weight: 6 }).addTo(group);
+			leaf
+				.polyline(path, { ...line, className: 'map-widget-route', weight: 3, dashArray: '6 8' })
+				.addTo(group);
 		}
-		const bounds: L.LatLngTuple[] = all.map((m) => [m.lat, m.lng]);
 		all.forEach((m, i) => {
 			const icon = leaf.divIcon({
 				className: 'map-widget-marker',
@@ -358,10 +392,21 @@
 			});
 			marker.addTo(group);
 		});
-		if (all.length === 1) {
-			map.setView(bounds[0], data?.zoom ?? 15);
+		fitView();
+	}
+
+	/** Frame every place (or the payload's center when there are none). */
+	function fitView(animate = true): void {
+		if (!map) return;
+		const all = validMarkers();
+		if (all.length === 0) {
+			if (data?.center && data.center.length === 2)
+				map.setView(data.center, data.zoom ?? 13, { animate });
+		} else if (all.length === 1) {
+			map.setView([all[0].lat, all[0].lng], data?.zoom ?? 15, { animate });
 		} else {
-			map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 });
+			const bounds: L.LatLngTuple[] = all.map((m) => [m.lat, m.lng]);
+			map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate });
 		}
 	}
 
@@ -369,9 +414,43 @@
 		if (!map || !layer) return;
 		const m = validMarkers()[i];
 		if (!m) return;
+		userMoved = true;
 		map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15));
 		(layer.getLayers() as L.Marker[])[i]?.openPopup();
 	}
+
+	// The list scrolls inside a fixed height; fade whichever edge has more places past it.
+	let listFade = $state({ top: false, bottom: false });
+	$effect(() => {
+		const el = listEl;
+		if (!el) return;
+		let last = '';
+		const check = () => {
+			const top = el.scrollTop > 2;
+			const bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 2;
+			if (`${top}${bottom}` === last) return;
+			last = `${top}${bottom}`;
+			listFade = { top, bottom };
+		};
+		check();
+		const ro = new ResizeObserver(check);
+		ro.observe(el);
+		if (el.firstElementChild) ro.observe(el.firstElementChild);
+		el.addEventListener('scroll', check, { passive: true });
+		return () => {
+			ro.disconnect();
+			el.removeEventListener('scroll', check);
+		};
+	});
+	const listMask = $derived(
+		listFade.top && listFade.bottom
+			? 'linear-gradient(to bottom, transparent, black 2rem, black calc(100% - 2.5rem), transparent)'
+			: listFade.bottom
+				? 'linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)'
+				: listFade.top
+					? 'linear-gradient(to bottom, transparent, black 2rem)'
+					: undefined
+	);
 
 	// The map container only exists in the DOM once the fence is complete, so
 	// (re)initialize whenever it appears; the container may mount after onMount.
@@ -381,6 +460,7 @@
 	});
 
 	onMount(() => () => {
+		sizeObserver?.disconnect();
 		clearTimeout(attributionTimer);
 		attributionRequest?.abort();
 		map?.remove();
@@ -392,22 +472,30 @@
 
 <WidgetCard
 	icon={MapPinIcon}
-	class="map-widget"
+	class="map-widget @container"
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
 	loadingLabel="Loading map…"
 	errorLabel="Could not render map"
 	skeletonClass="h-64 md:h-80"
 	raw={code}
 	title={data?.title ?? 'Map'}
-	meta={`${markers.length} place${markers.length === 1 ? '' : 's'}`}
+	meta={`${markers.length} ${data?.route ? 'stop' : 'place'}${markers.length === 1 ? '' : 's'}`}
 >
 	{#if data}
-		<div class={cn('flex flex-col', sideList && 'md:flex-row')}>
+		<!-- Side by side, map and list share one height: a short list sets it (the map stretches
+		     to match), a long one scrolls within a fixed height. -->
+		<div
+			class={cn(
+				'flex flex-col',
+				sideList && '@2xl:flex-row',
+				sideList && (scrollList ? '@2xl:h-80' : '@2xl:min-h-80')
+			)}
+		>
 			{#if showMap}
 				<div
 					class={cn(
 						'isolate h-64 w-full shrink-0 bg-muted',
-						sideList ? 'md:h-auto md:min-h-80 md:flex-1' : 'md:h-72'
+						sideList ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-72'
 					)}
 					class:map-widget-google={google}
 					bind:this={mapEl}
@@ -416,7 +504,7 @@
 				<div
 					class={cn(
 						'flex h-64 w-full shrink-0 flex-col items-center justify-center gap-2 bg-muted px-4 text-center',
-						sideList ? 'md:h-auto md:min-h-80 md:flex-1' : 'md:h-72'
+						sideList ? '@2xl:h-auto @2xl:w-auto @2xl:flex-1' : '@2xl:h-72'
 					)}
 				>
 					<p class="text-xs text-muted-foreground">
@@ -434,15 +522,23 @@
 			{/if}
 			<div
 				class={cn(
-					'max-h-64 overflow-y-auto border-t border-border/60',
-					sideList && 'md:max-h-96 md:w-72 md:shrink-0 md:border-t-0 md:border-l'
+					'border-t border-border/60',
+					scrollList && 'max-h-64 overflow-y-auto overscroll-contain',
+					sideList && '@2xl:w-72 @2xl:shrink-0 @2xl:border-t-0 @2xl:border-l',
+					sideList && scrollList && '@2xl:h-full @2xl:max-h-none'
 				)}
+				style:mask-image={listMask}
 				bind:this={listEl}
 			>
-				<ol class={cn('grid gap-0.5 p-1.5', !sideList && 'sm:grid-cols-2')}>
+				<ol class={cn('grid gap-0.5 p-1.5', scrollList && 'pb-4', !sideList && '@md:grid-cols-2')}>
 					{#each markers as m, i (i)}
+						<!-- A hairline in the gap above every row but the first (and the second column's first). -->
 						<li
-							class="group/place relative flex min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/60 has-[button:focus-visible]:bg-muted/60"
+							class={cn(
+								'group/place relative flex min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/70 has-[button:focus-visible]:bg-muted/70',
+								'not-first:before:pointer-events-none not-first:before:absolute not-first:before:inset-x-2.5 not-first:before:-top-px not-first:before:h-px not-first:before:bg-border/60',
+								!sideList && '@md:nth-2:before:hidden'
+							)}
 						>
 							<span
 								class="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground tabular-nums"
@@ -461,17 +557,21 @@
 							{/if}
 							<button
 								type="button"
-								class="flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+								class="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
 								onclick={() => focusMarker(i)}
 							>
-								<span class="truncate text-sm font-medium"
+								<span class="truncate text-sm font-medium" title={m.name}
 									>{m.name ?? `Place ${i + 1}`}<span class="sr-only">, show on map</span></span
 								>
-								{#if m.address || m.rating !== undefined || m.openNow !== undefined}
+								{#if m.rating !== undefined || m.openNow !== undefined}
 									<span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
 										{#if m.rating !== undefined}
 											<span class="inline-flex shrink-0 items-center gap-0.5 tabular-nums">
-												<StarIcon class="size-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+												<!-- Muted amber: a hint of colour, not a highlight -->
+												<StarIcon
+													class="size-3 fill-current text-[oklch(0.7_0.09_75)] dark:text-[oklch(0.78_0.08_80)]"
+													aria-hidden="true"
+												/>
 												{m.rating}
 											</span>
 										{/if}
@@ -481,13 +581,14 @@
 												>{m.openNow ? 'Open now' : 'Closed'}</span
 											>
 										{/if}
-										{#if m.address}
-											{#if m.rating !== undefined || m.openNow !== undefined}<span
-													aria-hidden="true">·</span
-												>{/if}
-											<span class="truncate">{m.address}</span>
-										{/if}
 									</span>
+								{/if}
+								<!-- The address gets its own line and wraps to two before it's cut. -->
+								{#if m.address}
+									<span
+										class="line-clamp-2 text-xs text-pretty break-words text-muted-foreground"
+										title={m.address}>{m.address}</span
+									>
 								{/if}
 							</button>
 							<!-- eslint-disable svelte/no-navigation-without-resolve -->
@@ -495,7 +596,7 @@
 								href={directionsUrl(m)}
 								target="_blank"
 								rel="noopener noreferrer"
-								class="relative z-10 -my-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+								class="relative z-10 -my-1 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-foreground/70 ring-1 ring-transparent transition ring-inset group-hover/place:bg-background group-hover/place:ring-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 								title="Directions"
 								aria-label="Directions to {m.name ?? `place ${i + 1}`}"
 							>

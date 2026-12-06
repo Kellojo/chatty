@@ -41,9 +41,9 @@
 	const utc = (day: string) => new Date(`${day}T12:00:00Z`);
 	const fmt = (opts: Intl.DateTimeFormatOptions) =>
 		new Intl.DateTimeFormat(undefined, { ...opts, timeZone: 'UTC' });
-	const weekdayLong = fmt({ weekday: 'long' });
+	// One date style throughout ("Thu, Dec 10"), with the year only when it isn't this one.
 	const shortDate = fmt({ weekday: 'short', month: 'short', day: 'numeric' });
-	const yearDate = fmt({ month: 'short', day: 'numeric', year: 'numeric' });
+	const yearDate = fmt({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 	const timeFmt = new Intl.DateTimeFormat(undefined, {
 		hour: 'numeric',
 		minute: '2-digit',
@@ -66,22 +66,19 @@
 					? 'Tomorrow'
 					: d === -1
 						? 'Yesterday'
-						: d > 1 && d < 7
-							? weekdayLong.format(utc(t.due.date))
-							: t.due.date.slice(0, 4) === today.slice(0, 4)
-								? shortDate.format(utc(t.due.date))
-								: yearDate.format(utc(t.due.date));
+						: t.due.date.slice(0, 4) === today.slice(0, 4)
+							? shortDate.format(utc(t.due.date))
+							: yearDate.format(utc(t.due.date));
 		return t.due.time ? `${day}, ${time(t.due.time)}` : day;
 	}
 
-	const PRIORITY: Record<Priority, { marks: string; label: string; class: string }> = {
-		high: { marks: '!!!', label: 'High priority', class: 'text-red-600 dark:text-red-400' },
-		medium: {
-			marks: '!!',
-			label: 'Medium priority',
-			class: 'text-amber-700 dark:text-amber-400'
-		},
-		low: { marks: '!', label: 'Low priority', class: 'text-muted-foreground' }
+	/**
+	 * Priority as Reminders' exclamation marks before the title; low priority isn't worth the
+	 * noise. Red is kept for what needs attention (high priority, overdue), nothing else.
+	 */
+	const PRIORITY: Partial<Record<Priority, { label: string; marks: string; class: string }>> = {
+		high: { label: 'High priority', marks: '!!!', class: 'text-red-600 dark:text-red-400' },
+		medium: { label: 'Medium priority', marks: '!!', class: 'text-muted-foreground' }
 	};
 
 	const overdueCount = $derived(
@@ -109,25 +106,28 @@
 	);
 </script>
 
-{#snippet item(t: Todo, color: string | null)}
+{#snippet item(t: Todo)}
 	{@const late = overdue(t)}
 	{@const due = dueLabel(t)}
+	{@const priority = t.priority && !t.done ? PRIORITY[t.priority] : undefined}
 	<li class="flex min-w-0 gap-3 px-2.5 py-2">
-		<!-- A Reminders-style circle in the list's color; filled when done. Display only. -->
+		<!-- A Reminders-style circle, neutral so it doesn't compete with priority and overdue;
+		     filled when done. Display only: ticking happens through the assistant, so it's an
+		     image, not a checkbox. The list's colour stays on its group heading. -->
 		<span
+			role="img"
+			aria-label={t.done ? 'Completed' : late ? 'Not completed, overdue' : 'Not completed'}
+			title={t.done ? 'Completed' : 'Not completed'}
 			class={cn(
 				'mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
 				t.done
-					? 'border-transparent text-white'
+					? 'border-transparent bg-muted-foreground/70 text-background'
 					: late
 						? 'border-red-500 dark:border-red-400'
 						: 'border-muted-foreground/45'
 			)}
-			style:background-color={t.done ? (color ?? 'var(--muted-foreground)') : undefined}
-			style:border-color={!t.done && !late && color ? color : undefined}
-			aria-hidden="true"
 		>
-			{#if t.done}<CheckIcon class="size-3" strokeWidth={3} />{/if}
+			{#if t.done}<CheckIcon class="size-3" strokeWidth={3} aria-hidden="true" />{/if}
 		</span>
 		<div class="flex min-w-0 flex-1 flex-col gap-0.5">
 			<div class="flex min-w-0 items-start gap-2">
@@ -137,16 +137,15 @@
 						t.done && 'text-muted-foreground line-through decoration-muted-foreground/50'
 					)}
 				>
-					{#if t.priority && !t.done}<span
-							class={cn('mr-1 font-semibold', PRIORITY[t.priority].class)}
-							title={PRIORITY[t.priority].label}
-							><span aria-hidden="true">{PRIORITY[t.priority].marks}</span><span class="sr-only"
-								>{PRIORITY[t.priority].label}:</span
-							></span
+					{#if priority}<span
+							class={cn('mr-1.5 font-semibold tracking-tight', priority.class)}
+							role="img"
+							aria-label={priority.label}
+							title={priority.label}>{priority.marks}</span
 						>{/if}{t.title}{#if t.flagged && !t.done}<FlagIcon
 							class="mb-0.5 ml-1.5 inline size-3.5 fill-orange-500 text-orange-500"
 							aria-label="Flagged"
-						/>{/if}{#if t.done}<span class="sr-only"> (completed)</span>{/if}
+						/>{/if}
 				</p>
 			</div>
 			{#if t.notes}
@@ -210,7 +209,7 @@
 						class="flex items-center gap-2 px-2.5 pt-3 pb-1 text-xs font-semibold text-foreground"
 					>
 						<span
-							class="size-2 rounded-full bg-muted-foreground/40"
+							class="size-2 shrink-0 rounded-full bg-muted-foreground/70 dark:bg-muted-foreground"
 							style:background-color={group.color}
 							aria-hidden="true"
 						></span>
@@ -220,7 +219,7 @@
 				{#if group.open.length}
 					<ul class="flex flex-col">
 						{#each group.open as t (t.key)}
-							{@render item(t, group.color)}
+							{@render item(t)}
 						{/each}
 					</ul>
 				{:else if data.groups.length > 1}
@@ -240,7 +239,7 @@
 						</summary>
 						<ul class="flex flex-col">
 							{#each group.done as t (t.key)}
-								{@render item(t, group.color)}
+								{@render item(t)}
 							{/each}
 						</ul>
 					</details>

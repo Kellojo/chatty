@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
-	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
-	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
 	import {
 		isCodingPullRequestState,
@@ -16,6 +14,7 @@
 	} from '$lib/coding-status.js';
 	import PullRequestIcon from '$lib/components/app/PullRequestIcon.svelte';
 	import { pullRequestNumber } from '$lib/coding-task-details.js';
+	import { formatTimeAgo } from '$lib/datetime.js';
 	import DiffStat from '$lib/components/app/DiffStat.svelte';
 	import WidgetCard from './widget-card.svelte';
 	import LinkSafetyModal from './link-safety-modal.svelte';
@@ -107,23 +106,6 @@
 
 	const codingCount = $derived(data?.chats.filter((c) => c.coding).length ?? 0);
 
-	const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' });
-	const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-		['year', 365 * 24 * 3600_000],
-		['month', 30 * 24 * 3600_000],
-		['week', 7 * 24 * 3600_000],
-		['day', 24 * 3600_000],
-		['hour', 3600_000],
-		['minute', 60_000]
-	];
-	function ago(ms: number): string {
-		const diff = ms - Date.now();
-		for (const [unit, size] of UNITS) {
-			if (Math.abs(diff) >= size) return relative.format(Math.round(diff / size), unit);
-		}
-		return 'just now';
-	}
-
 	// External links (pull requests) confirm before opening, like links in the message text.
 	let pendingUrl = $state<string | null>(null);
 	function intercept(event: MouseEvent, url: string) {
@@ -133,6 +115,10 @@
 	}
 </script>
 
+{#snippet sep()}
+	<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">·</span>
+{/snippet}
+
 <WidgetCard
 	icon={MessagesSquareIcon}
 	status={data ? 'ready' : isIncomplete ? 'loading' : 'error'}
@@ -141,7 +127,8 @@
 	skeletonClass="h-32"
 	raw={code}
 	title={data?.title ?? 'Chats'}
-	meta={data
+	class="@container"
+	subtitle={data
 		? `${data.chats.length} ${data.chats.length === 1 ? 'chat' : 'chats'}${codingCount ? ` · ${codingCount} coding` : ''}`
 		: null}
 >
@@ -152,34 +139,27 @@
 				{@const status = coding ? CODING_STATUS_STYLE[coding.status] : null}
 				{@const note = coding?.waitingFor ?? coding?.lastError ?? null}
 				<li
-					class="group/chat relative flex items-start gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/60 has-[a:focus-visible]:bg-muted/60"
+					class="group/chat relative flex items-start gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/60 has-[a:focus-visible]:bg-muted/60"
 				>
-					<div
-						class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground group-hover/chat:bg-background"
-						aria-hidden="true"
-					>
-						{#if coding}
-							<SquareTerminalIcon class="size-4" />
-						{:else}
-							<MessageSquareIcon class="size-4" />
-						{/if}
-					</div>
 					<div class="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-						<div class="flex min-w-0 items-baseline gap-2">
+						<div class="flex min-w-0 items-center gap-2">
 							<a
 								href={resolve(`/chat/${chat.id}`)}
 								class="min-w-0 flex-1 truncate text-sm font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
 								title={chat.title}>{chat.title}</a
 							>
+							<!-- Coding chats are marked by their status line below, so the right side is just the time. -->
 							{#if chat.updatedAt !== null}
-								<span class="shrink-0 text-xs text-muted-foreground tabular-nums"
-									>{ago(chat.updatedAt)}</span
-								>
+								<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+									{formatTimeAgo(chat.updatedAt)}
+								</span>
 							{/if}
 						</div>
 						{#if coding && status}
+							{@const hasDiff = coding.linesAdded > 0 || coding.linesRemoved > 0}
+							<!-- One muted line: status, then project, branch, diff, PR and model, evenly spaced. -->
 							<div
-								class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground"
+								class="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground"
 							>
 								<span class="inline-flex shrink-0 items-center gap-1.5 {status.tone}">
 									<span
@@ -188,21 +168,29 @@
 									></span>
 									{status.label}
 								</span>
+								<!-- Narrow cards keep status, branch, diff and PR; project and model need the room. -->
 								{#if coding.project}
-									<span aria-hidden="true">·</span>
-									<span class="truncate">{coding.project}</span>
+									<span class="contents @max-sm:hidden">
+										{@render sep()}
+										<span class="min-w-0 truncate">{coding.project}</span>
+									</span>
 								{/if}
 								{#if coding.branch}
+									{@render sep()}
 									<span class="flex min-w-0 items-center gap-1">
 										<GitBranchIcon class="size-3 shrink-0" aria-hidden="true" />
 										<span class="truncate font-mono text-[11px]">{coding.branch}</span>
 									</span>
 								{/if}
-								<DiffStat
-									diff={{ insertions: coding.linesAdded, deletions: coding.linesRemoved }}
-								/>
+								{#if hasDiff}
+									{@render sep()}
+									<DiffStat
+										diff={{ insertions: coding.linesAdded, deletions: coding.linesRemoved }}
+									/>
+								{/if}
 								{#if coding.pullRequest}
 									{@const number = pullRequestNumber(coding.pullRequest)}
+									{@render sep()}
 									<!-- eslint-disable svelte/no-navigation-without-resolve -->
 									<a
 										href={coding.pullRequest}
@@ -210,7 +198,7 @@
 										rel="noopener noreferrer"
 										onclick={(e) => intercept(e, coding.pullRequest!)}
 										onauxclick={(e) => intercept(e, coding.pullRequest!)}
-										class="relative z-10 inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+										class="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-sm underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 										title={coding.pullRequestState
 											? `Open pull request (${CODING_PR_STATE_STYLE[coding.pullRequestState].label.toLowerCase()})`
 											: 'Open pull request'}
@@ -224,7 +212,10 @@
 									<!-- eslint-enable svelte/no-navigation-without-resolve -->
 								{/if}
 								{#if coding.model}
-									<span class="truncate">{coding.model}</span>
+									<span class="contents @max-sm:hidden">
+										{@render sep()}
+										<span class="min-w-0 truncate" title={coding.model}>{coding.model}</span>
+									</span>
 								{/if}
 							</div>
 						{/if}

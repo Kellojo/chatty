@@ -167,4 +167,25 @@ describe('MapWidget', () => {
 		expect(container.textContent).toContain('Tasca B');
 		expect(container.textContent).toContain('Rua do Comércio 12');
 	});
+
+	it('numbers the pins in order and joins them with a line for a route', async () => {
+		const route = JSON.stringify({ ...JSON.parse(twoMarkers), route: true });
+		const { container } = render(MapWidget, { code: route, isIncomplete: false });
+		await expect
+			.poll(() => container.querySelectorAll('.map-widget-pin').length, { timeout: 10000 })
+			.toBe(2);
+		const pins = [...container.querySelectorAll('.map-widget-pin')].map((p) => p.textContent);
+		expect(pins).toEqual(['1', '2']);
+		expect(container.querySelector('path.map-widget-route')).not.toBeNull();
+		expect(container.querySelector('path.map-widget-route-halo')).not.toBeNull();
+		expect(container.textContent).toContain('2 stops');
+	});
+
+	it('draws no line without route', async () => {
+		const { container } = render(MapWidget, { code: twoMarkers, isIncomplete: false });
+		await expect
+			.poll(() => container.querySelectorAll('.map-widget-pin').length, { timeout: 10000 })
+			.toBe(2);
+		expect(container.querySelector('path.map-widget-route')).toBeNull();
+	});
 });

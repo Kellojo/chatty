@@ -55,6 +55,14 @@
 	const weekday = fmt({ weekday: 'short' });
 	const fullDate = fmt({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 	const rangeFmt = fmt({ month: 'short', day: 'numeric' });
+	/** A header date that fits a phone-width card ("Sat, Dec 5"); the year only when it isn't this one. */
+	const headerDate = (day: string) =>
+		fmt({
+			weekday: 'short',
+			month: 'short',
+			day: 'numeric',
+			...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' })
+		}).format(utc(day));
 	const timeFmt = new Intl.DateTimeFormat(undefined, {
 		hour: 'numeric',
 		minute: '2-digit',
@@ -118,6 +126,11 @@
 	};
 
 	/** Several events on one day: the header carries the date, so rows drop the tile. */
+	/** One right-hand column for price and Tickets on every row once any row has them, so they line up. */
+	const actionCol = $derived(
+		!!list && list.events.some((e) => e.url || (e.price && e.status !== 'free'))
+	);
+
 	const singleDay = $derived(
 		!!list && list.total > 1 && list.months.length === 1 && list.months[0].days.length === 1
 	);
@@ -125,20 +138,19 @@
 	const subtitle = $derived.by(() => {
 		// One event: its own row (and tile) already carries the date.
 		if (!list || list.total === 1) return null;
-		const first = list.events[0].start.date;
+		const first = list.events[0]?.start.date;
+		if (!first) return null;
 		if (singleDay) {
 			const rel = dayRel(first)?.label;
 			const near = rel === 'Today' || rel === 'Tomorrow' ? rel : null;
-			const date = fullDate.format(utc(first));
+			const date = headerDate(first);
 			return near && near !== list.title ? `${near} · ${date}` : date;
 		}
 		const last = list.events.reduce(
 			(max, e) => ((e.end?.date ?? e.start.date) > max ? (e.end?.date ?? e.start.date) : max),
 			first
 		);
-		return first === last
-			? fullDate.format(utc(first))
-			: rangeFmt.formatRange(utc(first), utc(last));
+		return first === last ? headerDate(first) : rangeFmt.formatRange(utc(first), utc(last));
 	});
 
 	/** No countdown to a cancelled or postponed date: the badge says what's going on. */
@@ -208,7 +220,7 @@
 	raw={code}
 	title={list?.title ?? (isCalendar ? 'Calendar' : 'Events')}
 	{subtitle}
-	meta={list?.total === 1
+	meta={list?.total === 1 || list?.total === 0
 		? null
 		: list
 			? `${list.events.length < list.total ? `${list.events.length} of ${list.total}` : list.total} ${list.total === 1 ? 'event' : 'events'}`
@@ -239,6 +251,10 @@
 				</div>
 			{/each}
 		</div>
+	{:else if list.total === 0}
+		<p class="px-4 py-6 text-center text-sm text-muted-foreground">
+			{isCalendar ? 'Nothing scheduled.' : 'No events found.'}
+		</p>
 	{:else}
 		<div class="flex flex-col p-1.5">
 			{#each list.months as month (month.key)}
@@ -249,14 +265,14 @@
 						{monthLong.format(utc(`${month.key}-01`))}
 					</h4>
 				{/if}
-				<ol class="flex flex-col gap-0.5">
+				<ol class="flex flex-col divide-y divide-border/50">
 					{#each month.days as day (day.date)}
 						{@const dr = dayRel(day.date)}
 						{@const several = day.events.length > 1}
 						{@const tileNow = day.events.some(
 							(e) => e.status !== 'cancelled' && (e.start.date === today || rowRel(e)?.now)
 						)}
-						<li class="flex min-w-0 gap-3 rounded-xl px-2.5 py-2.5">
+						<li class="flex min-w-0 gap-3 px-2.5 py-2.5">
 							{#if !singleDay}{@render dateTile(
 									day.date,
 									!tileNow &&
@@ -479,9 +495,9 @@
 													onerror={() => failedImages.add(event.image!)}
 												/>
 											{/if}
-											{#if event.url || price}
+											{#if actionCol}
 												<div
-													class="hidden shrink-0 flex-col items-end justify-center gap-1 self-center @md:flex"
+													class="hidden w-24 shrink-0 flex-col items-end justify-center gap-1 self-center @md:flex"
 												>
 													<!-- A fixed price slot (empty without one) keeps buttons aligned down the list. -->
 													<span
@@ -494,7 +510,7 @@
 															href={event.url}
 															target="_blank"
 															rel="noopener noreferrer"
-															class="flex h-8 min-w-[5.5rem] items-center justify-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+															class="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 															aria-label={`${linkLabel(event)} for ${event.title}, opens in a new tab`}
 															onclick={(e) => intercept(e, event.url!)}
 															onauxclick={(e) => intercept(e, event.url!)}

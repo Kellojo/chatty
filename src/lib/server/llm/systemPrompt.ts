@@ -2,7 +2,8 @@ import { DateTime } from 'luxon';
 import { config } from '../config.js';
 import type { ConversationRow } from '../db/repo/conversations.js';
 import { resolveSkill, skillsIndexPrompt } from '../skills/scanner.js';
-import { widgetsPrompt } from './widgets.js';
+import type { OpenUITier } from '$lib/openui/tier.js';
+import { openuiPrompt } from './openui.js';
 
 export const BASE_PROMPT =
 	'You are a helpful assistant. Answer concisely and use markdown formatting.';
@@ -20,6 +21,8 @@ export interface SystemPromptOptions {
 	toolNames?: Iterable<string>;
 	// Set false where nobody renders widgets (hidden agent runs).
 	includeWidgets?: boolean;
+	// The user's "Interactive UI" setting: how much of the OpenUI library the prompt teaches.
+	openuiTier?: OpenUITier;
 	// States this day's date, so "next weekend" or "upcoming" needs no clock tool call.
 	// Only the date: it changes once a day, which keeps the prompt cacheable.
 	today?: Date;
@@ -39,7 +42,7 @@ export function todayLine(now: Date, zone: string = config.TZ): string {
 export interface SystemPromptParts {
 	/** Conversation prompt (or BASE_PROMPT). */
 	base: string;
-	/** The chat widgets the model can write. Kept with a custom prompt too: the chat still renders them. */
+	/** The generative UI (OpenUI) the model can write. Kept with a custom prompt too: the chat still renders it. */
 	widgets: string;
 	/** Bound skills + the available-skills index. */
 	skills: string;
@@ -79,7 +82,8 @@ export async function buildSystemPromptParts(
 
 	return {
 		base: conversation.system_prompt ?? BASE_PROMPT,
-		widgets: opts.includeWidgets === false ? '' : widgetsPrompt(opts.toolNames),
+		widgets:
+			opts.includeWidgets === false ? '' : openuiPrompt(opts.toolNames, { tier: opts.openuiTier }),
 		skills,
 		system
 	};

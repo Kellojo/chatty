@@ -58,7 +58,7 @@ function clean(n: number): number {
 	return Number.isFinite(n) ? Number(n.toPrecision(12)) : n;
 }
 
-/** The fence payload as tool output: JSON the model can paste verbatim into a ```calc block. */
+/** The card payload as tool output: what an OpenUI Calc card shows (`Calc(@Tool("calculate"))`). */
 function payload(data: Record<string, unknown>): ReturnType<typeof text> {
 	return text(JSON.stringify(data));
 }
@@ -182,7 +182,9 @@ function convertQuantity(expression: string, units: string[]): ToolResult {
 	return payload({ kind: 'convert', measure, from: { expression: expression.trim() }, to: out });
 }
 
-const FENCE_HINT = 'For a result card, reply with a ```calc block of the result JSON verbatim.';
+/** `name`: the tool's own name, as the reference spells it. */
+const cardHint = (name: string) =>
+	'Result card: ```openui `root = Col([Calc(@Tool("' + name + '"))])`.';
 
 export function createMathServer(): McpServer {
 	const server = new McpServer({ name: 'ai-chat-math', version: '0.2.0' });
@@ -195,7 +197,7 @@ export function createMathServer(): McpServer {
 				'Constants: pi, e, tau. Functions: ' +
 				MATH_FUNCTION_NAMES.join(', ') +
 				'. log(x) is natural log, log(x, base); round(x, places); trig in radians (deg()/rad() convert). "15% of 80" works. ' +
-				FENCE_HINT,
+				cardHint('calculate'),
 			inputSchema: {
 				expression: z.string().min(1).max(2000).describe('e.g. "(2^10 - 24) / sqrt(16)"')
 			}
@@ -219,7 +221,7 @@ export function createMathServer(): McpServer {
 		{
 			description:
 				'Summary statistics of numbers (prefer it over code): count, sum, mean, median, quartiles, min, max, variance, standard deviation. Population by default; sample: true for sample. ' +
-				FENCE_HINT,
+				cardHint('statistics'),
 			inputSchema: {
 				values: z.array(z.number()).min(1).max(100_000),
 				sample: z.boolean().optional()
@@ -260,7 +262,7 @@ export function createMathServer(): McpServer {
 			description:
 				'Exact unit conversion (length, mass, temperature, time, data, volume, area, energy, …); prefer it over code. ' +
 				'Pass value + from, or only from as a compound quantity ("2h 30min", "5kg 200g"). Look up unit names with list_units. ' +
-				FENCE_HINT,
+				cardHint('convert_units'),
 			inputSchema: {
 				value: z
 					.number()

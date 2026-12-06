@@ -79,25 +79,11 @@
 		}
 	});
 
-	const STYLE: Record<
-		Action,
-		{ label: string; icon: Component<{ class?: string }>; tile: string }
-	> = {
-		created: {
-			label: 'Remembered',
-			icon: BookmarkPlusIcon,
-			tile: 'bg-violet-500/10 text-violet-600 dark:bg-violet-400/20 dark:text-violet-300'
-		},
-		updated: {
-			label: 'Updated',
-			icon: PencilLineIcon,
-			tile: 'bg-sky-500/10 text-sky-600 dark:bg-sky-400/20 dark:text-sky-300'
-		},
-		deleted: {
-			label: 'Forgot',
-			icon: EraserIcon,
-			tile: 'bg-foreground/[0.06] text-muted-foreground'
-		}
+	// One neutral tile for every action, like the other widgets' rows: the icon and label say which.
+	const STYLE: Record<Action, { label: string; icon: Component<{ class?: string }> }> = {
+		created: { label: 'Remembered', icon: BookmarkPlusIcon },
+		updated: { label: 'Updated', icon: PencilLineIcon },
+		deleted: { label: 'Forgot', icon: EraserIcon }
 	};
 
 	const memoryHref = resolve('/memory');
@@ -109,7 +95,7 @@
 		updated: 'updated',
 		deleted: 'forgotten'
 	};
-	/** "2 remembered · 1 updated · 1 forgotten" for the multi-write footer. */
+	/** "2 remembered · 1 updated · 1 forgotten" under the header when there are several writes. */
 	const summary = $derived(
 		(['created', 'updated', 'deleted'] as const)
 			.map((a) => [a, items?.filter((i) => i.action === a).length ?? 0] as const)
@@ -126,19 +112,16 @@
 	>
 {/snippet}
 
-{#snippet openLink(labelled: boolean)}
+{#snippet openLink()}
 	{@const verb = allForgotten ? 'View' : 'Open'}
+	<!-- A quiet text link in the header, the size of the other widgets' header meta. -->
 	<a
 		href={memoryHref}
 		aria-label="{verb} memory page"
 		title="{verb} memory page"
-		class="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 self-center rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+		class="-mr-1 inline-flex min-h-8 items-center gap-0.5 rounded-md px-1 font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 	>
-		{#if labelled}
-			<span>{verb} memory</span>
-		{:else}
-			<span class="@md:hidden">{verb}</span><span class="hidden @md:inline">{verb} memory</span>
-		{/if}
+		{verb} memory
 		<ArrowUpRightIcon class="size-3.5" aria-hidden="true" />
 	</a>
 {/snippet}
@@ -149,24 +132,25 @@
 	loadingLabel="Saving to memory…"
 	errorLabel="Could not show this memory"
 	raw={code}
+	title="Memory"
+	subtitle={items && items.length > 1 ? summary : null}
+	meta={items ? openLink : null}
+	divided={false}
 	class="@container"
 >
 	{#if items}
-		<ul
-			class="flex flex-col pt-1.5 {items.length > 1 ? 'pb-2.5' : 'pb-1.5'}"
-			aria-label="Memory changes"
-		>
+		<ul class="flex flex-col pb-2.5" aria-label="Memory changes">
 			{#each items as item, i (`${item.path}:${i}`)}
 				{@const style = STYLE[item.action]}
 				{@const Icon = style.icon}
-				<li
-					class="flex min-w-0 items-start gap-3 py-1.5 pl-4 {items.length === 1 ? 'pr-2' : 'pr-4'}"
-				>
+				<li class="flex min-w-0 items-start gap-4 px-4 py-1.5">
+					<!-- A smaller tile than the header's, centred under it, so rows don't compete with
+					     the header; text still starts at the header title's x. -->
 					<div
-						class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg {style.tile}"
+						class="-mt-0.5 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground"
 						aria-hidden="true"
 					>
-						<Icon class="size-4" />
+						<Icon class="size-3.5" />
 					</div>
 					<div class="flex min-w-0 flex-1 flex-col">
 						<p class="flex min-w-0 items-baseline gap-1.5 text-sm leading-5">
@@ -197,24 +181,8 @@
 							</p>
 						{/if}
 					</div>
-					{#if items.length === 1}
-						{@render openLink(false)}
-					{/if}
 				</li>
 			{/each}
 		</ul>
-		{#if items.length > 1}
-			<div
-				class="flex items-center justify-center gap-2 border-t border-border/60 py-1 pr-2 pl-4 @sm:justify-end"
-			>
-				{#if items.length > 2}
-					<span
-						class="mr-auto hidden min-w-0 truncate text-xs text-muted-foreground tabular-nums @sm:block"
-						>{summary}</span
-					>
-				{/if}
-				{@render openLink(true)}
-			</div>
-		{/if}
 	{/if}
 </WidgetCard>

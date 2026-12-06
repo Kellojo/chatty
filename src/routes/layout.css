@@ -36,8 +36,10 @@
 	--chart-1: oklch(0.623 0.188 259.815);
 	--chart-2: oklch(0.627 0.194 149.214);
 	--chart-3: oklch(0.646 0.222 41.116);
-	--chart-4: oklch(0.6 0.118 184.704);
-	--chart-5: oklch(0.627 0.265 303.9);
+	/* Same hue order as the dark theme (blue, green, orange, purple, rose), so a series or
+	   slice keeps its colour when the theme flips. */
+	--chart-4: oklch(0.58 0.22 303);
+	--chart-5: oklch(0.6 0.21 16.4);
 	--chart-other: oklch(0.65 0.006 60);
 	--radius: 0.45rem;
 	--sidebar: oklch(0.96 0.003 60);

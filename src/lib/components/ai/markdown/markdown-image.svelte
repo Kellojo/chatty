@@ -3,8 +3,10 @@
 	// The default emits inline onload/onerror attributes during SSR, which are
 	// blocked by script-src (nonce mode), so we bind listeners via Svelte events.
 	// Local screenshot paths arrive already rewritten to the coding relay URL
-	// (see `urlTransform` in markdown.svelte).
+	// (see `urlTransform` in markdown.svelte), and so do remote images a tool
+	// returned, to the image proxy.
 	import { onMount } from 'svelte';
+	import { IMAGE_PROXY_PATH } from './image-url.js';
 	import { cn } from '$lib/utils';
 	import ImageViewer from '$lib/components/app/ImageViewer.svelte';
 
@@ -16,9 +18,17 @@
 
 	let { src, alt = '', class: className }: Props = $props();
 
-	// For relayed images, name the file rather than the relay URL.
+	/** Shown through the image proxy: when that fails, the image counts as blocked. */
+	const proxied = $derived(!!src?.startsWith(`${IMAGE_PROXY_PATH}?`));
+
+	// For relayed and proxied images, name the file rather than the relay URL.
 	const fileName = $derived.by(() => {
-		if (!src?.startsWith('/api/coding/')) return src ?? '';
+		if (!src) return '';
+		if (proxied) {
+			const target = new URL(src, 'http://local').searchParams.get('url') ?? '';
+			return (URL.canParse(target) && new URL(target).pathname.split('/').pop()) || src;
+		}
+		if (!src.startsWith('/api/coding/')) return src;
 		const path = new URL(src, 'http://local').searchParams.get('path');
 		return path?.split(/[\\/]/).pop() ?? src;
 	});
@@ -37,7 +47,15 @@
 	});
 </script>
 
-{#if !src || failed}
+{#if src && failed && proxied}
+	<!-- Like streamdown's placeholder for a remote image it blocks. -->
+	<span
+		data-image-blocked
+		class="my-4 inline-block rounded bg-muted px-3 py-1 text-sm text-muted-foreground"
+	>
+		[Image blocked: {alt || 'No description'}]
+	</span>
+{:else if !src || failed}
 	<span
 		class="my-4 inline-block rounded bg-muted px-3 py-1 text-sm text-muted-foreground"
 		title={src ?? undefined}

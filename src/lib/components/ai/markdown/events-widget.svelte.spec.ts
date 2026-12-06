@@ -21,8 +21,13 @@ describe('EventsWidget', () => {
 	});
 
 	it('shows the error state when no event is usable', async () => {
-		const screen = renderEvents('[]');
+		const screen = renderEvents([{ title: 'No date' }]);
 		await expect.element(screen.getByText('Could not render events')).toBeInTheDocument();
+	});
+
+	it('shows an empty state for an empty list', async () => {
+		const screen = renderEvents([]);
+		await expect.element(screen.getByText('No events found.')).toBeInTheDocument();
 	});
 
 	it('renders events with relative day, status, span and ticket link', async () => {
@@ -82,7 +87,7 @@ describe('EventsWidget', () => {
 		expect(screen.getByRole('img', { name: 'Monday, November 9, 2026' }).elements()).toHaveLength(
 			0
 		);
-		await expect.element(screen.getByText('Today · Monday, November 9, 2026')).toBeInTheDocument();
+		await expect.element(screen.getByText('Today · Mon, Nov 9')).toBeInTheDocument();
 		await expect.element(screen.getByText('Ended')).toBeInTheDocument();
 		await expect.element(screen.getByText('Now', { exact: true })).toBeInTheDocument();
 		expect(screen.getByText('Work', { exact: true }).elements()).toHaveLength(2);

@@ -172,7 +172,8 @@
 	setChatViewContext(() => ({
 		conversationId: conversation.id,
 		codingEnvironments,
-		codingAgents
+		codingAgents,
+		sendMessage: (text) => void submit(text, [])
 	}));
 	// ── privacy ──────────────────────────────────────────────────────────────
 	// Private chats only run on trusted models. A chat turns private on its own

@@ -59,6 +59,7 @@
 {/snippet}
 
 <section
+	data-widget-card
 	class={cn(
 		'my-4 w-full min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-card text-card-foreground shadow-xs',
 		className
@@ -117,10 +118,13 @@
 				)}
 			>
 				{@render tile()}
-				<div class="flex min-w-0 flex-1 flex-col">
-					<h3 class="truncate text-sm leading-5 font-medium" {title}>{title}</h3>
+				<!-- Room for a subtitle line either way, so every widget's header is the same height. -->
+				<div class="flex min-h-9 min-w-0 flex-1 flex-col justify-center">
+					<h3 class="truncate text-sm leading-5 font-semibold" {title}>{title}</h3>
 					{#if subtitle}
-						<p class="truncate text-xs text-muted-foreground" title={subtitle}>{subtitle}</p>
+						<p class="truncate text-xs leading-4 text-muted-foreground" title={subtitle}>
+							{subtitle}
+						</p>
 					{/if}
 				</div>
 				{#if typeof meta === 'string'}

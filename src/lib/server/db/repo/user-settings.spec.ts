@@ -46,11 +46,13 @@ describe('user-settings repo', () => {
 			},
 			speechVolume: 1,
 			strictMemoryPrivacy: false,
-			privateByDefault: false
+			privateByDefault: false,
+			openuiTier: 'essential'
 		});
 		expect(repo.getTheme(db, 'u1')).toBe('system');
 		expect(repo.getTimeFormat(db, 'u1')).toBe('auto');
 		expect(repo.getSidebarOpen(db, 'u1')).toBe(true);
+		expect(repo.getOpenUITier(db, 'u1')).toBe('essential');
 		expect(repo.getSuggestions(db, 'u1').length).toBeGreaterThan(0);
 	});
 
@@ -67,6 +69,7 @@ describe('user-settings repo', () => {
 		repo.setUserSetting(db, 'u1', 'speechVolume', 0.4);
 		repo.setUserSetting(db, 'u1', 'strictMemoryPrivacy', true);
 		repo.setUserSetting(db, 'u1', 'privateByDefault', true);
+		repo.setUserSetting(db, 'u1', 'openuiTier', 'full');
 		seedUser(db, 'u2');
 		repo.setUserSetting(db, 'u2', 'theme', 'light');
 
@@ -83,7 +86,8 @@ describe('user-settings repo', () => {
 			pushTriggers: repo.getPushTriggers(db, 'u1'),
 			speechVolume: 0.4,
 			strictMemoryPrivacy: repo.getStrictMemoryPrivacy(db, 'u1'),
-			privateByDefault: repo.getPrivateByDefault(db, 'u1')
+			privateByDefault: repo.getPrivateByDefault(db, 'u1'),
+			openuiTier: 'full'
 		});
 		expect(settings.strictMemoryPrivacy).toBe(true);
 		expect(settings.privateByDefault).toBe(true);
@@ -262,5 +266,11 @@ describe('onboarding state', () => {
 	it('never starts from a step write alone', () => {
 		expect(repo.setOnboardingStep(db, 'u1', 'welcome')).toBe(false);
 		expect(repo.getOnboarding(db, 'u1').status).toBe('none');
+	});
+
+	it('falls back to the essential interactive UI tier for unknown values', () => {
+		repo.setUserSetting(db, 'u1', 'openuiTier', 'everything');
+		expect(repo.getOpenUITier(db, 'u1')).toBe('essential');
+		expect(repo.getUserSettings(db, 'u1').openuiTier).toBe('essential');
 	});
 });

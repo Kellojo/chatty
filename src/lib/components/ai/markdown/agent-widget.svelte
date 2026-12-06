@@ -203,14 +203,6 @@
 	const MAX_CHIPS = 5;
 	const NARROW_CHIPS = 3;
 
-	/** Agent avatar: a gradient whose hue is stable per name. */
-	function hue(name: string): number {
-		let h = 0;
-		for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
-		// Yellow-greens go muddy at this lightness; nudge them towards green.
-		return h > 60 && h < 115 ? h + 55 : h;
-	}
-
 	// Run now: the same endpoint the Agents page uses.
 	type RunState =
 		| { kind: 'idle' }
@@ -277,7 +269,6 @@
 			: agent.triggerType === 'persona'
 				? MessageCircleIcon
 				: BotIcon}
-		{@const h = hue(agent.name)}
 		{@const shown = agent.tools?.slice(0, MAX_CHIPS) ?? []}
 		{@const hidden = agent.tools?.slice(MAX_CHIPS) ?? []}
 		{@const narrowHidden = agent.tools?.slice(NARROW_CHIPS) ?? []}
@@ -287,18 +278,17 @@
 			!agent.enabled || agent.triggerType === 'schedule' || agent.triggerType === 'event'}
 
 		<!-- Identity -->
-		<div class="flex min-w-0 items-start gap-3 px-4 pt-4 pb-3">
+		<!-- The widgets' header: a neutral 32px icon tile and a semibold title. -->
+		<div class="flex min-w-0 items-start gap-3 px-4 pt-3 pb-3">
 			<div
-				class="flex size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ring-1 ring-black/5 ring-inset"
-				style="background: linear-gradient(140deg, oklch(0.66 0.15 {h}), oklch(0.5 0.17 {(h + 35) %
-					360}))"
+				class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
 				aria-hidden="true"
 			>
-				<AvatarIcon class="size-5" />
+				<AvatarIcon class="size-4" />
 			</div>
 			<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-				<div class="flex min-w-0 items-center gap-2">
-					<h3 class="truncate text-base leading-6 font-semibold" title={agent.name}>
+				<div class="flex min-h-8 min-w-0 items-center gap-2">
+					<h3 class="truncate text-sm leading-5 font-semibold" title={agent.name}>
 						{displayName}
 					</h3>
 					{#if showStatus}
@@ -380,7 +370,7 @@
 						<ul class="contents">
 							{#each shown as tool, i (tool)}
 								<li
-									class="rounded-md bg-muted px-1.5 text-xs leading-5 text-foreground/80 {i >=
+									class="rounded-md bg-muted px-1.5 text-xs leading-5 text-foreground/80 ring-1 ring-border/70 ring-inset dark:ring-0 {i >=
 									NARROW_CHIPS
 										? 'hidden @md:inline-flex'
 										: ''}"
@@ -416,8 +406,10 @@
 
 		<!-- Actions -->
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-2.5 px-4 pt-3 pb-4">
+			<!-- Run now is the one action; Open is a quiet ghost link beside it. -->
 			<Button
 				size="sm"
+				variant="default"
 				onclick={() => runNow(agent.id)}
 				aria-disabled={run.kind === 'pending' || cooling || undefined}
 				aria-busy={run.kind === 'pending' || undefined}
@@ -433,7 +425,7 @@
 					Run now
 				{/if}
 			</Button>
-			<Button size="sm" variant="outline" href={agentHref} aria-label={`Open ${displayName}`}>
+			<Button size="sm" variant="ghost" href={agentHref} aria-label={`Open ${displayName}`}>
 				Open
 				<ChevronRightIcon class="size-4" />
 			</Button>

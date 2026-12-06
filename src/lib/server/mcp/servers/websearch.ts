@@ -15,7 +15,7 @@ import {
 } from '../../websearch/service.js';
 import type { CallerContext } from '../types.js';
 import { err, text } from './shared.js';
-import { rememberSource } from './webfetch.js';
+import { rememberImages, rememberSource } from './webfetch.js';
 
 const MAX_RESULTS = 10;
 const DEFAULT_RESULTS = 5;
@@ -53,7 +53,7 @@ export function isWebResultUrl(url: string): boolean {
 /**
  * Two lines per result: title, site and URL, then the snippet with which providers
  * found it and when it was published. Favicons and preview images stay out: they
- * only matter to the ```links widget, which gets the full cards separately.
+ * only matter to the Links card, which gets the full cards separately.
  * `via` is left out when one provider found every result, since it would only
  * repeat the header.
  */
@@ -118,7 +118,7 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 					: '') +
 				'Use fetch to read a result in full before relying on details. ' +
 				'To cite results, cite inline as [1], [2]… and end your answer with a ' +
-				'```links block of {"links":[{"url":"…"}, …]} (the results’ URLs, in citation order).',
+				'```openui block `root = Col([Links(["url", …])])` (the results’ URLs, in citation order).',
 			inputSchema: {
 				query: z.string().trim().min(1),
 				...(news && {
@@ -147,9 +147,16 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 					...found,
 					results: found.results.filter((r) => isWebResultUrl(r.card.url))
 				};
-				// Lets the user's ```links cards show these sites' favicons (/api/favicon).
-				if (ctx) for (const r of outcome.results) rememberSource(ctx.userId, r.card);
-				// The cards are for the chat's ```links widget only: the model gets `content`.
+				// Lets the user's Links cards show these sites' favicons (/api/favicon), and
+				// replies show their thumbnails without a click (/api/image).
+				if (ctx) {
+					for (const r of outcome.results) rememberSource(ctx.userId, r.card);
+					rememberImages(
+						ctx.userId,
+						outcome.results.map((r) => r.card.image)
+					);
+				}
+				// The cards are for the chat's Links card only: the model gets `content`.
 				return {
 					...text(formatResults(query, outcome)),
 					structuredContent: { sources: outcome.results.map((r) => r.card) }
@@ -183,6 +190,7 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 			.optional()
 			.describe('Search radius in meters around the coordinates')
 	};
+	const mapCard = ' Map card: ```openui `root = Col([Map(@Tool("search_places"))])`.';
 	const placesTool = server.registerTool(
 		'search_places',
 		{
@@ -190,13 +198,16 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 				? 'Find places (restaurants, shops, sights, services…) near a location: name, address, ' +
 					'rating, price, phone, opening hours, a short summary, coordinates, website, photos ' +
 					'and reviews. Give a location name or coordinates; leave out query to list popular ' +
-					'places there. Base what you say about a place on its reviews and summary.'
+					'places there. Base what you say about a place on its reviews and summary.' +
+					mapCard
 				: nearby
 					? 'Find places (restaurants, shops, sights, services…) near a location: name, address, ' +
 						"rating, price, phone, today's opening hours, coordinates and website. Give a location " +
-						'name or coordinates; leave out query to list popular places there.'
+						'name or coordinates; leave out query to list popular places there.' +
+						mapCard
 					: 'Find places (restaurants, shops, sights, services…) in a location from OpenStreetMap: ' +
-						'name, address, category, opening hours, phone, coordinates and website. No ratings.',
+						'name, address, category, opening hours, phone, coordinates and website. No ratings.' +
+						mapCard,
 			inputSchema: {
 				query: nearby ? query.optional() : query,
 				location: nearby ? location.optional() : location,
@@ -226,7 +237,8 @@ export function createWebsearchServer(ctx?: CallerContext): McpServer {
 					},
 					{ userId: ctx?.userId }
 				);
-				return text(formatPlaces(outcome));
+				// The places again as data, for `Map(@Tool("search_places"))`: the model reads `content`.
+				return { ...text(formatPlaces(outcome)), structuredContent: { places: outcome.places } };
 			} catch (e) {
 				if (extra.signal.aborted) throw e;
 				return err(`place search failed: ${message(e)}`);

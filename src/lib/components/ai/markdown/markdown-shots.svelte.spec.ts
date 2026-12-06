@@ -12,8 +12,33 @@ import Markdown from './markdown.svelte';
  */
 const SHOTS = import.meta.env.VITE_MARKDOWN_SHOTS as string | undefined;
 
-const fence = (lang: string, value: unknown) =>
-	'```' + lang + '\n' + JSON.stringify(value, null, 2) + '\n```';
+type Payload = Record<string, unknown>;
+
+/** Each widget's fixture as its OpenUI component's positional arguments. */
+const ARGS: Record<string, [string, (v: Payload) => unknown[]]> = {
+	weather: ['Weather', (v) => [v]],
+	clock: ['Clock', (v) => [v]],
+	calc: ['Calc', (v) => [v]],
+	agent: ['Agent', (v) => [v]],
+	chart: ['Chart', (v) => [v.type, v.labels, v.datasets, v.title]],
+	map: ['Map', (v) => [v.markers, v.title]],
+	events: ['Events', (v) => [v.events, v.title]],
+	todos: ['Todos', (v) => [v.items, v.title]],
+	mealplan: ['Mealplan', (v) => [v.items, v.from, v.to, v.title]],
+	file: ['File', (v) => [v.name, v.path]],
+	memory: ['Memory', (v) => [v.items]],
+	chats: ['Chats', (v) => [v.chats, v.title]],
+	links: ['Links', (v) => [v.links, v.title]]
+};
+
+/** A widget as the model writes it: an ```openui program around its component. */
+const fence = (widget: string, value: Payload) => {
+	const [name, args] = ARGS[widget];
+	const list = args(value);
+	while (list.length > 0 && list[list.length - 1] === undefined) list.pop();
+	const call = `${name}(${list.map((a) => JSON.stringify(a ?? null)).join(', ')})`;
+	return '```openui\nroot = Col([' + call + '])\n```';
+};
 
 const TABLES = [
 	'Short table with right-aligned numbers:',
@@ -406,12 +431,12 @@ const WIDGETS_D = [
 const STATES = [
 	'Broken payload:',
 	'',
-	'```chart\nnot json',
+	'```openui\nroot = Col([Chart(])',
 	'```',
 	'',
 	'Loading (the fence is still streaming):',
 	'',
-	'```weather\n{"location":'
+	'```openui\nroot = Col([Weather({"location":'
 ].join('\n');
 
 const SECTIONS: Record<string, string> = {

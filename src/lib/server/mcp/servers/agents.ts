@@ -52,9 +52,9 @@ const FIELD_DESCRIPTIONS = {
 };
 
 /** Card instructions, given once (create_agent); get/update_agent point at them. */
-const CARD_HINT =
-	'To show the agent as a card, reply with a ```agent fenced block of the result JSON (systemPrompt may be omitted).';
-const SAME_CARD = 'Returns the same JSON as create_agent (```agent card).';
+const CARD_HINT = 'Agent card: ```openui `root = Col([Agent(@Tool("create_agent"))])`.';
+const sameCard = (name: string) =>
+	`Returns the same JSON as create_agent (Agent card: \`Agent(@Tool("${name}"))\`).`;
 
 export const PRIVATE_RUN_NOTE = 'Run finished. The result is private, open it in Chatty.';
 
@@ -95,7 +95,7 @@ function runResult(ctx: CallerContext, db: Db, run: AgentRunRow, agent: AgentRow
 	return text(JSON.stringify(described));
 }
 
-/** The public agent plus its model's display name, which the ```agent card shows. */
+/** The public agent plus its model's display name, which the Agent card shows. */
 function agentResult(db: Db, row: AgentRow) {
 	const agent = toPublic(row);
 	const model =
@@ -161,7 +161,7 @@ ${hiddenNote()}`
 	server.registerTool(
 		'get_agent',
 		{
-			description: `Get an agent's full configuration. ${SAME_CARD}`,
+			description: `Get an agent's full configuration. ${sameCard('get_agent')}`,
 			inputSchema: { agentId: z.string() }
 		},
 		async ({ agentId }) => {
@@ -225,7 +225,7 @@ ${hiddenNote()}`
 	server.registerTool(
 		'update_agent',
 		{
-			description: `Update one of the user's agents; only given fields change. ${SAME_CARD}`,
+			description: `Update one of the user's agents; only given fields change. ${sameCard('update_agent')}`,
 			inputSchema: {
 				agentId: z.string(),
 				...agentPatchSchema.shape,

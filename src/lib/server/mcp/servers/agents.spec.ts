@@ -601,7 +601,7 @@ describe('agent card payload', () => {
 		expect(noModel.modelName).toBeNull();
 	});
 
-	it('tells the model about the ```agent fence', async () => {
+	it('tells the model about the OpenUI Agent card', async () => {
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 		const server = createAgentsServer(ctx);
 		await server.connect(serverTransport);
@@ -609,7 +609,7 @@ describe('agent card payload', () => {
 		try {
 			const tools = (await client.tools()) as Record<string, { description?: string }>;
 			for (const name of ['get_agent', 'create_agent', 'update_agent']) {
-				expect(tools[name].description).toContain('```agent');
+				expect(tools[name].description).toMatch(/Agent\(|Agent card/);
 			}
 		} finally {
 			await client.close();

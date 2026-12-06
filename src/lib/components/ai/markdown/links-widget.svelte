@@ -153,13 +153,6 @@
 	const linkLabel = (source: Source, i: number): string =>
 		`${i + 1}. ${source.title}, ${source.site}${source.site === source.host ? '' : ` (${source.host})`}`;
 
-	/** Stable hue per host, for the monogram tile. */
-	function hue(host: string): number {
-		let h = 0;
-		for (const ch of host) h = (h * 31 + ch.charCodeAt(0)) % 360;
-		return h;
-	}
-
 	// External links go through the same "Open external link?" confirmation as links in chat.
 	let pendingUrl = $state<string | null>(null);
 
@@ -171,12 +164,12 @@
 </script>
 
 {#snippet favicon(source: Source)}
-	<!-- Just the icon, no tile or border. -->
+	<!-- 16px with a hairline ring, so light favicons still read on the card; without one, a neutral monogram. -->
 	{#if source.favicon && !failedImages.has(source.favicon)}
 		<img
 			src={source.favicon}
 			alt=""
-			class="size-3.5 shrink-0 rounded-[3px] object-contain"
+			class="size-4 shrink-0 rounded-[4px] object-contain ring-1 ring-foreground/15"
 			loading="lazy"
 			decoding="async"
 			referrerpolicy="no-referrer"
@@ -184,8 +177,8 @@
 		/>
 	{:else}
 		<span
-			class="flex size-3.5 shrink-0 items-center justify-center rounded-[3px] bg-[oklch(0.9_0.07_var(--h))] text-[8px] leading-none font-semibold text-[oklch(0.4_0.12_var(--h))] uppercase dark:bg-[oklch(0.36_0.08_var(--h))] dark:text-[oklch(0.92_0.06_var(--h))]"
-			style:--h={hue(source.host)}>{monogram(source)}</span
+			class="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-muted text-[9px] leading-none font-semibold text-muted-foreground uppercase ring-1 ring-foreground/15"
+			>{monogram(source)}</span
 		>
 	{/if}
 {/snippet}
@@ -209,7 +202,7 @@
 				{#each { length: pendingRows }, i (i)}
 					<span class="flex h-5 items-center gap-1.5" aria-hidden="true">
 						<span
-							class="size-3.5 animate-pulse rounded-[3px] bg-muted-foreground/15 motion-reduce:animate-none dark:bg-muted-foreground/30"
+							class="size-4 animate-pulse rounded-[4px] bg-muted-foreground/15 motion-reduce:animate-none dark:bg-muted-foreground/30"
 						></span>
 						<span
 							class="h-2 w-16 animate-pulse rounded-full bg-muted-foreground/15 motion-reduce:animate-none dark:bg-muted-foreground/30"
@@ -229,7 +222,7 @@
 							title="{source.title} — {source.host}"
 							aria-label={linkLabel(source, i)}
 							aria-describedby={source.description ? `${uid}-d${i}` : undefined}
-							class="group/link flex min-w-0 items-center gap-1.5 rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+							class="group/link -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 							onclick={(e) => intercept(e, source.url)}
 							onauxclick={(e) => intercept(e, source.url)}
 						>
