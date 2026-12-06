@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { Popover } from 'bits-ui';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -60,6 +61,17 @@
 			off();
 			if (timer) clearTimeout(timer);
 		};
+	});
+
+	// Rows that showed up on a live reload of the same view (same URL), so they can
+	// animate in. Navigating (filters, page, range) shows a new list, not arrivals.
+	let previousView: { url: string; ids: Set<string> } | null = null;
+	const arrivedIds = $derived.by(() => {
+		const url = page.url.search;
+		const ids = new Set(data.requests.map((r) => r.id));
+		const before = previousView?.url === url ? previousView.ids : null;
+		previousView = { url, ids };
+		return new Set(before ? [...ids].filter((id) => !before.has(id)) : []);
 	});
 
 	// Filter state (values from URL params, not two-way bound to Select)
@@ -661,7 +673,7 @@
 			<!-- Phones: two-line rows, each one a link to the request. -->
 			<ul class="flex flex-col divide-y divide-border/60 md:hidden">
 				{#each data.requests as request (request.id)}
-					<li>
+					<li class={arrivedIds.has(request.id) ? 'request-arrived' : ''}>
 						<a href={resolve(`/usage/requests/${request.id}`)} class="flex items-center gap-2 py-3">
 							<span class="flex min-w-0 flex-1 flex-col gap-1">
 								<span class="flex items-center gap-2">
@@ -753,7 +765,11 @@
 					<Table.Body>
 						{#each data.requests as request (request.id)}
 							<Table.Row
-								class="group cursor-pointer transition-colors hover:bg-muted/40"
+								class="group cursor-pointer transition-colors hover:bg-muted/40 {arrivedIds.has(
+									request.id
+								)
+									? 'request-arrived'
+									: ''}"
 								onclick={() => goto(resolve(`/usage/requests/${request.id}`))}
 							>
 								<Table.Cell class="pl-4">
@@ -982,3 +998,30 @@
 		</div>
 	</section>
 </div>
+
+<style>
+	/* A request that arrived live slides in and briefly glows (rows are mounted once, so this runs once). */
+	@media (prefers-reduced-motion: no-preference) {
+		:global(.request-arrived) {
+			animation: request-arrive 1.6s ease-out;
+		}
+	}
+
+	@keyframes -global-request-arrive {
+		0% {
+			opacity: 0;
+			transform: translateY(-6px);
+			background-color: color-mix(in oklab, var(--primary) 14%, transparent);
+		}
+		15% {
+			opacity: 1;
+			transform: none;
+		}
+		40% {
+			background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+		}
+		100% {
+			background-color: transparent;
+		}
+	}
+</style>
