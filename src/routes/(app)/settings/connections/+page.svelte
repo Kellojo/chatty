@@ -12,6 +12,7 @@
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import EmptyState from '$lib/components/app/EmptyState.svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { McpConnectionInfo } from '$lib/types.js';
 	import type { PageData } from './$types';
 
@@ -19,6 +20,15 @@
 
 	/** The server whose sign-in or sign-out is running. */
 	let busyId = $state<string | null>(null);
+	/** Servers whose favicon didn't load; they keep the plug icon. */
+	const missingIcons = new SvelteSet<string>();
+
+	/** An icon that already failed during SSR, before `onerror` was attached, falls back too. */
+	function checkIcon(serverId: string) {
+		return (img: HTMLImageElement) => {
+			if (img.complete && img.naturalWidth === 0) missingIcons.add(serverId);
+		};
+	}
 
 	function host(url: string): string {
 		try {
@@ -97,7 +107,21 @@
 		<ul class="divide-y divide-border/60 border-t border-border/60" aria-label="MCP servers">
 			{#each data.connections as server (server.id)}
 				<SettingsListItem title={server.name}>
-					{#snippet leading()}<PlugIcon class="size-4" />{/snippet}
+					{#snippet leading()}
+						{#if missingIcons.has(server.id)}
+							<PlugIcon class="size-4" />
+						{:else}
+							<img
+								src={`/api/mcp-servers/${server.id}/icon`}
+								alt=""
+								class="size-4 rounded-[4px] object-contain"
+								loading="lazy"
+								decoding="async"
+								onerror={() => missingIcons.add(server.id)}
+								{@attach checkIcon(server.id)}
+							/>
+						{/if}
+					{/snippet}
 					{#snippet badges()}
 						{#if server.connected}
 							<Badge variant="secondary" class="text-success-foreground">Connected</Badge>

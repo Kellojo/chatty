@@ -5,6 +5,9 @@ import { pageIcons, sizeScore } from '../mcp/servers/webfetch.js';
 import { readBodyLimited } from './readBody.js';
 import { safeFetch } from './safeFetch.js';
 
+/** How a site's icon is fetched: `safeFetch` (public addresses only) or `lanFetch`. */
+export type IconFetch = (url: string, init: RequestInit) => Promise<Response>;
+
 /** A site icon, ready to serve. */
 export interface Icon {
 	body: Buffer;
@@ -56,8 +59,13 @@ export function sniffImageType(body: Buffer): string | null {
 }
 
 /** GET with the SSRF guard, no cookies or credentials, and a per-request timeout. */
-function get(url: string, accept: string, signal: AbortSignal): Promise<Response> {
-	return safeFetch(url, {
+function get(
+	url: string,
+	accept: string,
+	signal: AbortSignal,
+	fetcher: IconFetch
+): Promise<Response> {
+	return fetcher(url, {
 		headers: { accept, 'user-agent': USER_AGENT },
 		credentials: 'omit',
 		signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
@@ -69,10 +77,14 @@ async function discard(res: Response): Promise<void> {
 }
 
 /** Fetch one icon URL. Null unless the response is an image within the size cap. */
-async function fetchIcon(url: string, signal: AbortSignal): Promise<Icon | null> {
+async function fetchIcon(
+	url: string,
+	signal: AbortSignal,
+	fetcher: IconFetch
+): Promise<Icon | null> {
 	let res: Response;
 	try {
-		res = await get(url, 'image/*', signal);
+		res = await get(url, 'image/*', signal, fetcher);
 	} catch {
 		return null;
 	}
@@ -111,10 +123,11 @@ async function fetchText(
 	url: string,
 	accept: string,
 	maxBytes: number,
-	signal: AbortSignal
+	signal: AbortSignal,
+	fetcher: IconFetch
 ): Promise<{ text: string; url: string } | null> {
 	try {
-		const res = await get(url, accept, signal);
+		const res = await get(url, accept, signal, fetcher);
 		const type = res.headers.get('content-type') ?? '';
 		if (!res.ok || /^(?:image|audio|video|font)\//i.test(type)) {
 			await discard(res);
@@ -167,17 +180,21 @@ type SiteRef = Pick<SourceSite, 'host' | 'origin' | 'faviconUrl'>;
  * declares (link icons, apple-touch-icon, the Windows tile image), its web app
  * manifest's icons, and last the conventional /apple-touch-icon.png files.
  */
-async function* iconCandidates(site: SiteRef, signal: AbortSignal): AsyncGenerator<string> {
+async function* iconCandidates(
+	site: SiteRef,
+	signal: AbortSignal,
+	fetcher: IconFetch
+): AsyncGenerator<string> {
 	const at = (path: string) => new URL(path, site.origin).href;
 	if (site.faviconUrl) yield site.faviconUrl;
 	yield at('/favicon.ico');
-	const home = await fetchText(at('/'), 'text/html', MAX_PAGE_BYTES, signal);
+	const home = await fetchText(at('/'), 'text/html', MAX_PAGE_BYTES, signal, fetcher);
 	if (home) {
 		const { icons, manifest } = pageIcons(home.text, home.url);
 		yield* icons;
 		if (manifest) {
 			const accept = 'application/manifest+json, application/json';
-			const json = await fetchText(manifest, accept, MAX_MANIFEST_BYTES, signal);
+			const json = await fetchText(manifest, accept, MAX_MANIFEST_BYTES, signal, fetcher);
 			if (json) yield* manifestIcons(json.text, json.url);
 		}
 	}
@@ -186,14 +203,14 @@ async function* iconCandidates(site: SiteRef, signal: AbortSignal): AsyncGenerat
 }
 
 /** The first candidate that is an actual image, or null. */
-async function findSiteIcon(site: SiteRef): Promise<Icon | null> {
+async function findSiteIcon(site: SiteRef, fetcher: IconFetch): Promise<Icon | null> {
 	const signal = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
 	const tried = new Set<string>();
-	for await (const url of iconCandidates(site, signal)) {
+	for await (const url of iconCandidates(site, signal, fetcher)) {
 		if (signal.aborted || tried.size >= MAX_ATTEMPTS) break;
 		if (tried.has(url)) continue;
 		tried.add(url);
-		const icon = await fetchIcon(url, signal);
+		const icon = await fetchIcon(url, signal, fetcher);
 		if (icon) return icon;
 	}
 	return null;
@@ -206,11 +223,17 @@ const pending = new Map<string, Promise<Icon | null>>();
 
 /**
  * A site's icon: from the database while it's under a month old, else searched
- * for afresh and stored. `site.host` is the source_sites key.
+ * for afresh and stored. `site.host` is the cache key (the source_sites key for
+ * source cards). `fetcher` defaults to `safeFetch`; pass `lanFetch` only for
+ * sites the user configured themselves, such as their MCP servers.
  */
 export function loadSiteIcon(
 	site: SiteRef,
-	{ db = getDb(), now = Date.now() }: { db?: Db; now?: number } = {}
+	{
+		db = getDb(),
+		now = Date.now(),
+		fetcher = safeFetch
+	}: { db?: Db; now?: number; fetcher?: IconFetch } = {}
 ): Promise<Icon | null> {
 	const cached = getCachedFavicon(db, site.host);
 	if (cached && now - cached.fetchedAt < ICON_TTL_MS) {
@@ -222,7 +245,7 @@ export function loadSiteIcon(
 	}
 	const inFlight = pending.get(site.host);
 	if (inFlight) return inFlight;
-	const search = findSiteIcon(site)
+	const search = findSiteIcon(site, fetcher)
 		.then((icon): Icon | null => {
 			if (icon) {
 				putCachedFavicon(db, site.host, icon, now);
