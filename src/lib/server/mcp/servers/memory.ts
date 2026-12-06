@@ -26,7 +26,12 @@ import {
 	shapeRefusal,
 	type ConceptShape
 } from '../../memory/limits.js';
-import { ftsScope, normalizeConceptPath, type MemoryScope } from '../../memory/paths.js';
+import {
+	ftsScope,
+	isPersonalPath,
+	normalizeConceptPath,
+	type MemoryScope
+} from '../../memory/paths.js';
 import { commonWords, sharesSubject, subjectWords } from '../../memory/similar.js';
 import {
 	classifySensitive,
@@ -102,6 +107,19 @@ function withHidden(ctx: CallerContext, json: string, scopes: string[]): CallToo
 const NOT_FOUND = 'concept not found';
 const ALREADY_EXISTS = 'concept already exists';
 const INVALID_PATH = 'invalid concept path';
+/**
+ * For memory agents, when the path is taken. A public pass may not see the
+ * note there (a private one it can't update): a sibling note keeps the facts,
+ * and the private cleanup pass folds it in. The private pass only sees private
+ * notes, so one it can't see is public and the public pass's to keep.
+ */
+function occupiedHint(path: string, view: MemoryView): string {
+	if (view === 'private') {
+		return ". read_concept it and update it; if it is not found, it is a public note: leave it and its subject to the public pass, and don't create another note for it.";
+	}
+	const stem = path.replace(/\.md$/, '');
+	return `. read_concept it and update it; if it is not found, it is private and this pass can't change it: create a sibling note in the same folder instead (e.g. ${stem}-${isPersonalPath(path) ? 'household' : 'details'}.md).`;
+}
 
 /** A one-line plain-text preview of a concept for the Memory card. */
 export function memorySnippet(description: string | undefined, body: string): string {
@@ -163,11 +181,17 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 
 	const guardPath = (path: string): string | null => normalizeConceptPath(path);
 
-	/** Built-in memory agents (author 'system', see run-lifecycle.ts) get shape limits. */
+	/**
+	 * The built-in memory agents (extraction, cleanup): the only callers that
+	 * write as 'system' (agents/run-lifecycle.ts). They get shape limits, the
+	 * personal-details rule and merge hints; people and their chat models don't.
+	 */
+	const memoryAgent = ctx.author === 'system';
+
 	const shapeProblem = (fields: ConceptShape): string | null =>
-		ctx.author === 'system' ? conceptShapeProblem(fields) : null;
+		memoryAgent ? conceptShapeProblem(fields) : null;
 	const shapeRegressions = (before: ConceptShape, after: ConceptShape): string | null =>
-		ctx.author === 'system' ? shapeRefusal(conceptShapeRegressions(before, after)) : null;
+		memoryAgent ? shapeRefusal(conceptShapeRegressions(before, after)) : null;
 
 	/**
 	 * Up to three other notes that look like they're about the same subject as
@@ -211,7 +235,7 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 		const list = hits.map((h) => (h.title ? `${h.path} ("${h.title}")` : h.path)).join(', ');
 		// Memory agents tidy up on their own; a chat model only saves what it was
 		// asked to, so it is just told, not sent to merge and delete.
-		return ctx.author === 'system'
+		return memoryAgent
 			? `Possibly related: ${list}. Read them. Only if one is about the same subject, move this note's facts into it with update_concept and delete_concept this note; otherwise keep both.`
 			: `Possibly related: ${list}. If one covers the same subject, mention it to the user instead of changing either note.`;
 	};
@@ -274,6 +298,24 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 		});
 		if (labels === null) return { update: {}, checked: false };
 		return { update: reviewUpdate(fm, labels) ?? {}, checked: true };
+	};
+
+	/**
+	 * Built-in memory agents keep personal details in the user's profile and
+	 * people notes (user/, people/). A public pass that would turn another note
+	 * private by writing them is refused instead: a private note is hidden from
+	 * later public passes, which then start a duplicate of it.
+	 */
+	const personalDetailsRefusal = (
+		view: MemoryView,
+		path: string,
+		current: Concept | null,
+		privacy: PrivacyUpdate
+	): string | null => {
+		if (!memoryAgent || writesPrivate(view) || current?.frontmatter.private) return null;
+		if (privacy.private !== true || isPersonalPath(path)) return null;
+		const reason = privacy.privateReason ? ` (${privacy.privateReason.toLowerCase()})` : '';
+		return `refused: this text holds personal details${reason}, which would make the note private, and a private note can't be updated from ordinary chats. Put names, health, diet and family details in user/profile.md (if it is not found, it is private: create user/profile-<topic>.md instead), then write this note without them ("the user", "their partner", "see [[user/profile.md]]").`;
 	};
 
 	server.registerTool(
@@ -393,6 +435,8 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 			// the concept there, and is never overwritten.
 			const guard: ConceptWriteGuard = (current) => (current ? ALREADY_EXISTS : null);
 			const refused = guard(await readConcept(s, ctx.userId, normalized));
+			// Said for every occupied path, so it tells nothing about the note there.
+			if (refused && memoryAgent) return err(`${refused}${occupiedHint(normalized, view)}`);
 			if (refused) return err(refused);
 			const { update: privacy, checked } = await privacyFor(view, null, {
 				title,
@@ -400,6 +444,8 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 				tags,
 				body
 			});
+			const personal = personalDetailsRefusal(view, normalized, null, privacy);
+			if (personal) return err(personal);
 			try {
 				const saved = await writeConcept(
 					getDb(),
@@ -485,6 +531,8 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 				...fields,
 				body: nextBody
 			});
+			const personal = personalDetailsRefusal(view, normalized, existing, privacy);
+			if (personal) return err(personal);
 			const next = { frontmatter: { ...fields, ...privacy }, body: nextBody };
 			// The privacy above was worked out for the note as read: if a person
 			// changed its privacy meanwhile, their decision stands.

@@ -11,6 +11,15 @@ export function bundleDir(scope: MemoryScope, userId: string): string {
 	return path.join(memoryRoot(), scope === 'shared' ? 'shared' : userId);
 }
 
+/**
+ * Folders for notes about people (the user's profile, people/): the only
+ * notes the memory agents may fill with personal details, which make a note
+ * private (see personalDetailsRefusal in mcp/servers/memory.ts).
+ */
+export function isPersonalPath(relPath: string): boolean {
+	return /^(user|people)\//.test(relPath);
+}
+
 export function ftsScope(scope: MemoryScope, userId: string): string {
 	return scope === 'shared' ? 'shared' : `user:${userId}`;
 }
