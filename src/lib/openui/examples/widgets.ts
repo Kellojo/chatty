@@ -426,6 +426,33 @@ export const widgetExamples: { name: string; group: string; program: string; not
 		program: `root = Col([Events([{title: "Stand-up", start: "2026-12-07T09:30", end: "2026-12-07T09:45", calendar: "Work", color: "#3b82f6"}, {title: "Dentist", start: "2026-12-07T14:00", end: "2026-12-07T14:45", venue: "Dr. Weber", calendar: "Personal", color: "#22c55e"}, {title: "Design review", start: "2026-12-08T11:00", end: "2026-12-08T12:00", calendar: "Work", color: "#3b82f6", notes: "Bring the trip planner mock-ups"}, {title: "Mum’s birthday", start: "2026-12-09", calendar: "Family", color: "#f97316"}], "Next few days")])`
 	},
 	{
+		name: 'Email (draft)',
+		group: 'Widgets',
+		program: `root = Col([Email([{draft: true, to: ["Marta Costa <marta.costa@example.com>"], subject: "Heating in flat 3B", body: "Hi Marta,\\n\\nThe heating in 3B has been off since Sunday evening and the flat is down to 15 °C. Could someone take a look this week? I’m home after 17:00 on [days], or I can leave a key with the concierge.\\n\\nThanks,\\nSam"}])])`
+	},
+	{
+		name: 'Email (inbox)',
+		group: 'Widgets',
+		program: `root = Col([Email([{from: "TAP Air Portugal <noreply@flytap.com>", subject: "Your booking is confirmed: Berlin → Lisbon, 18 Dec", body: "Booking reference K7XQ2M. Flight TP 543 departs BER 06:55, arrives LIS 09:30. Check-in opens 36 hours before departure.", date: "2026-12-07T08:12", unread: true, attachments: ["e-ticket-K7XQ2M.pdf"]}, {from: "Marta Costa <marta.costa@example.com>", subject: "Re: Heating in flat 3B", body: "Hi Sam, the technician can come Thursday between 9 and 12. Does that work?", date: "2026-12-07T07:40", unread: true, starred: true}, {from: "Jonas Weber <jonas@studio-weber.de>", subject: "Design review moved to Tuesday", body: "Same time, same room. I’ve added the trip planner mock-ups to the agenda.", date: "2026-12-06T16:05"}, {from: "Stadtwerke Berlin <rechnung@stadtwerke.example>", subject: "Your November electricity bill", body: "Amount due: €64.20, collected on 15 Dec.", date: "2026-12-04T10:30", attachments: ["Rechnung-2026-11.pdf"]}, {from: "Ana Ribeiro <ana.ribeiro@example.com>", subject: "Photos from the weekend", body: "Finally sorted them, here are my favourites!", date: "2026-11-29T21:14", attachments: ["IMG_2041.jpg", "IMG_2047.jpg", "IMG_2052.jpg"]}], "Inbox")])`
+	},
+	{
+		name: 'Email (two tones)',
+		group: 'Widgets',
+		program: `root = Col([Text("Two ways to decline the offer; pick the one that fits:"), Grid([formal, warm], 2)])
+formal = Email([{draft: true, to: ["Dr. Petra Lang <p.lang@example.com>"], subject: "Senior Designer offer", body: "Dear Dr. Lang,\\n\\nThank you for the offer and for the time your team spent with me. After careful thought I have decided to decline, as I’ve accepted a role closer to my current projects.\\n\\nI hope our paths cross again.\\n\\nKind regards,\\nSam"}], "Formal")
+warm = Email([{draft: true, to: ["Petra Lang <p.lang@example.com>"], subject: "Thank you, and a hard no", body: "Hi Petra,\\n\\nThanks so much for the offer, I really enjoyed meeting the team. It was a tough call, but I’m going to stay closer to the projects I’m on now.\\n\\nLet’s keep in touch!\\n\\nSam"}], "Warmer")`
+	},
+	{
+		name: 'Email (read a message)',
+		group: 'Widgets',
+		program: `root = Col([Text("Marta says the technician can come on Thursday morning; she needs a yes by Wednesday."), Email([{from: "Marta Costa <marta.costa@example.com>", to: ["Sam Fischer <sam@example.com>"], subject: "Re: Heating in flat 3B", date: "2026-12-07T07:40", starred: true, body: "Hi Sam,\\n\\nSorry about the cold flat! The technician can come on Thursday between 9 and 12. If that doesn’t work, the next free slot is Monday.\\n\\nPlease let me know by Wednesday so I can confirm with them.\\n\\nBest,\\nMarta", attachments: ["service-order-3B.pdf"]}])])`
+	},
+	{
+		name: 'Email (drafts to review)',
+		group: 'Widgets',
+		program: `root = Col([Email([{draft: true, to: ["Ines Duarte <ines@lumen.example>"], subject: "Great meeting you at Web Summit", body: "Hi Ines,\\n\\nGreat chatting about offline-first apps on Wednesday. Here’s the sync library I mentioned: [link].\\n\\nSam"}, {draft: true, to: ["Tom Becker <tom.becker@example.com>"], subject: "Following up on the workshop", body: "Hi Tom,\\n\\nThanks again for the accessibility workshop. Would your team be open to a review of our booking flow in January?\\n\\nSam"}, {draft: true, to: ["Yuki Sato <yuki@example.jp>"], subject: "Slides from my talk", body: "Hi Yuki,\\n\\nAs promised, the slides are attached. The part on colour tokens starts at slide 14.\\n\\nSam", attachments: ["design-tokens-talk.pdf"]}], "Follow-ups")])`
+	},
+	{
 		name: 'Todos',
 		group: 'Widgets',
 		program: `root = Col([Todos([{title: "Book airport transfer", due: "2026-12-10", priority: "high", flagged: true, list: "Lisbon trip", color: "#f97316"}, {title: "Renew passport photos", due: "2026-12-06T12:00", priority: "medium", list: "Errands"}, {title: "Buy a travel adapter", list: "Lisbon trip", color: "#f97316"}, {title: "Send Christmas cards", due: "2026-12-15", priority: "low", notes: "Addresses are in the shared note", list: "Home"}, {title: "Pay the electricity bill", done: true, list: "Home"}], "Reminders")])`

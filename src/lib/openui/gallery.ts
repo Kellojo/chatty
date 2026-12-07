@@ -83,7 +83,11 @@ const GROUP_ASKS: Record<string, string[]> = {
 		'Make a mortgage calculator with sliders',
 		'Let me pick a date and count the days until it'
 	],
-	Widgets: ['What’s the weather in Lisbon this week?', 'Find cafés near the station on a map'],
+	Widgets: [
+		'What’s the weather in Lisbon this week?',
+		'Find cafés near the station on a map',
+		'Draft an email to my landlord about the broken heating'
+	],
 	Play: ['Quiz me on Spanish verbs with flashcards', 'Start a 25-minute focus timer'],
 	Drawing: ['Draw a diagram of the water cycle', 'Sketch a simple floor plan of a studio'],
 	Media: ['Show a live demo of CSS flexbox', 'Find a video on shaping sourdough']

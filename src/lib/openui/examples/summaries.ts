@@ -57,6 +57,7 @@ export const COMPONENT_SUMMARIES: Record<string, string> = {
 	Agent: 'An agent the assistant created or changed.',
 	Chats: 'Earlier chats found by search.',
 	Links: 'The web pages an answer cites.',
+	Email: 'An email drafted for you to send, or messages from your inbox.',
 	Todos: 'Your reminders and tasks.',
 	Mealplan: 'Meals planned across days.',
 	File: 'A file to download from the workspace.',

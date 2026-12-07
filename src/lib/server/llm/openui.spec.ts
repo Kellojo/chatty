@@ -137,8 +137,8 @@ describe('openuiPrompt', () => {
 			`OpenUI prompt: ${base} chars (~${Math.round(base / 4)} tokens) without tools, ` +
 				`${all} chars (~${Math.round(all / 4)} tokens) with every gated widget`
 		);
-		expect(base).toBeLessThan(4_300);
-		expect(all).toBeLessThan(5_400);
+		expect(base).toBeLessThan(4_500);
+		expect(all).toBeLessThan(5_650);
 	});
 
 	it('teaches only the core functions', () => {
