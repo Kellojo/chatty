@@ -35,7 +35,7 @@
 		<Card.Root class="rounded-2xl border-border/40">
 			<EmptyState
 				icon={LayoutDashboardIcon}
-				title="No widgets {data.rangeLabel}"
+				title="No interactive UI {data.rangeLabel}"
 				description="Chatty counts the OpenUI components (weather, charts, maps, …) in each saved reply. They show up here once the model uses some."
 			/>
 		</Card.Root>
@@ -138,7 +138,7 @@
 				<li>
 					Replies counts replies using a component at least once; Calls counts every call that
 					renders. Errors are calls the parser dropped or flagged (missing or mistyped arguments,
-					components that don't exist). Errors while the widget runs in the browser aren't included.
+					components that don't exist). Errors while the UI runs in the browser aren't included.
 				</li>
 			</ul>
 		</div>

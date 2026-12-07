@@ -124,9 +124,11 @@ describe('usage pages render with real-shaped data', () => {
 		expect(body).toContain('Request log');
 	});
 
-	it('renders the Widgets tab, empty and with replies', async () => {
+	it('renders the Interactive UI tab, empty and with replies', async () => {
 		const empty = await pageData(loadWidgets, '/usage/widgets');
-		expect(render(WidgetsPage, { props: { data: empty } as never }).body).toContain('No widgets');
+		expect(render(WidgetsPage, { props: { data: empty } as never }).body).toContain(
+			'No interactive UI'
+		);
 
 		const conversationId = createConversation(getDb(), 'admin').id;
 		createMessage(getDb(), {
