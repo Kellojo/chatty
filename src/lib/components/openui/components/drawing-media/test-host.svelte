@@ -5,13 +5,18 @@
 	import { createStore, type ElementNode } from '@openuidev/lang-core';
 	import { setOpenUIRuntime, type OpenUIComponentProps } from '../../context.js';
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
+	import {
+		setTrustedImageHosts,
+		type TrustedImageHosts
+	} from '$lib/state/trusted-image-hosts.svelte.js';
 
 	let {
 		component: Rendered,
 		node,
 		streaming = false,
 		opened = [],
-		toolResults = null
+		toolResults = null,
+		trustedHosts
 	}: {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		component: Component<OpenUIComponentProps<any>>;
@@ -21,7 +26,12 @@
 		opened?: string[];
 		/** The reply's tool calls, as a chat reply's markdown hands them down. */
 		toolResults?: ToolResultScope | null;
+		/** The app's trusted image hosts; without them there is no "Always load". */
+		trustedHosts?: TrustedImageHosts;
 	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	if (trustedHosts) setTrustedImageHosts(trustedHosts);
 
 	setToolResultsContext({
 		get scope() {

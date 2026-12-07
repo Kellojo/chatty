@@ -13,8 +13,10 @@ import {
 	MAX_FAVORITE_MODELS,
 	MAX_GLOBAL_INSTRUCTIONS_LENGTH,
 	MAX_SUGGESTIONS,
+	MAX_TRUSTED_IMAGE_HOSTS,
 	THEMES,
-	TIME_FORMATS
+	TIME_FORMATS,
+	normalizeImageHost
 } from '$lib/user-settings.js';
 import type { RequestHandler } from './$types';
 
@@ -50,7 +52,16 @@ const putSchema = z
 		notificationTriggers: triggerPatch.optional(),
 		pushTriggers: triggerPatch.optional(),
 		speechVolume: z.number().min(0).max(1).optional(),
-		privateByDefault: z.boolean().optional()
+		privateByDefault: z.boolean().optional(),
+		trustedImageHosts: z
+			.array(
+				z
+					.string()
+					.max(253)
+					.refine((h) => normalizeImageHost(h) !== null)
+			)
+			.max(MAX_TRUSTED_IMAGE_HOSTS)
+			.optional()
 	})
 	.refine(
 		(data) =>
@@ -64,7 +75,8 @@ const putSchema = z
 			data.notificationTriggers !== undefined ||
 			data.pushTriggers !== undefined ||
 			data.speechVolume !== undefined ||
-			data.privateByDefault !== undefined,
+			data.privateByDefault !== undefined ||
+			data.trustedImageHosts !== undefined,
 		{ message: 'Nothing to update' }
 	);
 
@@ -94,6 +106,10 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	}
 	if (parsed.data.privateByDefault !== undefined) {
 		setUserSetting(db, user.id, 'privateByDefault', parsed.data.privateByDefault);
+	}
+	if (parsed.data.trustedImageHosts !== undefined) {
+		const hosts = parsed.data.trustedImageHosts.map((h) => normalizeImageHost(h)!);
+		setUserSetting(db, user.id, 'trustedImageHosts', [...new Set(hosts)]);
 	}
 	if (parsed.data.suggestions !== undefined) {
 		setUserSetting(db, user.id, 'suggestions', parsed.data.suggestions);

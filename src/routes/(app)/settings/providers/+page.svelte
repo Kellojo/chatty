@@ -29,6 +29,10 @@
 
 	type ProviderType = 'anthropic' | 'openai-compatible';
 	type StaleModel = { id: string; modelId: string; displayName: string };
+	type Balance = Awaited<PageData['balances']>[string];
+
+	/** Shown when the streamed balances never arrive (e.g. the connection dropped). */
+	const LOAD_FAILED: Balance = { scope: 'error', message: "couldn't load", keyProblem: false };
 
 	let addOpen = $state(false);
 	let addName = $state('');
@@ -56,6 +60,11 @@
 	let staleModels = $state<StaleModel[]>([]);
 	let staleSelected = $state<string[]>([]);
 	let staleBusy = $state(false);
+
+	/** Below this the balance turns amber: a few long chats can use it up. */
+	const LOW_BALANCE_USD = 1;
+	// A fixed locale, so the server-rendered and hydrated amounts match.
+	const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 	const typeLabels: Record<ProviderType, string> = {
 		anthropic: 'Anthropic',
@@ -232,6 +241,33 @@
 
 <svelte:head><title>Providers · Settings · Chatty</title></svelte:head>
 
+<!-- Svelte trims whitespace at block edges, so a bare " · " would lose its trailing space: the
+	space before comes from the surrounding markup, the margin stands in for the one after. On
+	phones each item gets its own line instead, so no line starts with a stray "·". -->
+{#snippet separator()}<span class="mr-1 max-sm:hidden" aria-hidden="true">·</span>{/snippet}
+
+{#snippet balanceLabel(balance: Balance)}
+	{#if balance.scope === 'error'}
+		<!-- Amber only when the key needs fixing; an outage or timeout passes on its own. -->
+		<span class={balance.keyProblem ? 'text-amber-700 dark:text-amber-400' : undefined}
+			>Balance unavailable: {balance.message}</span
+		>
+	{:else if balance.remaining !== null}
+		<!-- "Low" means the account running dry; a key's own limit is a cap the admin chose. -->
+		{@const low = balance.scope === 'account' && balance.remaining < LOW_BALANCE_USD}
+		<span
+			class="font-medium tabular-nums {low
+				? 'text-amber-700 dark:text-amber-400'
+				: 'text-foreground'}">{usd.format(balance.remaining)} left{low ? ' (low)' : ''}</span
+		>
+		{#if balance.scope === 'key'}<span>on this key</span>{/if}
+	{:else if balance.scope === 'key'}
+		<!-- The key has no spending limit and the account can't be read: usage is all there is. -->
+		<span class="text-foreground tabular-nums">{usd.format(balance.used)} used</span>
+		<span>(key has no limit)</span>
+	{/if}
+{/snippet}
+
 <SettingsHeader title="Providers">
 	{#snippet description()}
 		LLM APIs Chatty can call. Sync a provider's models, then choose which to offer in
@@ -291,8 +327,32 @@
 							/>{/if}
 					{/snippet}
 					{#snippet meta()}
-						{typeLabels[provider.type]}{#if !provider.hasApiKey}
-							· <span class="text-amber-700 dark:text-amber-400">No API key</span>{/if}
+						{@const hasBalance = data.balanceIds.includes(provider.id)}
+						<!-- Phones have room for two meta lines: an OpenRouter row spends them on the balance
+							(its icon and URL already say what it is), so an error's reason isn't cut off. -->
+						<span class={hasBalance ? 'max-sm:hidden' : undefined}>{typeLabels[provider.type]}</span
+						>
+						{#if !provider.hasApiKey}
+							<span class="inline-block max-sm:block"
+								>{@render separator()}<span class="text-amber-700 dark:text-amber-400"
+									>No API key</span
+								></span
+							>
+						{/if}
+						{#if hasBalance}
+							<!-- inline-block: when the line wraps, the "·" moves down with its item. -->
+							<span class="inline-block max-sm:block" aria-live="polite"
+								>{@render separator()}{#await data.balances}
+									<span class="inline-block h-3 w-16 animate-pulse rounded bg-muted align-middle"
+										><span class="sr-only">Loading balance</span></span
+									>
+								{:then balances}
+									{@render balanceLabel(balances[provider.id] ?? LOAD_FAILED)}
+								{:catch}
+									{@render balanceLabel(LOAD_FAILED)}
+								{/await}</span
+							>
+						{/if}
 					{/snippet}
 					<p
 						class="min-w-0 truncate text-xs text-muted-foreground {provider.baseUrl

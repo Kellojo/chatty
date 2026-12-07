@@ -5,6 +5,7 @@ import { safeFetch } from './safeFetch.js';
 /** Largest image /api/image passes on. */
 export const MAX_REMOTE_IMAGE_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
+const MAX_SAME_HOST_REDIRECTS = 3;
 const USER_AGENT = 'ai-chat/0.1 (+https://localhost)';
 /** Raster formats only: an SVG can carry scripts and links of its own. */
 const RASTER_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
@@ -21,19 +22,35 @@ export interface RemoteImage {
  * redirect hop re-checked and refused when it resolves to a private or reserved address),
  * without cookies or credentials, with a timeout and a size cap. Null unless the body
  * is a PNG, JPEG, WebP, GIF or AVIF by its magic bytes (the declared type isn't trusted).
+ * With `sameHost`, a redirect to any other host is refused.
  */
-export async function fetchRemoteImage(url: string): Promise<RemoteImage | null> {
+export async function fetchRemoteImage(
+	url: string,
+	{ sameHost = false }: { sameHost?: boolean } = {}
+): Promise<RemoteImage | null> {
 	let res: Response;
 	try {
-		res = await safeFetch(url, {
-			headers: {
-				accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1',
-				'user-agent': USER_AGENT
-			},
-			credentials: 'omit',
-			referrerPolicy: 'no-referrer',
-			signal: AbortSignal.timeout(TIMEOUT_MS)
-		});
+		const signal = AbortSignal.timeout(TIMEOUT_MS);
+		let current = new URL(url);
+		for (let hop = 0; ; hop++) {
+			res = await safeFetch(current.href, {
+				headers: {
+					accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1',
+					'user-agent': USER_AGENT
+				},
+				credentials: 'omit',
+				referrerPolicy: 'no-referrer',
+				// `sameHost` follows redirects here, so each hop's host can be checked.
+				redirect: sameHost ? 'manual' : 'follow',
+				signal
+			});
+			const location = res.headers.get('location');
+			if (!sameHost || res.status < 300 || res.status >= 400 || !location) break;
+			await res.body?.cancel().catch(() => {});
+			const next = new URL(location, current);
+			if (next.hostname !== current.hostname || hop >= MAX_SAME_HOST_REDIRECTS) return null;
+			current = next;
+		}
 	} catch {
 		return null;
 	}

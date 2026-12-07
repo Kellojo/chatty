@@ -46,7 +46,8 @@ describe('user-settings repo', () => {
 			},
 			speechVolume: 1,
 			strictMemoryPrivacy: false,
-			privateByDefault: false
+			privateByDefault: false,
+			trustedImageHosts: []
 		});
 		expect(repo.getTheme(db, 'u1')).toBe('system');
 		expect(repo.getTimeFormat(db, 'u1')).toBe('auto');
@@ -83,7 +84,8 @@ describe('user-settings repo', () => {
 			pushTriggers: repo.getPushTriggers(db, 'u1'),
 			speechVolume: 0.4,
 			strictMemoryPrivacy: repo.getStrictMemoryPrivacy(db, 'u1'),
-			privateByDefault: repo.getPrivateByDefault(db, 'u1')
+			privateByDefault: repo.getPrivateByDefault(db, 'u1'),
+			trustedImageHosts: repo.getTrustedImageHosts(db, 'u1')
 		});
 		expect(settings.strictMemoryPrivacy).toBe(true);
 		expect(settings.privateByDefault).toBe(true);
@@ -225,6 +227,18 @@ describe('user-settings repo', () => {
 		expect(repo.getSuggestions(db, 'u1').length).toBeGreaterThan(0);
 		expect(repo.getGlobalInstructions(db, 'u1')).toBe('');
 		expect(repo.getTimeFormat(db, 'u1')).toBe('auto');
+	});
+
+	it('keeps only valid, distinct trusted image hosts, lowercased', () => {
+		repo.setUserSetting(db, 'u1', 'trustedImageHosts', [
+			'Wow.Zamimg.com',
+			'wow.zamimg.com',
+			'evil.example/path',
+			'user@host.example',
+			3
+		]);
+		expect(repo.getTrustedImageHosts(db, 'u1')).toEqual(['wow.zamimg.com']);
+		expect(repo.getUserSettings(db, 'u1').trustedImageHosts).toEqual(['wow.zamimg.com']);
 	});
 
 	it('cascades on user delete', () => {

@@ -2,8 +2,10 @@ import type { Db } from '../index.js';
 import {
 	DEFAULT_USER_SETTINGS,
 	NOTIFICATION_TRIGGER_KEYS,
+	MAX_TRUSTED_IMAGE_HOSTS,
 	THEMES,
 	TIME_FORMATS,
+	normalizeImageHost,
 	type NotificationTriggers,
 	type Theme,
 	type TimeFormat,
@@ -84,6 +86,12 @@ function parsePrivateByDefault(value: unknown): boolean {
 	return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.privateByDefault;
 }
 
+function parseTrustedImageHosts(value: unknown): string[] {
+	if (!Array.isArray(value)) return DEFAULT_USER_SETTINGS.trustedImageHosts;
+	const hosts = value.map(normalizeImageHost).filter((h): h is string => h !== null);
+	return [...new Set(hosts)].slice(0, MAX_TRUSTED_IMAGE_HOSTS);
+}
+
 /** Stored trigger flags merged over `base`, so new trigger keys default sensibly. */
 function readTriggers(value: unknown, base: NotificationTriggers): NotificationTriggers {
 	const triggers = { ...base };
@@ -138,6 +146,11 @@ export function getStrictMemoryPrivacy(db: Db, userId: string): boolean {
 /** New chats start private (the caller checks that private data is on and available). */
 export function getPrivateByDefault(db: Db, userId: string): boolean {
 	return parsePrivateByDefault(getUserSetting<unknown>(db, userId, 'privateByDefault'));
+}
+
+/** Hosts whose images in replies load without a click (see `/api/image`). */
+export function getTrustedImageHosts(db: Db, userId: string): string[] {
+	return parseTrustedImageHosts(getUserSetting<unknown>(db, userId, 'trustedImageHosts'));
 }
 
 /** What an open tab alerts about. */
@@ -204,7 +217,8 @@ export function getUserSettings(db: Db, userId: string): UserSettings {
 		pushTriggers: readTriggers(stored.get('pushTriggers'), notificationTriggers),
 		speechVolume: parseSpeechVolume(stored.get('speechVolume')),
 		strictMemoryPrivacy: parseStrictMemoryPrivacy(stored.get('strictMemoryPrivacy')),
-		privateByDefault: parsePrivateByDefault(stored.get('privateByDefault'))
+		privateByDefault: parsePrivateByDefault(stored.get('privateByDefault')),
+		trustedImageHosts: parseTrustedImageHosts(stored.get('trustedImageHosts'))
 	};
 }
 
