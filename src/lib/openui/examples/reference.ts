@@ -69,6 +69,7 @@ export const OURS_ONLY_COMPONENTS: ReferenceEntry[] = [
 		'Weather',
 		'Map',
 		'Events',
+		'Email',
 		'Todos',
 		'Clock',
 		'Calc',

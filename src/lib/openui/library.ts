@@ -255,6 +255,23 @@ const Events = def(
 	z.object({ events: z.array(event), title: z.string().optional() })
 );
 
+// Kept short for the prompt; the widget also reads bcc, starred, attachments and mail tools' field names.
+const mail = z.object({
+	subject: z.string(),
+	body: z.string().optional(),
+	to: z.array(z.string()).optional(),
+	cc: z.array(z.string()).optional(),
+	from: z.string().optional(),
+	date: z.string().optional(),
+	draft: z.boolean().optional(),
+	unread: z.boolean().optional()
+});
+const Email = def(
+	'Email',
+	'draft: true if you wrote it; [Name] marks a gap; "Name <a@b.c>"',
+	z.object({ emails: z.array(mail), title: z.string().optional() })
+);
+
 const todo = z.object({
 	title: z.string(),
 	done: z.boolean().optional(),
@@ -395,6 +412,7 @@ const CORE: ComponentSet = {
 		Links,
 		MapView,
 		Events,
+		Email,
 		Todos,
 		Mealplan,
 		File
@@ -424,6 +442,7 @@ const CORE: ComponentSet = {
 			components: [
 				'Map',
 				'Events',
+				'Email',
 				'Weather',
 				'Clock',
 				'Calc',
