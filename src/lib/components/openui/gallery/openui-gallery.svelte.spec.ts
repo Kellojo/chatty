@@ -23,12 +23,8 @@ describe('Interactive UI gallery', () => {
 			.toBeVisible();
 	});
 
-	it('lists all 52 reference components and renders the examples in view', async () => {
+	it('renders the examples in view', async () => {
 		render(OpenUIGallery);
-		const rows = document.querySelectorAll(
-			'[data-gallery-table="reference-components"] [data-reference-row]'
-		);
-		expect(rows).toHaveLength(52);
 
 		// Groups start closed; an example renders once its group is open and it nears the viewport.
 		expect(document.querySelector('#c-Col-1 [data-openui]')).toBeNull();

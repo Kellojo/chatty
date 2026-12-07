@@ -10,7 +10,7 @@
 	import { skillPath } from '$lib/skill-labels.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import GalleryExample from './gallery-example.svelte';
-	import { OPENUI_SKILL_NAME, OPENUI_TOOL_GATED, openuiLibrary } from '$lib/openui/library.js';
+	import { OPENUI_SKILL_NAME, OPENUI_TOOL_GATED } from '$lib/openui/library.js';
 	import {
 		COMPOSITION_EXAMPLES,
 		GALLERY_FUNCTION_GROUPS,
@@ -22,14 +22,6 @@
 		type GalleryReach,
 		type GalleryComponent
 	} from '$lib/openui/gallery.js';
-	import {
-		OURS_ONLY_COMPONENTS,
-		OURS_ONLY_FUNCTIONS,
-		REFERENCE_COMPONENTS,
-		REFERENCE_FUNCTION_COUNT,
-		type ReferenceEntry,
-		type ReferenceStatus
-	} from '$lib/openui/examples/reference.js';
 	import { setToolResultsContext } from '$lib/openui/tool-results.js';
 	import { indexSources } from '$lib/source-cards.js';
 
@@ -140,11 +132,6 @@
 
 	const allFunctions = GALLERY_FUNCTION_GROUPS.flatMap((g) => g.functions);
 	const allComponents = GALLERY_GROUPS.flatMap((g) => g.components);
-	const missing = allComponents.filter((c) => c.examples.length === 0 && c.usedIn.length === 0);
-	const covered = REFERENCE_COMPONENTS.filter((r) =>
-		Object.hasOwn(openuiLibrary.components, r.name)
-	);
-	const adaptedCount = REFERENCE_COMPONENTS.filter((r) => r.status === 'adapted').length;
 
 	const coreCount = allComponents.filter((c) => c.reach === 'core').length;
 	const extraCount = allComponents.filter((c) => c.reach === 'extra').length;
@@ -178,12 +165,6 @@
 		}
 		results = out;
 	});
-
-	const STATUS: Record<ReferenceStatus, { label: string; class: string }> = {
-		built: { label: 'Built', class: 'bg-success/10 text-success-foreground' },
-		adapted: { label: 'Adapted', class: 'bg-warning/10 text-warning-foreground' },
-		ours: { label: 'Ours only', class: 'bg-info/10 text-info-foreground' }
-	};
 
 	const REACH: Record<GalleryReach, { label: string; title: string; class: string }> = {
 		core: {
@@ -469,33 +450,6 @@
 			compositionsBody
 		)}
 	{/if}
-
-	<!-- Reference comparison: for whoever maintains the library -->
-	{#if !filtering}
-		{#snippet referenceSummary()}
-			<span class="text-xs text-pretty text-muted-foreground">
-				For maintainers: how this library compares with @openuidev/intelligent-ui-library ({covered.length}
-				of {REFERENCE_COMPONENTS.length} components, {adaptedCount} adapted; all {REFERENCE_FUNCTION_COUNT}
-				functions; {OURS_ONLY_COMPONENTS.length + OURS_ONLY_FUNCTIONS.length} of our own).
-				{#if missing.length}
-					<span class="text-warning-foreground">
-						{missing.length} without an example: {missing.map((c) => c.name).join(', ')}.
-					</span>
-				{/if}
-			</span>
-		{/snippet}
-		{#snippet referenceBody()}
-			<div class="-mx-3 -mb-4 sm:-mx-6">
-				{@render referenceTable(REFERENCE_COMPONENTS, 'reference-components')}
-				<h4 class="px-6 pt-5 pb-1 text-sm font-medium">Ours only</h4>
-				{@render referenceTable(
-					[...OURS_ONLY_COMPONENTS, ...OURS_ONLY_FUNCTIONS],
-					'reference-ours'
-				)}
-			</div>
-		{/snippet}
-		{@render section('reference', 'Reference library', '', referenceSummary, referenceBody)}
-	{/if}
 </div>
 
 <!-- A collapsible card: the header always shows, the body only once opened. -->
@@ -618,46 +572,6 @@
 				{@render noExample()}
 			{/if}
 		{/each}
-	</div>
-{/snippet}
-
-{#snippet referenceTable(entries: ReferenceEntry[], label: string)}
-	<div class="overflow-x-auto">
-		<table class="w-full text-sm" data-gallery-table={label}>
-			<thead>
-				<tr class="border-b text-left text-xs text-muted-foreground">
-					<th class="py-2 pr-3 pl-6 font-medium">Name</th>
-					<th class="hidden px-3 py-2 font-medium sm:table-cell">Group</th>
-					<th class="px-3 py-2 font-medium">Status</th>
-					<th class="py-2 pr-6 pl-3 font-medium">Note</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each entries as entry (entry.name)}
-					{@const href = Object.hasOwn(openuiLibrary.components, entry.name)
-						? `#c-${entry.name}`
-						: `#f-${entry.name}`}
-					<tr class="border-b border-border/60 last:border-b-0" data-reference-row={entry.name}>
-						<td class="py-2 pr-3 pl-6 align-top">
-							<a {href} class="font-mono text-[13px] hover:underline">{entry.name}</a>
-						</td>
-						<td class="hidden px-3 py-2 align-top text-muted-foreground sm:table-cell"
-							>{entry.group}</td
-						>
-						<td class="px-3 py-2 align-top">
-							<span
-								class="rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap {STATUS[
-									entry.status
-								].class}">{STATUS[entry.status].label}</span
-							>
-						</td>
-						<td class="py-2 pr-6 pl-3 align-top text-xs text-pretty text-muted-foreground"
-							>{entry.note ?? ''}</td
-						>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
 	</div>
 {/snippet}
 
