@@ -448,3 +448,15 @@ export async function syncEnvironment(id: string): Promise<CodingEnvironment | n
 		return null;
 	}
 }
+
+/** Below this a prepaid balance shows as low: a few long chats can use it up. */
+export const LOW_BALANCE_USD = 1;
+
+/** A prepaid provider's remaining budget (`/api/providers/balances`). */
+export interface ProviderBudget {
+	providerId: string;
+	name: string;
+	/** `account`: credits left on the account; `key`: left of the key's spending limit. */
+	scope: 'account' | 'key';
+	remaining: number;
+}

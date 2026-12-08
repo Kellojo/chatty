@@ -1724,13 +1724,13 @@
 			aria-current={isCurrent('/usage') ? 'page' : undefined}
 			onclick={handleNavigate}
 		>
-			<GaugeIcon class="size-4" />
+			<GaugeIcon class="size-4 shrink-0" />
 			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
 			<span class="flex items-baseline gap-1 md:contents">
 				Usage
 				<span class="ml-auto inline-flex items-center gap-3 {tileBadge} max-md:gap-1">
-					<!-- The subscription limit closest to its cap. -->
-					<SidebarPlanLimits />
+					<!-- The OpenRouter budget and subscription limit closest to running out. -->
+					<SidebarPlanLimits admin={user.role === 'admin'} />
 					{#if user.role === 'admin' && requestStats}
 						<!-- Phones only have room for the live dot. -->
 						<span

@@ -22,6 +22,7 @@
 	import ProviderTrustBanner from '$lib/components/app/settings/ProviderTrustBanner.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
 	import { resolveProviderBrand } from '$lib/provider-brand.js';
+	import { LOW_BALANCE_USD } from '$lib/components/app/usage/usage.js';
 	import { PROVIDER_PRESETS, type ProviderPreset } from '$lib/provider-presets.js';
 	import type { PageData } from './$types';
 
@@ -61,8 +62,6 @@
 	let staleSelected = $state<string[]>([]);
 	let staleBusy = $state(false);
 
-	/** Below this the balance turns amber: a few long chats can use it up. */
-	const LOW_BALANCE_USD = 1;
 	// A fixed locale, so the server-rendered and hydrated amounts match.
 	const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
