@@ -7,6 +7,7 @@ import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
 import ClockIcon from '@lucide/svelte/icons/clock';
 import CloudSunIcon from '@lucide/svelte/icons/cloud-sun';
 import FileIcon from '@lucide/svelte/icons/file';
+import MailIcon from '@lucide/svelte/icons/mail';
 import LibraryBigIcon from '@lucide/svelte/icons/library-big';
 import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -19,6 +20,7 @@ const WIDGETS: Record<string, { icon: Component<{ class?: string }>; label: stri
 	Chart: { icon: ChartColumnIcon, label: 'chart' },
 	Map: { icon: MapPinIcon, label: 'map' },
 	Events: { icon: CalendarDaysIcon, label: 'events' },
+	Email: { icon: MailIcon, label: 'email' },
 	Todos: { icon: ListChecksIcon, label: 'reminders' },
 	Mealplan: { icon: UtensilsIcon, label: 'meal plan' },
 	Clock: { icon: ClockIcon, label: 'clock' },

@@ -23,6 +23,7 @@ const ARGS: Record<string, [string, (v: Payload) => unknown[]]> = {
 	chart: ['Chart', (v) => [v.type, v.labels, v.datasets, v.title]],
 	map: ['Map', (v) => [v.markers, v.title]],
 	events: ['Events', (v) => [v.events, v.title]],
+	email: ['Email', (v) => [v.emails, v.title]],
 	todos: ['Todos', (v) => [v.items, v.title]],
 	mealplan: ['Mealplan', (v) => [v.items, v.from, v.to, v.title]],
 	file: ['File', (v) => [v.name, v.path]],
@@ -400,6 +401,16 @@ const WIDGETS_D = [
 				allDay: true,
 				calendar: 'Birthdays',
 				color: '#a2845e'
+			}
+		]
+	}),
+	fence('email', {
+		emails: [
+			{
+				draft: true,
+				to: ['Marta Costa <marta.costa@example.com>'],
+				subject: 'Heating in flat 3B',
+				body: 'Hi Marta,\n\nThe heating in 3B has been off since Sunday. Could someone take a look this week? I’m home after 17:00 on [days].\n\nThanks,\nSam'
 			}
 		]
 	}),
