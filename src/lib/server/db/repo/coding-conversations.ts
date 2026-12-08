@@ -1,6 +1,7 @@
 import type { Db } from '../index.js';
 import { createConversation } from './conversations.js';
 import type {
+	CodingContextUsage,
 	CodingConversation,
 	CodingDiffStat,
 	CodingPendingRequest,
@@ -42,6 +43,8 @@ export interface CodingConversationRow {
 	run_started_at: number | null;
 	diff_insertions: number | null;
 	diff_deletions: number | null;
+	context_tokens: number | null;
+	context_length: number | null;
 	/** The chat whose `propose_coding_task` call this task was started from. */
 	proposed_in: string | null;
 	proposed_tool_call_id: string | null;
@@ -85,7 +88,11 @@ export function toPublic(row: CodingConversationRow): CodingConversation {
 		diff:
 			row.diff_insertions === null || row.diff_deletions === null
 				? null
-				: { insertions: row.diff_insertions, deletions: row.diff_deletions }
+				: { insertions: row.diff_insertions, deletions: row.diff_deletions },
+		context:
+			row.context_tokens === null
+				? null
+				: { tokens: row.context_tokens, length: row.context_length }
 	};
 }
 
@@ -303,6 +310,7 @@ export interface CodingConversationPatch {
 	remoteVisitedAt?: number;
 	runStartedAt?: number | null;
 	diff?: CodingDiffStat;
+	context?: CodingContextUsage | null;
 }
 
 export function updateCodingConversation(
@@ -340,6 +348,10 @@ export function updateCodingConversation(
 	if (patch.diff !== undefined) {
 		set('diff_insertions', patch.diff.insertions);
 		set('diff_deletions', patch.diff.deletions);
+	}
+	if (patch.context !== undefined) {
+		set('context_tokens', patch.context?.tokens ?? null);
+		set('context_length', patch.context?.length ?? null);
 	}
 	if (sets.length > 0) {
 		set('updated_at', Date.now());

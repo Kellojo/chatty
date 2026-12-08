@@ -11,6 +11,7 @@ import {
 	LINK_DECLINE_OPTION,
 	SECRET_DECLINE_OPTION,
 	type CodingPendingOption,
+	type CodingContextUsage,
 	type CodingPendingRequest,
 	type CodingPullRequestState,
 	type CodingTaskStatus
@@ -26,6 +27,8 @@ export interface ThreadState {
 	runtimeRequests: Map<string, Rec>;
 	/** The provider sessions behind the thread; they list background work the agent waits on. */
 	providerThreads: Map<string, Rec>;
+	/** The provider's turns; each reports how full the context was after it (`tokenUsage`). */
+	providerTurns: Map<string, Rec>;
 	/** Runs some of whose turn items were dropped by {@link MAX_THREAD_RECORDS}. */
 	evictedItemRuns: Set<string>;
 	lastSequence: number | null;
@@ -47,6 +50,7 @@ export function emptyThreadState(): ThreadState {
 		turnItems: new Map(),
 		runtimeRequests: new Map(),
 		providerThreads: new Map(),
+		providerTurns: new Map(),
 		evictedItemRuns: new Set(),
 		lastSequence: null,
 		itemsByRun: new Map(),
@@ -226,6 +230,7 @@ export function applyStreamItem(state: ThreadState, item: unknown): boolean {
 		fillItems(state, projection.turnItems);
 		fill(state.runtimeRequests, projection.runtimeRequests);
 		fill(state.providerThreads, projection.providerThreads);
+		fill(state.providerTurns, projection.providerTurns);
 		state.lastSequence = num(it.snapshotSequence) ?? state.lastSequence;
 		return true;
 	}
@@ -245,6 +250,7 @@ export function applyStreamItem(state: ThreadState, item: unknown): boolean {
 	else if (type.startsWith('turn-item.')) putItem(state, payload);
 	else if (type.startsWith('runtime-request.')) upsert(state.runtimeRequests, payload);
 	else if (type.startsWith('provider-thread.')) upsert(state.providerThreads, payload);
+	else if (type.startsWith('provider-turn.')) upsert(state.providerTurns, payload);
 	else if (type.startsWith('thread.')) {
 		const record = obj(payload);
 		// Most thread.* events carry the full thread; others (e.g. PR link
@@ -269,7 +275,13 @@ export function streamItemRun(item: unknown, state?: ThreadState): string | 'all
 	const event = obj(it.event);
 	const type = str(event?.type) ?? '';
 	const payload = obj(event?.payload);
-	if (type.startsWith('thread.') || type.startsWith('provider-thread.')) return null;
+	if (
+		type.startsWith('thread.') ||
+		type.startsWith('provider-thread.') ||
+		type.startsWith('provider-turn.')
+	) {
+		return null;
+	}
 	if (type.startsWith('run.')) return str(payload?.id) ?? 'all';
 	if (type.startsWith('turn-item.')) return str(payload?.runId) ?? 'all';
 	const id = str(payload?.id);
@@ -942,6 +954,8 @@ export interface TaskSummary {
 	runStartedAt: number | null;
 	/** Worktree the thread works in; null means the project checkout. */
 	worktreePath: string | null;
+	/** How full the agent's context is; null until the provider reports it. */
+	context: CodingContextUsage | null;
 }
 
 const DEFAULT_DECISIONS: CodingPendingOption[] = [
@@ -1229,8 +1243,54 @@ export function summarizeTask(state: ThreadState): TaskSummary {
 				.filter((t): t is number => t !== null);
 			return starts.length > 0 ? Math.min(...starts) : null;
 		})(),
-		worktreePath: str(thread.worktreePath)
+		worktreePath: str(thread.worktreePath),
+		context: contextUsage(state)
 	};
+}
+
+/**
+ * How full the agent's context is, as T3's own context meter works it out: the
+ * newest usage the active provider thread's turns reported (else the provider
+ * thread's own figure), unless a compaction finished after it, whose
+ * after-size then stands. Usage from another provider thread (the task
+ * switched models) describes a conversation the agent no longer holds.
+ */
+export function contextUsage(state: ThreadState): CodingContextUsage | null {
+	const activeId = str(state.thread?.activeProviderThreadId);
+	const providerThread = activeId ? state.providerThreads.get(activeId) : undefined;
+	let usage: { tokens: number; max: number | null; at: number } | null = null;
+	for (const turn of state.providerTurns.values()) {
+		if (activeId && turn.providerThreadId !== activeId) continue;
+		const reported = obj(turn.tokenUsage);
+		const tokens = num(reported?.usedTokens);
+		if (tokens === null || tokens < 0) continue;
+		const at = time(reported?.updatedAt) ?? 0;
+		// Ties go to the later entry, as in T3.
+		if (!usage || at >= usage.at) usage = { tokens, max: num(reported?.maxTokens), at };
+	}
+	if (!usage) {
+		const reported = obj(providerThread?.contextUsage);
+		const tokens = num(reported?.usedTokens);
+		if (tokens !== null && tokens >= 0) {
+			usage = { tokens, max: num(reported?.maxTokens), at: time(providerThread?.updatedAt) ?? 0 };
+		}
+	}
+	let compaction: { tokens: number; at: number } | null = null;
+	for (const item of itemsOfType(state, 'compaction')) {
+		if (item.status !== 'completed') continue;
+		if (activeId && item.providerThreadId != null && item.providerThreadId !== activeId) continue;
+		const tokens = num(item.afterTokenCount);
+		const at = time(item.completedAt) ?? time(item.updatedAt) ?? 0;
+		if (tokens !== null && tokens >= 0 && (!compaction || at >= compaction.at)) {
+			compaction = { tokens, at };
+		}
+	}
+	// Usage reported before the compaction describes the context it discarded.
+	const tokens =
+		compaction && (!usage || compaction.at > usage.at) ? compaction.tokens : usage?.tokens;
+	if (tokens === undefined) return null;
+	const length = usage?.max ?? null;
+	return { tokens: Math.round(tokens), length: length !== null && length > 0 ? length : null };
 }
 
 /**

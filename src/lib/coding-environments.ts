@@ -210,6 +210,14 @@ export interface CodingConversation {
 	runStartedAt: number | null;
 	/** Lines changed on the task's branch / working tree, null until known. */
 	diff: CodingDiffStat | null;
+	/** How full the agent's context is, null until the agent reports it. */
+	context: CodingContextUsage | null;
+}
+
+export interface CodingContextUsage {
+	tokens: number;
+	/** The model's context window; null when it isn't known. */
+	length: number | null;
 }
 
 export interface CodingDiffStat {

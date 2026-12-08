@@ -3,6 +3,7 @@ import {
 	activeRun,
 	applyStreamItem,
 	changedRuns,
+	contextUsage,
 	copyThreadRecords,
 	emptyThreadState,
 	hasRunningSubagent,
@@ -1133,6 +1134,106 @@ describe('summarizeTask run timing', () => {
 			snapshot({ runs: [run({ status: 'completed' })], thread: { worktreePath: '/w/a' } })
 		);
 		expect(summarizeTask(state)).toMatchObject({ runStartedAt: null, worktreePath: '/w/a' });
+	});
+});
+
+describe('contextUsage', () => {
+	const turn = (id: string, providerThreadId: string, usage: Record<string, unknown> | null) => ({
+		id,
+		providerThreadId,
+		...(usage ? { tokenUsage: usage } : {})
+	});
+	const thread = { activeProviderThreadId: 'p1' };
+
+	it('is null until the provider reports usage', () => {
+		const state = emptyThreadState();
+		applyStreamItem(state, snapshot({ thread, providerTurns: [turn('t1', 'p1', null)] }));
+		expect(contextUsage(state)).toBeNull();
+		expect(summarizeTask(state).context).toBeNull();
+	});
+
+	it("takes the active provider thread's newest report", () => {
+		const state = emptyThreadState();
+		applyStreamItem(
+			state,
+			snapshot({
+				thread,
+				providerTurns: [
+					turn('t1', 'p1', {
+						usedTokens: 10_000,
+						maxTokens: 200_000,
+						updatedAt: '2026-12-01T10:00:00Z'
+					}),
+					// A provider thread the task switched away from.
+					turn('t0', 'p0', {
+						usedTokens: 90_000,
+						maxTokens: 100_000,
+						updatedAt: '2026-12-01T11:00:00Z'
+					})
+				]
+			})
+		);
+		expect(contextUsage(state)).toEqual({ tokens: 10_000, length: 200_000 });
+
+		applyStreamItem(
+			state,
+			event(
+				11,
+				'provider-turn.updated',
+				turn('t2', 'p1', { usedTokens: 42_000, updatedAt: '2026-12-01T12:00:00Z' })
+			)
+		);
+		expect(contextUsage(state)).toEqual({ tokens: 42_000, length: null });
+		expect(summarizeTask(state).context).toEqual({ tokens: 42_000, length: null });
+	});
+
+	it("falls back to the provider thread's own figure", () => {
+		const state = emptyThreadState();
+		applyStreamItem(
+			state,
+			snapshot({
+				thread,
+				providerThreads: [
+					{
+						id: 'p1',
+						contextUsage: { usedTokens: 5_000, maxTokens: 50_000 },
+						updatedAt: '2026-12-01T10:00:00Z'
+					}
+				]
+			})
+		);
+		expect(contextUsage(state)).toEqual({ tokens: 5_000, length: 50_000 });
+	});
+
+	it('uses the size after a compaction that followed the last report', () => {
+		const state = emptyThreadState();
+		applyStreamItem(
+			state,
+			snapshot({
+				thread,
+				runs: [run({ status: 'completed' })],
+				providerTurns: [
+					turn('t1', 'p1', {
+						usedTokens: 180_000,
+						maxTokens: 200_000,
+						updatedAt: '2026-12-01T10:00:00Z'
+					})
+				],
+				turnItems: [
+					{
+						id: 'c1',
+						runId: 'run-1',
+						type: 'compaction',
+						status: 'completed',
+						providerThreadId: 'p1',
+						beforeTokenCount: 180_000,
+						afterTokenCount: 20_000,
+						completedAt: '2026-12-01T10:05:00Z'
+					}
+				]
+			})
+		);
+		expect(contextUsage(state)).toEqual({ tokens: 20_000, length: 200_000 });
 	});
 });
 

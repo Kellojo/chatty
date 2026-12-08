@@ -1392,6 +1392,7 @@ export class CodingFollower {
 				prState: summary.prState,
 				pendingRequest: summary.pendingRequest,
 				runStartedAt: summary.runStartedAt,
+				context: summary.context,
 				lastSequence: this.state.lastSequence ?? undefined,
 				lastError: null
 			});

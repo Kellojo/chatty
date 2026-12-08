@@ -23,6 +23,7 @@ const task = (patch: Partial<CodingConversation> = {}): CodingConversation => ({
 	autoStart: false,
 	runStartedAt: null,
 	diff: { insertions: 3, deletions: 1 },
+	context: null,
 	...patch
 });
 

@@ -591,8 +591,12 @@
 	 * How full the model's context is, as of the latest reply that measured it.
 	 * Replies without usage (failed, stopped early) are skipped; one recorded
 	 * before context was measured ends the search, since older figures are stale.
+	 * A coding task's agent reports its own (see `CodingConversation.context`).
 	 */
 	const contextUsage = $derived.by(() => {
+		if (coding) {
+			return coding.context ? { ...coding.context, modelId: coding.model } : null;
+		}
 		for (let i = chat.messages.length - 1; i >= 0; i--) {
 			const message = chat.messages[i];
 			if (message.role !== 'assistant') continue;
