@@ -180,3 +180,63 @@ describe('OpenUI @Tool references', () => {
 		expect(screen.container.textContent).not.toContain('Could not render');
 	});
 });
+
+describe('OpenUI widgets while the reply streams', () => {
+	/** Streams `text` into the reply in word-sized chunks, calling `check` after each one. */
+	async function stream(
+		text: string,
+		parts: unknown[],
+		check: (container: HTMLElement, sent: string) => void
+	) {
+		const screen = render(Markdown, { content: '', toolResults: { parts }, streaming: true });
+		let sent = '';
+		for (const chunk of text.match(/\s*\S{1,4}|\s+/g) ?? []) {
+			sent += chunk;
+			await screen.rerender({ content: sent });
+			flushSync();
+			check(screen.container, sent);
+		}
+		return screen;
+	}
+
+	it('keeps a finished Weather card ready while later statements stream', async () => {
+		const program = [
+			'```openui',
+			'root = Col([Weather(@Tool("get_weather")), pack, ask])',
+			'pack = Checklist(["Light rain jacket", "Two warm layers", "Shoes with grip"], "Packing list")',
+			'ask = Row([Button("Rainy-day itinerary"), Button("Best pastel de nata", null, "secondary")])',
+			'```',
+			'',
+			'Enjoy!'
+		].join('\n');
+		let ready = false;
+		const regressions: string[] = [];
+		await stream(program, [weatherCall], (container, sent) => {
+			const now = container.querySelector('[aria-label="Daily forecast"]') !== null;
+			if (ready && !now) regressions.push(sent.slice(-40));
+			ready ||= now;
+		});
+		expect(ready).toBe(true);
+		expect(regressions).toEqual([]);
+	});
+
+	it('doesn’t mount a widget again when a statement before it gets written', async () => {
+		const program = [
+			'```openui',
+			'root = Col([intro, Memory([{action: "created", path: "trips/lisbon.md", title: "Lisbon trip"}])])',
+			'intro = Text("Saved the trip so I remember it next time.")',
+			'```'
+		].join('\n');
+		let card: Element | null = null;
+		const remounts: string[] = [];
+		const screen = await stream(program, [], (container, sent) => {
+			if (card && !card.isConnected) remounts.push(sent.slice(-40));
+			card = container.querySelector('[data-widget-card]:not([aria-busy])') ?? card;
+		});
+		expect(card).not.toBeNull();
+		expect(remounts).toEqual([]);
+		await expect
+			.element(screen.getByText('Saved the trip so I remember it next time.'))
+			.toBeInTheDocument();
+	});
+});

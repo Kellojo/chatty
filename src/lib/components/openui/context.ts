@@ -19,6 +19,13 @@ export interface OpenUIRuntime {
 	/** The program is still streaming: inputs are shown but not interactive yet. */
 	readonly streaming: boolean;
 	/**
+	 * This part is still being written. The parser marks every part of a
+	 * program partial while any statement is unfinished; only the parts of the
+	 * statement being written are, so a finished widget doesn't drop back to
+	 * its loading state while a later statement streams.
+	 */
+	isPartial(node: ElementNode): boolean;
+	/**
 	 * An `@Tool(…)` in this part found no result: the warning row names the
 	 * cause, so the part shows nothing rather than its own error.
 	 */

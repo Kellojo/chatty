@@ -373,6 +373,8 @@
 		// statically imported — load it (and its CSS) only in the browser.
 		const [leaf, css] = await Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]);
 		void css;
+		// Unmounted, or another call got there first, while Leaflet loaded.
+		if (!mapEl?.isConnected || map) return;
 		leaflet = leaf;
 		// Wheel zoom only once the map is engaged, so scrolling the chat past it keeps scrolling.
 		// On phones a one-finger swipe should scroll the chat, not pan the map; pinch still zooms.

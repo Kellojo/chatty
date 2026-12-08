@@ -185,6 +185,19 @@ export function issuesLabel(issues: OpenUIIssue[]): string {
 const STATEMENT = /^\s*(\$?[A-Za-z_][\w]*)\s*=(?!=)/;
 
 /**
+ * The last statement the source starts (`pack` in `…\npack = Checklist([`):
+ * while a program streams, the one still being written.
+ */
+export function lastStatementName(source: string): string | undefined {
+	const lines = source.split(/\r?\n/);
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const name = STATEMENT.exec(lines[i])?.[1];
+		if (name) return name;
+	}
+	return undefined;
+}
+
+/**
  * The names the source assigns (`root`, `$price`, …). The parser lists a
  * `$variable` that is only used, never declared, with a null default; this
  * tells the two apart.

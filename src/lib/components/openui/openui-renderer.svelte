@@ -65,6 +65,7 @@
 		type OpenUIIssue,
 		issueLine,
 		issuesLabel,
+		lastStatementName,
 		missingToolResult,
 		statementNames,
 		summarizeIssues
@@ -183,6 +184,18 @@
 			return { root: null, errors };
 		}
 	});
+
+	/** The statement still being written, while the program streams; its parts are unfinished. */
+	const pendingStatement = $derived(
+		streaming && parsed.result?.meta.incomplete ? lastStatementName(source) : undefined
+	);
+
+	function isPartial(node: ElementNode): boolean {
+		if (!streaming || !node.partial) return false;
+		// An inline part's id is `<statement>.<n>`; a statement's own part carries its name.
+		const statement = node.statementId ?? node.componentId?.split('.')[0];
+		return !statement || !pendingStatement || statement === pendingStatement;
+	}
 
 	/** Where an `@Tool(…)` found no result: `statement:component:prop`. */
 	const missingResults = $derived(
@@ -311,6 +324,7 @@
 		get streaming() {
 			return streaming;
 		},
+		isPartial,
 		missingToolResult: isMissingResult,
 		issueFor: (node) => issues.find((i) => concerns(i, partKey(node)))?.text,
 		claimIssue(node) {

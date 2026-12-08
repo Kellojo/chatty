@@ -16,10 +16,28 @@
 		partial: false,
 		hasDynamicProps: false
 	});
+
+	/**
+	 * Keys for a list's items: a component by the statement it comes from, so
+	 * it keeps its place (and its state) while the program streams. A reference
+	 * to a statement not written yet is left out of the list, which shifts the
+	 * items after it; keyed by position they would be mounted again each time.
+	 * Repeats (`@Each`, one statement used twice) count up.
+	 */
+	function itemKeys(items: unknown[]): string[] {
+		const seen: Record<string, number> = {};
+		return items.map((item, i) => {
+			const id = isElementNode(item) ? (item.statementId ?? item.componentId) : undefined;
+			if (!id) return `#${i}`;
+			const n = (seen[id] = (seen[id] ?? -1) + 1);
+			return `${id}~${n}`;
+		});
+	}
 </script>
 
 {#if Array.isArray(value)}
-	{#each value as item, i (i)}
+	{@const keys = itemKeys(value)}
+	{#each value as item, i (keys[i])}
 		<RenderNode value={item} />
 	{/each}
 {:else if isElementNode(value)}

@@ -50,6 +50,7 @@
 		get streaming() {
 			return streaming;
 		},
+		isPartial: (node) => streaming && node.partial,
 		missingToolResult: () => false,
 		issueFor: () => undefined,
 		claimIssue: () => () => {},

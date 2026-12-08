@@ -48,7 +48,7 @@
 <!-- No result for its `@Tool(…)`: the program's warning names the cause, so no "Could not render" card too. -->
 {#if !runtime.missingToolResult(node)}
 	<div class="widget-bridge h-full min-w-0 [&>section]:my-0 [&>section]:h-full">
-		<Widget code={json} isIncomplete={(node.partial && runtime.streaming) || waiting} />
+		<Widget code={json} isIncomplete={runtime.isPartial(node) || waiting} />
 	</div>
 {/if}
 
