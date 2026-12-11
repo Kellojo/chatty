@@ -8,6 +8,8 @@ import {
 	HOST_CONTEXT_CHANGED_METHOD,
 	OPEN_LINK_METHOD,
 	SIZE_CHANGED_METHOD,
+	blankNonMarkup,
+	declaresColorScheme,
 	inlineHtml,
 	isHtmlRenderToolName,
 	readHtmlRender
@@ -31,9 +33,32 @@ const MAX_PAGE_BYTES = 10 * 1024 * 1024;
  * or DOM, and its requests to Chatty are cross-site (SameSite cookies aren't
  * sent). Scripts may load from anywhere, as on T3, so pages can use CDNs.
  * Only Chatty may frame it; it can't navigate the top window or open popups.
+ * Network access isn't limited: with no Chatty credentials to reach, a page
+ * calling other hosts is no different from opening it in a browser.
  */
 export const HTML_RENDER_CSP =
 	"sandbox allow-scripts allow-forms allow-downloads; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
+const SANDBOXED_HTML_HEADERS = {
+	'content-type': 'text/html; charset=utf-8',
+	'content-security-policy': HTML_RENDER_CSP,
+	'x-content-type-options': 'nosniff',
+	'referrer-policy': 'no-referrer',
+	'cache-control': 'private, no-store'
+};
+
+/** An agent's HTML, served under HTML_RENDER_CSP (framed by Chatty or opened in its own tab). */
+export function sandboxedHtmlResponse(html: string, status = 200): Response {
+	return new Response(html, { status, headers: SANDBOXED_HTML_HEADERS });
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** An error shown in place of the page (Chatty's own error page may not be framed). */
+export function sandboxedHtmlError(status: number, message: string): Response {
+	const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;padding:16px;font:13px system-ui,sans-serif;color:#888">${escapeHtml(message)}</body>`;
+	return sandboxedHtmlResponse(html, status);
+}
 
 export interface HtmlRenderPage {
 	html: string;
@@ -160,18 +185,37 @@ function bootstrapMarkup(scan: string): string {
 	].join('');
 }
 
-/** `html` with comments and raw-text elements blanked, so tags inside them don't match. */
-function blankNonMarkup(html: string): string {
-	return html.replace(
-		/<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
-		(match) => ' '.repeat(match.length)
-	);
-}
-
 /** Inserts the bootstrap at the start of the page's head (adding one if missing). */
 export function injectHtmlRenderBootstrap(html: string): string {
 	const scan = blankNonMarkup(html);
-	const markup = bootstrapMarkup(scan);
+	return injectIntoHead(html, scan, bootstrapMarkup(scan));
+}
+
+export type PreviewColorScheme = 'light' | 'dark';
+
+/**
+ * Gives a page without a declared color scheme one: the viewer's choice, or
+ * else the viewer's system theme. Otherwise browsers paint it a light canvas,
+ * which hides the light text of pages written for a dark host. A page that
+ * picks its own scheme is left alone.
+ */
+export function withDefaultColorScheme(html: string, scheme?: PreviewColorScheme | null): string {
+	if (declaresColorScheme(html)) return html;
+	const content = scheme ?? 'light dark';
+	const markup = `<meta name="color-scheme" content="${content}">`;
+	return injectIntoHead(html, blankNonMarkup(html), markup);
+}
+
+const TRUNCATED_NOTICE =
+	'<div role="status" style="position:fixed;inset:auto 12px 12px auto;z-index:2147483647;max-width:calc(100vw - 24px);padding:6px 10px;border-radius:6px;background:#78350f;color:#fff;font:12px/1.4 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)">Only the first part of this file could be read, so the page may look broken.</div>';
+
+/** A page cut off at T3's read limit, with a note saying so (appended, so it lands in the body). */
+export function withTruncatedNotice(html: string): string {
+	return html + TRUNCATED_NOTICE;
+}
+
+/** `markup` at the start of the page's head (adding one if missing); `scan` is `blankNonMarkup(html)`. */
+function injectIntoHead(html: string, scan: string, markup: string): string {
 	const headOpen = /<head(?:\s[^>]*)?>/i.exec(scan);
 	if (headOpen) {
 		const at = headOpen.index + headOpen[0].length;

@@ -158,6 +158,7 @@
 		CODING_FILES_CONTEXT,
 		codingFileHref,
 		parseCodingFileRef,
+		resolveRelativeFilePath,
 		type CodingFilesViewer
 	} from '$lib/coding-file-links.js';
 	import { loadKatexCss, mayContainMath } from './katex-css.js';
@@ -183,6 +184,11 @@
 		 * an unclosed widget fence shows its loading state instead of an error.
 		 */
 		streaming?: boolean;
+		/**
+		 * The folder of a Markdown file on the coding machine being shown: its
+		 * relative links and images resolve against it (needs `conversationId`).
+		 */
+		baseDir?: string | null;
 	} & Omit<StreamdownProps, 'content' | 'class' | 'static' | 'mode'> &
 		Omit<HTMLAttributes<HTMLDivElement>, 'content'>;
 
@@ -194,6 +200,7 @@
 		sourceIndex = null,
 		toolResults = null,
 		streaming = true,
+		baseDir = null,
 		...restProps
 	}: Props = $props();
 
@@ -228,6 +235,9 @@
 	// A sources line written as text instead of in a fence becomes its card.
 	const markdown = $derived(fenceStrayLinks(conversationId ? escapeLocalPaths(content) : content));
 	function urlTransform(url: string, key: string): string {
+		if (baseDir && conversationId && (key === 'src' || key === 'href')) {
+			url = resolveRelativeFilePath(baseDir, url) ?? url;
+		}
 		if (key === 'src' && conversationId && isLocalImagePath(url)) {
 			return codingAssetUrl(conversationId, url);
 		}

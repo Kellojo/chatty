@@ -42,9 +42,15 @@
 	import FileXIcon from '@lucide/svelte/icons/file-x';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import MoonIcon from '@lucide/svelte/icons/moon';
+	import SunIcon from '@lucide/svelte/icons/sun';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import { declaresColorScheme } from '$lib/html-render.js';
 	import {
 		CODING_FILES_CONTEXT,
 		fileLanguage,
+		filePreviewKind,
 		splitFilePath,
 		type CodingFilesViewer,
 		type CodingFileContents,
@@ -89,7 +95,13 @@
 	let loadError = $state<string | null>(null);
 	/** The token can't read files: pairing the environment again fixes it. */
 	let needsRepair = $state(false);
-	let view = $state<'file' | 'changes'>('file');
+	let view = $state<'preview' | 'file' | 'changes'>('file');
+	/** Bumped on each load, so Refresh reloads the preview frame too. */
+	let previewNonce = $state(0);
+	/** The HTML preview's background, when the user switched it from the app's theme. */
+	let schemeOverride = $state<'light' | 'dark' | null>(null);
+	/** The preview frame that finished loading (see `frameKey`), to show a spinner until then. */
+	let loadedFrame = $state<string | null>(null);
 	let tokens = $state<Token[][] | null>(null);
 	let scroller = $state<HTMLElement | null>(null);
 	let bootHighlighter = $state(false);
@@ -102,6 +114,24 @@
 	const UNSELECTED = 'text-muted-foreground';
 
 	const name = $derived(ref ? splitFilePath(ref.path).name : '');
+	/** `name` split before its extension (`.html`); dotfiles have none. */
+	const nameExtAt = $derived(name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length);
+	const nameStem = $derived(name.slice(0, nameExtAt));
+	const nameExt = $derived(name.slice(nameExtAt));
+	/** HTML and Markdown files can also be shown rendered. */
+	const previewKind = $derived(filePreviewKind(name));
+	/**
+	 * The background pages without their own get: agents often write pages for a
+	 * dark host, which are unreadable on a light one, so it can be switched.
+	 */
+	const previewScheme = $derived(schemeOverride ?? (mode.current === 'light' ? 'light' : 'dark'));
+	/** The HTML file as a sandboxed page (see the route), for the preview frame and a new tab. */
+	const htmlUrl = $derived(
+		ref && previewKind === 'html'
+			? `/api/coding/tasks/${encodeURIComponent(conversationId)}/file/html?${new URLSearchParams({ path: ref.path, scheme: previewScheme })}`
+			: null
+	);
+	const frameKey = $derived(`${previewNonce}|${htmlUrl}`);
 	const dir = $derived(file?.absolutePath ? splitFilePath(file.absolutePath).dir : '');
 	const lines = $derived(file?.exists ? file.contents.replace(/\r?\n$/, '').split(/\r?\n/) : []);
 	/** The task's changes laid over the file: added lines, and removed ones in place. */
@@ -128,6 +158,11 @@
 	/** T3 refuses most binary files; this catches the ones it reads as text. */
 	const binary = $derived(!!file?.exists && file.contents.includes('\0'));
 	const pastEnd = $derived(!!target && !!file?.exists && !binary && target.start > lines.length);
+	const canPreview = $derived(!!previewKind && !!file?.exists && !binary);
+	/** The page picks its own colors, so the background switch wouldn't change it. */
+	const schemeLocked = $derived(
+		previewKind === 'html' && !!file?.exists && declaresColorScheme(file.contents)
+	);
 	/** A deleted file's short diff fits without the full-height dialog. */
 	const SHORT_DIFF_LINES = 30;
 	/** Nothing (or little) to scroll through: the dialog shrinks to its content. */
@@ -143,7 +178,8 @@
 	const showLegend = $derived(
 		view === 'changes'
 			? linkedInDiff
-			: !!file?.exists &&
+			: view === 'file' &&
+					!!file?.exists &&
 					!binary &&
 					(added.size > 0 || removedBefore.size > 0 || (!!target && !pastEnd))
 	);
@@ -184,6 +220,8 @@
 			diffLoaded = diff !== null;
 			if (seq !== loadSeq) return;
 			file = data;
+			previewNonce++;
+			loadedFrame = null;
 			diffFile = diff && data.workspacePath ? findDiffFile(diff, data.workspacePath) : null;
 			if (!data.exists && diffFile) view = 'changes';
 			void highlight(data, seq);
@@ -248,7 +286,7 @@
 	 * it in the diff. Without one, the file opens at its first change.
 	 */
 	async function revealTarget() {
-		if (!scroller) return;
+		if (!scroller || view === 'preview') return;
 		if (!target) {
 			if (view === 'file' && changeStarts.length > 0) await goToChange(0);
 			return;
@@ -276,8 +314,10 @@
 
 	$effect(() => {
 		if (!open || !ref) return;
-		// Reopening or following another link starts at the file itself.
-		view = 'file';
+		// Reopening or following another link starts at the file itself: rendered,
+		// unless the link points at a line.
+		view = previewKind && !ref.line ? 'preview' : 'file';
+		schemeOverride = null;
 		file = null;
 		diffFile = null;
 		changeIndex = -1;
@@ -361,9 +401,14 @@
 		<Dialog.Header class="min-w-0 pr-10">
 			<div class="flex min-w-0 items-center gap-2">
 				<Dialog.Title class="flex min-w-0 items-center gap-2">
-					<FileCodeIcon class="size-4 shrink-0" />
-					<span class="truncate font-mono text-sm" title={file?.absolutePath ?? ref?.path}
-						>{name}</span
+					{#if previewKind === 'markdown'}
+						<FileTextIcon class="size-4 shrink-0" />
+					{:else}
+						<FileCodeIcon class="size-4 shrink-0" />
+					{/if}
+					<!-- Long names lose the middle of the stem, so the extension stays visible. -->
+					<span class="flex min-w-0 font-mono text-sm" title={file?.absolutePath ?? ref?.path}
+						><span class="truncate">{nameStem}</span><span class="shrink-0">{nameExt}</span></span
 					>
 					{#if file && !file.exists}
 						<span
@@ -379,6 +424,20 @@
 					{/if}
 				</Dialog.Title>
 				<div class="ml-auto flex shrink-0 items-center">
+					{#if htmlUrl && canPreview}
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							class="text-muted-foreground"
+							href={htmlUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							title="Open full screen in a new tab"
+							aria-label="Open full screen in a new tab"
+						>
+							<ExternalLinkIcon />
+						</Button>
+					{/if}
 					<Button
 						variant="ghost"
 						size="icon-sm"
@@ -411,10 +470,21 @@
 			</Dialog.Description>
 		</Dialog.Header>
 
-		{#if diffFile || showLegend || canStepChanges || noTaskChanges}
+		{#if diffFile || canPreview || showLegend || canStepChanges || noTaskChanges}
 			<div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-				{#if diffFile}
+				{#if diffFile || canPreview}
 					<div class="flex gap-1" role="group" aria-label="Show">
+						{#if canPreview}
+							<Button
+								variant={view === 'preview' ? 'secondary' : 'ghost'}
+								class={view === 'preview' ? SELECTED : UNSELECTED}
+								size="sm"
+								aria-pressed={view === 'preview'}
+								onclick={() => (view = 'preview')}
+							>
+								Preview
+							</Button>
+						{/if}
 						<Button
 							variant={view === 'file' ? 'secondary' : 'ghost'}
 							class={view === 'file' ? SELECTED : UNSELECTED}
@@ -427,24 +497,49 @@
 								void revealTarget();
 							}}
 						>
-							File
+							{canPreview ? 'Source' : 'File'}
 						</Button>
+						{#if diffFile}
+							<Button
+								variant={view === 'changes' ? 'secondary' : 'ghost'}
+								class={view === 'changes' ? SELECTED : UNSELECTED}
+								size="sm"
+								aria-pressed={view === 'changes'}
+								onclick={() => {
+									view = 'changes';
+									void revealTarget();
+								}}
+							>
+								Changes
+								<span class="font-mono text-xs tabular-nums">
+									<span class="text-success-foreground">+{formatCount(diffFile.additions)}</span>
+									<span class="text-destructive">−{formatCount(diffFile.deletions)}</span>
+								</span>
+							</Button>
+						{/if}
+					</div>
+				{/if}
+				{#if view === 'preview' && htmlUrl && canPreview && !schemeLocked}
+					{@const dark = previewScheme === 'dark'}
+					<!-- Pages written for a dark host are unreadable on a light one, and the other way round. -->
+					<div class="ml-auto flex items-center gap-2">
+						<span id="preview-scheme-note" class="text-xs text-muted-foreground max-sm:hidden">
+							Hard to read? The page sets no background.
+						</span>
 						<Button
-							variant={view === 'changes' ? 'secondary' : 'ghost'}
-							class={view === 'changes' ? SELECTED : UNSELECTED}
+							variant="outline"
 							size="sm"
-							aria-pressed={view === 'changes'}
-							onclick={() => {
-								view = 'changes';
-								void revealTarget();
-							}}
+							aria-label={dark ? 'View on light background' : 'View on dark background'}
+							aria-describedby="preview-scheme-note"
+							title="Hard to read? The page sets no background."
+							onclick={() => (schemeOverride = dark ? 'light' : 'dark')}
 						>
-							Changes
-							<span class="font-mono text-xs tabular-nums">
-								<span class="text-success-foreground">+{formatCount(diffFile.additions)}</span>
-								<span class="text-destructive">−{formatCount(diffFile.deletions)}</span>
-							</span>
+							{#if dark}<SunIcon />{:else}<MoonIcon />{/if}
+							{dark ? 'View on light' : 'View on dark'}
 						</Button>
+						<span class="sr-only" aria-live="polite"
+							>{schemeOverride ? `Showing the page on a ${previewScheme} background` : ''}</span
+						>
 					</div>
 				{/if}
 				{#if showLegend}
@@ -606,6 +701,46 @@
 						This file isn't text, so it can't be shown here.
 					</p>
 				</div>
+			{:else if file && view === 'preview' && canPreview}
+				{#if htmlUrl}
+					<!-- A cut-off page carries its own note (see the route), so it shows in a new tab too. -->
+					<div class="relative flex h-full flex-col">
+						{#key frameKey}
+							<!-- Sandboxed on an opaque origin, like html_render pages (see HTML_RENDER_CSP). -->
+							<iframe
+								src={htmlUrl}
+								title={`Preview of ${name}`}
+								sandbox="allow-scripts allow-forms allow-downloads"
+								referrerpolicy="no-referrer"
+								onload={() => (loadedFrame = frameKey)}
+								class="block min-h-0 w-full flex-1 border-0 bg-background focus-visible:ring-1 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset"
+							></iframe>
+						{/key}
+						<!-- Only while the file's page first loads: switching its background reloads it quickly. -->
+						{#if loadedFrame === null}
+							<div
+								class="absolute inset-0 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
+							>
+								<LoaderCircleIcon class="size-4 animate-spin" /> Rendering page…
+							</div>
+						{/if}
+					</div>
+				{:else}
+					{#if file.truncated}
+						<p class="border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
+							Only the first part of this {formatCount(Math.round(file.byteLength / 1024))} KB file is
+							shown.
+						</p>
+					{/if}
+					<div class="mx-auto max-w-3xl px-6 py-4">
+						<Markdown
+							content={file.contents}
+							streaming={false}
+							{conversationId}
+							baseDir={dir || null}
+						/>
+					</div>
+				{/if}
 			{:else if file}
 				{#if file.truncated}
 					<p class="sticky left-0 border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">

@@ -20,7 +20,14 @@ const conversations = await import('../db/repo/conversations.js');
 const coding = await import('../db/repo/coding-conversations.js');
 const { createMessage } = await import('../db/repo/messages.js');
 const { createCodingEnvironment } = await import('../db/repo/coding-environments.js');
-const { fetchHtmlRenderPage, injectHtmlRenderBootstrap } = await import('./html-render.js');
+const {
+	HTML_RENDER_CSP,
+	fetchHtmlRenderPage,
+	injectHtmlRenderBootstrap,
+	sandboxedHtmlError,
+	withDefaultColorScheme,
+	withTruncatedNotice
+} = await import('./html-render.js');
 
 type Db = ReturnType<typeof openDatabase>;
 let db: Db;
@@ -114,5 +121,45 @@ describe('injectHtmlRenderBootstrap', () => {
 	it('adds a head to fragments and keeps an existing charset', () => {
 		const out = injectHtmlRenderBootstrap('<meta charset="utf-8"><p>x</p>');
 		expect(out.startsWith('<!doctype html><head><meta name="viewport"')).toBe(true);
+	});
+});
+
+describe('withDefaultColorScheme', () => {
+	const meta = (content: string) => `<meta name="color-scheme" content="${content}">`;
+
+	it('follows the system theme unless a scheme is picked', () => {
+		const html = '<!doctype html><html><head><title>t</title></head><body>x</body></html>';
+		expect(withDefaultColorScheme(html)).toContain(`<head>${meta('light dark')}<title>`);
+		expect(withDefaultColorScheme(html, 'dark')).toContain(`<head>${meta('dark')}<title>`);
+	});
+
+	it("keeps the page's own scheme", () => {
+		const html = `<html><head><meta name='color-scheme' content='light'></head></html>`;
+		expect(withDefaultColorScheme(html, 'dark')).toBe(html);
+		const css = '<html><head><style>:root{color-scheme: dark}</style></head></html>';
+		expect(withDefaultColorScheme(css, 'light')).toBe(css);
+	});
+
+	it('ignores a scheme inside comments or scripts, and adds a head when missing', () => {
+		const html = `<!-- <meta name="color-scheme" content="light"> --><p>hi</p>`;
+		const out = withDefaultColorScheme(html, 'light');
+		expect(out).toBe(`<!doctype html><head>${meta('light')}</head>${html}`);
+	});
+});
+
+describe('withTruncatedNotice', () => {
+	it('appends a status note after the page', () => {
+		const out = withTruncatedNotice('<p>half a pa');
+		expect(out.startsWith('<p>half a pa')).toBe(true);
+		expect(out).toContain('role="status"');
+	});
+});
+
+describe('sandboxedHtmlError', () => {
+	it('escapes the message and keeps the sandbox', async () => {
+		const res = sandboxedHtmlError(404, '<b>gone</b>');
+		expect(res.status).toBe(404);
+		expect(res.headers.get('content-security-policy')).toBe(HTML_RENDER_CSP);
+		expect(await res.text()).toContain('&#60;b&#62;gone&#60;/b&#62;');
 	});
 });

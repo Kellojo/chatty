@@ -130,3 +130,26 @@ export function hostContextMessage(
 		params: { theme: appearance, styles: { variables: clean } }
 	};
 }
+
+/** `html` with comments and raw-text elements blanked, so tags inside them don't match. */
+export function blankNonMarkup(html: string): string {
+	return html.replace(
+		/<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
+		(match) => ' '.repeat(match.length)
+	);
+}
+
+/**
+ * Whether a page picks its own color scheme (a `color-scheme` meta, or the CSS
+ * property in a style sheet or attribute), so a viewer's light/dark choice
+ * wouldn't change it.
+ */
+export function declaresColorScheme(html: string): boolean {
+	const scan = blankNonMarkup(html);
+	if (/<meta\s[^>]*name\s*=\s*["']?color-scheme/i.test(scan)) return true;
+	const css = [
+		...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)].map((m) => m[1]),
+		...[...scan.matchAll(/\sstyle\s*=\s*("[^"]*"|'[^']*')/gi)].map((m) => m[1])
+	];
+	return css.some((block) => /color-scheme\s*:/i.test(block));
+}

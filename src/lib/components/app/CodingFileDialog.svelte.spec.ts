@@ -129,3 +129,86 @@ describe('coding file links', () => {
 		expect(screen.container.querySelector('[data-coding-file]')).toBeNull();
 	});
 });
+
+describe('file previews', () => {
+	const file = (absolutePath: string, contents: string) => ({
+		...FILE,
+		absolutePath,
+		workspacePath: absolutePath.replace('/wt/t1/', ''),
+		contents,
+		byteLength: contents.length
+	});
+
+	it('renders an HTML file sandboxed, with a full-screen link and a background switch', async () => {
+		stubT3(file('/wt/t1/out/page.html', '<h1 style="color:#fff">Hi</h1>'));
+		const screen = render(Harness, { content: '[page](/wt/t1/out/page.html)' });
+		await screen.getByRole('link', { name: 'page' }).click();
+
+		const dialog = screen.getByRole('dialog');
+		await expect
+			.element(dialog.getByRole('button', { name: 'Preview' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		const frame = dialog.element().querySelector('iframe');
+		expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-downloads');
+		expect(frame?.getAttribute('src')).toMatch(
+			/^\/api\/coding\/tasks\/c-1\/file\/html\?path=%2Fwt%2Ft1%2Fout%2Fpage\.html&scheme=(light|dark)$/
+		);
+		await expect
+			.element(dialog.getByRole('link', { name: 'Open full screen in a new tab' }))
+			.toHaveAttribute('target', '_blank');
+
+		const toggle = dialog.getByRole('button', { name: /^View on (dark|light) background$/ });
+		const before = frame?.getAttribute('src');
+		await toggle.click();
+		await expect
+			.poll(() => dialog.element().querySelector('iframe')?.getAttribute('src'))
+			.not.toBe(before);
+
+		await dialog.getByRole('button', { name: 'Source' }).click();
+		await expect.element(dialog.getByText('<h1 style="color:#fff">Hi</h1>')).toBeVisible();
+	});
+
+	it('offers no background switch for a page that picks its own colors', async () => {
+		stubT3(file('/wt/t1/page.html', '<style>:root{color-scheme:dark}</style><p>Hi</p>'));
+		const screen = render(Harness, { content: '[page](/wt/t1/page.html)' });
+		await screen.getByRole('link', { name: 'page' }).click();
+
+		const dialog = screen.getByRole('dialog');
+		await expect.element(dialog.getByRole('button', { name: 'Preview' })).toBeVisible();
+		expect(dialog.element().querySelector('iframe')).toBeTruthy();
+		await expect.element(dialog.getByRole('button', { name: /^View on/ })).not.toBeInTheDocument();
+	});
+
+	it('renders Markdown, with its relative links opening in the viewer', async () => {
+		stubT3(file('/wt/t1/docs/README.md', '# Setup\n\nSee [the guide](guide/start.md).'));
+		const screen = render(Harness, { content: '[readme](/wt/t1/docs/README.md)' });
+		await screen.getByRole('link', { name: 'readme' }).click();
+
+		const dialog = screen.getByRole('dialog');
+		await expect.element(dialog.getByRole('heading', { name: 'Setup' })).toBeVisible();
+		await expect
+			.element(dialog.getByRole('link', { name: 'the guide' }))
+			.toHaveAttribute('href', '/chat/c-1?file=%2Fwt%2Ft1%2Fdocs%2Fguide%2Fstart.md');
+		expect(dialog.element().querySelector('iframe')).toBeNull();
+	});
+});
+
+describe('file preview keyboard', () => {
+	it('still closes with Escape once an HTML preview has loaded', async () => {
+		stubT3({
+			...FILE,
+			absolutePath: '/wt/t1/page.html',
+			workspacePath: 'page.html',
+			contents: '<p>Hi</p>'
+		});
+		const screen = render(Harness, { content: '[page](/wt/t1/page.html)' });
+		await screen.getByRole('link', { name: 'page' }).click();
+		const dialog = screen.getByRole('dialog');
+		await expect.element(dialog.getByText('Rendering page…')).not.toBeInTheDocument();
+		expect(document.activeElement?.tagName).not.toBe('IFRAME');
+		document.activeElement?.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+	});
+});

@@ -184,6 +184,44 @@ export function splitFilePath(path: string): { name: string; dir: string } {
 		: { name: path.slice(cut + 1), dir: path.slice(0, cut) };
 }
 
+/** Files the viewer can also show rendered, not only as source. */
+export function filePreviewKind(name: string): 'html' | 'markdown' | null {
+	const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+	if (ext === 'html' || ext === 'htm') return 'html';
+	if (ext === 'md' || ext === 'markdown') return 'markdown';
+	return null;
+}
+
+/**
+ * A relative link or image in a Markdown file (`docs/a.md`, `../img/b.png#L3`)
+ * as a path on the coding machine, resolved against the file's folder `dir`.
+ * Null for anything that isn't a relative path (URLs, anchors, absolute paths).
+ */
+export function resolveRelativeFilePath(dir: string, url: string): string | null {
+	const trimmed = url.trim();
+	if (!trimmed || /^[#?/\\~]/.test(trimmed)) return null;
+	// A scheme (`https:`, `mailto:`), but a drive letter (`C:\`) is a path too.
+	if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null;
+	const [path, fragment] = trimmed.split(/(?=#)/, 2);
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(path.replace(/\?.*$/, ''));
+	} catch {
+		decoded = path;
+	}
+	const sep = dir.includes('\\') ? '\\' : '/';
+	// The root (`C:`, or the empty segment before `/`) stays: `..` never climbs past it.
+	const [root = '', ...rest] = dir.split(/[\\/]+/);
+	const parts = rest.filter(Boolean);
+	for (const segment of decoded.split(/[\\/]+/)) {
+		if (segment === '' || segment === '.') continue;
+		if (segment === '..') parts.pop();
+		else parts.push(segment);
+	}
+	if (parts.length === 0) return null;
+	return [root, ...parts].join(sep) + (fragment ?? '');
+}
+
 /** The shiki language for a file name, by extension; null for plain text. */
 export function fileLanguage(name: string): string | null {
 	const lower = name.toLowerCase();

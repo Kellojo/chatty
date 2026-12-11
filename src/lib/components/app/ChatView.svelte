@@ -451,9 +451,18 @@
 		}
 	});
 	// A file link opened in a new tab arrives as `?file=…` on the chat's URL.
+	// Each URL opens it once: the page's background refreshes mustn't reopen
+	// (and so reset) the viewer while the parameters are still in the URL.
+	let openedFileSearch: string | null = null;
 	$effect(() => {
+		const search = page.url.search;
 		const ref = hasCodingThread ? readCodingFileParams(page.url.searchParams) : null;
-		if (!ref) return;
+		if (!ref) {
+			openedFileSearch = null;
+			return;
+		}
+		if (search === openedFileSearch) return;
+		openedFileSearch = search;
 		codingFile = ref;
 		codingFileOpen = true;
 		const url = new URL(page.url);

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hostContextMessage, htmlRenderHeightAt, readHtmlRender } from './html-render.js';
+import {
+	declaresColorScheme,
+	hostContextMessage,
+	htmlRenderHeightAt,
+	readHtmlRender
+} from './html-render.js';
 import { groupParts } from './components/app/timeline.js';
 
 const part = (output: unknown, state = 'output-available') => ({
@@ -83,5 +88,21 @@ describe('groupParts', () => {
 		const tool = { type: 'dynamic-tool', toolName: 'Bash', state: 'output-available' };
 		const blocks = groupParts([tool, part({ htmlRender: ref }), tool]);
 		expect(blocks.map((b) => b.type)).toEqual(['activity', 'content', 'activity']);
+	});
+});
+
+describe('declaresColorScheme', () => {
+	it('sees a color-scheme meta, style sheet or style attribute', () => {
+		expect(declaresColorScheme('<head><meta name="color-scheme" content="dark"></head>')).toBe(
+			true
+		);
+		expect(declaresColorScheme('<style>:root { color-scheme: light; }</style>')).toBe(true);
+		expect(declaresColorScheme(`<html style='color-scheme:dark'></html>`)).toBe(true);
+	});
+
+	it('ignores the words in scripts, comments and text', () => {
+		expect(declaresColorScheme('<script>const css = "color-scheme: dark";</script>')).toBe(false);
+		expect(declaresColorScheme('<!-- <meta name="color-scheme" content="dark"> -->')).toBe(false);
+		expect(declaresColorScheme('<p>Set color-scheme: dark in your CSS.</p>')).toBe(false);
 	});
 });

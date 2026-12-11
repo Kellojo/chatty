@@ -2,12 +2,57 @@ import { describe, expect, it } from 'vitest';
 import {
 	codingFileHref,
 	fileLanguage,
+	filePreviewKind,
 	parseCodingFileHref,
 	parseCodingFileRef,
 	parseInlineCodeFileRef,
 	readCodingFileParams,
+	resolveRelativeFilePath,
 	splitFilePath
 } from './coding-file-links.js';
+
+describe('filePreviewKind', () => {
+	it('previews HTML and Markdown files only', () => {
+		expect(filePreviewKind('page.html')).toBe('html');
+		expect(filePreviewKind('PAGE.HTM')).toBe('html');
+		expect(filePreviewKind('README.md')).toBe('markdown');
+		expect(filePreviewKind('notes.markdown')).toBe('markdown');
+		expect(filePreviewKind('app.ts')).toBeNull();
+		expect(filePreviewKind('html')).toBeNull();
+	});
+});
+
+describe('resolveRelativeFilePath', () => {
+	it('resolves against POSIX and Windows folders', () => {
+		expect(resolveRelativeFilePath('/home/me/repo', 'docs/a.md')).toBe('/home/me/repo/docs/a.md');
+		expect(resolveRelativeFilePath('/home/me/repo/docs', '../img/b.png')).toBe(
+			'/home/me/repo/img/b.png'
+		);
+		expect(resolveRelativeFilePath(String.raw`C:\repo\docs`, './a b.md')).toBe(
+			String.raw`C:\repo\docs\a b.md`
+		);
+		expect(resolveRelativeFilePath('C:/repo', 'a%20b.png')).toBe('C:/repo/a b.png');
+	});
+
+	it('keeps line fragments and never climbs past the root', () => {
+		expect(resolveRelativeFilePath('/repo', 'src/a.ts#L3')).toBe('/repo/src/a.ts#L3');
+		expect(resolveRelativeFilePath(String.raw`C:\repo`, '../../../x.md')).toBe(String.raw`C:\x.md`);
+	});
+
+	it('leaves URLs, anchors and absolute paths alone', () => {
+		for (const url of [
+			'https://a.dev/x',
+			'mailto:a@b.c',
+			'#intro',
+			'/etc/x',
+			'C:/x.md',
+			'~/x',
+			''
+		]) {
+			expect(resolveRelativeFilePath('/repo', url)).toBeNull();
+		}
+	});
+});
 
 describe('parseCodingFileRef', () => {
 	it('reads absolute paths with and without lines', () => {
