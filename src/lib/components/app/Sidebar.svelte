@@ -504,6 +504,8 @@
 	let memoryCount = $state<number | null>(null);
 	let skillCount = $state<number | null>(null);
 	let requestStats = $state<{ running: number; total: number } | null>(null);
+	/** The worst usage limit running low, which tints the Usage row. */
+	let usageAlert = $state<'warning' | 'critical' | null>(null);
 
 	function refreshAgentStats() {
 		fetch('/api/agents/stats')
@@ -1720,7 +1722,11 @@
 		</a>
 		<a
 			href={resolve('/usage')}
-			class={tileClass('/usage')}
+			class="{tileClass('/usage')} {usageAlert && !isCurrent('/usage')
+				? usageAlert === 'critical'
+					? 'md:bg-destructive/8 md:shadow-[inset_2px_0_0_var(--destructive)]'
+					: 'md:bg-amber-500/8 md:shadow-[inset_2px_0_0_var(--color-amber-500)]'
+				: ''}"
 			aria-current={isCurrent('/usage') ? 'page' : undefined}
 			onclick={handleNavigate}
 		>
@@ -1728,28 +1734,21 @@
 			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
 			<span class="flex items-baseline gap-1 md:contents">
 				Usage
-				<span class="ml-auto inline-flex items-center gap-3 {tileBadge} max-md:gap-1">
-					<!-- The OpenRouter budget and subscription limit closest to running out. -->
-					<SidebarPlanLimits admin={user.role === 'admin'} />
-					{#if user.role === 'admin' && requestStats}
-						<!-- Phones only have room for the live dot. -->
-						<span
-							class="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums {requestStats.running >
-							0
-								? ''
-								: 'max-md:hidden'}"
-							title="{requestStats.total} requests all time · {requestStats.running} running"
-						>
-							{#if requestStats.running > 0}
-								<span class="size-1.5 animate-pulse rounded-full bg-info"></span>
-							{/if}
-							<AnimatedNumber
-								class="max-md:hidden pointer-coarse:hidden"
-								value={requestStats.total}
-								format="count"
-							/>
-						</span>
-					{/if}
+				{#if user.role === 'admin' && requestStats && requestStats.running > 0}
+					<span
+						class="size-1.5 shrink-0 animate-pulse self-center rounded-full bg-info motion-reduce:animate-none"
+						title="{requestStats.running} {requestStats.running === 1
+							? 'request'
+							: 'requests'} running"
+					></span>
+				{/if}
+				<span class="ml-auto inline-flex items-center {tileBadge}">
+					<!-- The tightest plan as one quiet value, or a chip naming a limit running low. -->
+					<SidebarPlanLimits
+						admin={user.role === 'admin'}
+						requests={user.role === 'admin' ? requestStats : null}
+						bind:alert={usageAlert}
+					/>
 				</span>
 			</span>
 		</a>
