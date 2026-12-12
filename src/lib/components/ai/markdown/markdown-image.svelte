@@ -3,8 +3,8 @@
 	// The default emits inline onload/onerror attributes during SSR, which are
 	// blocked by script-src (nonce mode), so we bind listeners via Svelte events.
 	// Local screenshot paths arrive already rewritten to the coding relay URL
-	// (see `urlTransform` in markdown.svelte), and so do remote images a tool
-	// returned, to the image proxy.
+	// (see `urlTransform` in markdown.svelte), remote images a tool returned to
+	// the image proxy, and relative paths to the chat's workspace files.
 	import { onMount } from 'svelte';
 	import { IMAGE_PROXY_PATH } from './image-url.js';
 	import { cn } from '$lib/utils';
@@ -27,6 +27,14 @@
 		if (proxied) {
 			const target = new URL(src, 'http://local').searchParams.get('url') ?? '';
 			return (URL.canParse(target) && new URL(target).pathname.split('/').pop()) || src;
+		}
+		const workspaceFile = src.match(/^\/api\/chat\/[^/]+\/workspace-files\/(?:.*\/)?([^/?#]+)$/);
+		if (workspaceFile) {
+			try {
+				return decodeURIComponent(workspaceFile[1]);
+			} catch {
+				return workspaceFile[1];
+			}
 		}
 		if (!src.startsWith('/api/coding/')) return src;
 		const path = new URL(src, 'http://local').searchParams.get('path');

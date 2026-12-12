@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
@@ -29,7 +30,9 @@
 		full: 'rounded-full'
 	};
 
-	const source = $derived(imageSource(props.src));
+	// Set by the message's markdown: a relative `src` is a file in this chat's workspace.
+	const conversationId = getContext<string | null | undefined>('conversationId');
+	const source = $derived(imageSource(props.src, conversationId));
 	const alt = $derived(str(props.alt)?.trim() ?? '');
 	/** A round image is a circle unless a ratio is given. */
 	const ratio = $derived(
@@ -58,10 +61,10 @@
 	/** The proxy refused or failed: the placeholder shows instead. */
 	let proxyFailed = $state(false);
 	let failed = $state(false);
-	/** What the <img> shows: inline data, the clicked-for remote URL, or the proxy. */
+	/** What the <img> shows: inline data, a workspace file, the clicked-for remote URL, or the proxy. */
 	const displaySrc = $derived.by(() => {
 		if (!source || failed) return null;
-		if (source.kind === 'inline' || requested) return source.src;
+		if (source.kind !== 'remote' || requested) return source.src;
 		return proxied && !proxyFailed ? proxied : null;
 	});
 	/** The src that finished loading: until the current one does, a spinner shows. */
@@ -84,7 +87,13 @@
 	const vector = $derived(
 		!!displaySrc &&
 			(displaySrc.startsWith('data:image/svg') ||
-				/\.svgz?$/i.test(source?.kind === 'remote' ? new URL(source.src).pathname : ''))
+				/\.svgz?$/i.test(
+					source?.kind === 'remote'
+						? new URL(source.src).pathname
+						: source?.kind === 'workspace'
+							? source.path
+							: ''
+				))
 	);
 	/**
 	 * A bitmap smaller than the frame (an item icon, a thumbnail) stretched to fill it is a
@@ -97,6 +106,10 @@
 			: false
 	);
 	let viewing = $state(false);
+	/** What the viewer saves the picture as: a workspace file keeps its own name. */
+	const viewerName = $derived(
+		source?.kind === 'workspace' ? source.path.split('/').pop() : alt || undefined
+	);
 	/** Trusts the host for good; when that can't be saved, this image still loads once. */
 	async function alwaysLoad(host: string) {
 		proxyFailed = false;
@@ -150,7 +163,7 @@
 				<LoaderIcon class="size-5 animate-spin text-muted-foreground" aria-hidden="true" />
 			</div>
 		{/if}
-		<ImageViewer bind:open={viewing} src={displaySrc} {alt} filename={alt || undefined} />
+		<ImageViewer bind:open={viewing} src={displaySrc} {alt} filename={viewerName} />
 	{:else if source?.kind === 'remote' && !failed}
 		<!-- The load button's hit area covers the whole placeholder; "Always load" sits above it. -->
 		<div

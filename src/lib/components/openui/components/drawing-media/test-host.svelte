@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Test-only: mounts one OpenUI component under a stub runtime, the way the
 	// renderer would, so specs can render this group before it joins the registry.
-	import type { Component } from 'svelte';
+	import { setContext, type Component } from 'svelte';
 	import { createStore, type ElementNode } from '@openuidev/lang-core';
 	import { setOpenUIRuntime, type OpenUIComponentProps } from '../../context.js';
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
@@ -16,7 +16,8 @@
 		streaming = false,
 		opened = [],
 		toolResults = null,
-		trustedHosts
+		trustedHosts,
+		conversationId = null
 	}: {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		component: Component<OpenUIComponentProps<any>>;
@@ -28,7 +29,12 @@
 		toolResults?: ToolResultScope | null;
 		/** The app's trusted image hosts; without them there is no "Always load". */
 		trustedHosts?: TrustedImageHosts;
+		/** The chat it renders in, as a reply's markdown sets it: workspace files load from it. */
+		conversationId?: string | null;
 	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	setContext('conversationId', conversationId);
 
 	// svelte-ignore state_referenced_locally
 	if (trustedHosts) setTrustedImageHosts(trustedHosts);

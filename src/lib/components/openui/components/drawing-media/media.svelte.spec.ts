@@ -195,6 +195,29 @@ describe('OpenUI Image', () => {
 		expect(fetched('openui-image')).toBe(true);
 	});
 
+	it('shows a workspace file from the chat’s workspace route, without a click', async () => {
+		const seen = watchImageSources();
+		const screen = render(TestHost, {
+			component: Image,
+			node: el('Image', { src: './downloads/cannelloni spinat.jpg', alt: 'Cannelloni' }),
+			conversationId: 'conv-1'
+		});
+		// The test server has no such file: what matters is where the <img> asked for it.
+		await expect
+			.poll(() => [...seen])
+			.toEqual(['/api/chat/conv-1/workspace-files/downloads/cannelloni%20spinat.jpg']);
+		expect(screen.container.querySelector('[data-openui-image]')).not.toBeNull();
+	});
+
+	it('has no workspace to load a relative path from outside a chat', async () => {
+		const screen = render(TestHost, {
+			component: Image,
+			node: el('Image', { src: 'photo.jpg', alt: 'Photo' })
+		});
+		await expect.element(screen.getByText('Image not available: Photo')).toBeInTheDocument();
+		expect(screen.container.querySelector('img')).toBeNull();
+	});
+
 	it('loads an image from the reply’s tool results through the proxy, without a click', async () => {
 		const src = `${location.origin}/pwa-192x192.png?openui-auto`;
 		const toolResults = {

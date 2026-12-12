@@ -128,7 +128,7 @@ const YouTube = def(
 /** Taught in the system prompt, so the core set lists it (`library.ts`); rendered with the media components. */
 export const Image = def(
 	'Image',
-	'URL from the user or a tool, never invented; loads on click',
+	'URL from the user or a tool, never invented, or a workspace file path; loads on click',
 	z.object({
 		src: z.string(),
 		alt: z.string(),

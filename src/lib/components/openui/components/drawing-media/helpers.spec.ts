@@ -41,6 +41,19 @@ describe('imageSource', () => {
 		});
 		expect(imageSource('//evil.example/a.png')).toBeNull();
 	});
+
+	it('reads a relative path as a file in the chat’s workspace', () => {
+		expect(imageSource('cannelloni-spinat.jpg', 'conv 1')).toEqual({
+			kind: 'workspace',
+			src: '/api/chat/conv%201/workspace-files/cannelloni-spinat.jpg',
+			path: 'cannelloni-spinat.jpg'
+		});
+		// Outside a chat there is no workspace; URLs stay what they are.
+		expect(imageSource('cannelloni-spinat.jpg')).toBeNull();
+		expect(imageSource('https://example.com/a.jpg', 'c')?.kind).toBe('remote');
+		expect(imageSource('../secret.png', 'c')).toBeNull();
+		expect(imageSource('/etc/passwd', 'c')).toBeNull();
+	});
 });
 
 describe('Svg sanitizers', () => {

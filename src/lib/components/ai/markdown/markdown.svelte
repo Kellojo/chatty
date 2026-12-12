@@ -166,6 +166,7 @@
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
 	import { fenceStrayLinks } from '$lib/openui/stray-links.js';
 	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
+	import { workspaceFilePath, workspaceFileUrl } from '$lib/workspace-files.js';
 
 	type Props = {
 		content: string;
@@ -240,6 +241,12 @@
 		}
 		if (key === 'src' && conversationId && isLocalImagePath(url)) {
 			return codingAssetUrl(conversationId, url);
+		}
+		// Outside coding chats, a relative image is a file in the chat's workspace
+		// (one a tool downloaded or made). In a coding chat it would be on the coding machine.
+		if (key === 'src' && conversationId && !codingFiles && !baseDir) {
+			const file = workspaceFilePath(url);
+			if (file) return workspaceFileUrl(conversationId, file);
 		}
 		// A remote image the reply's own tools returned, or one on a host the user trusts,
 		// shows through the image proxy (see image-url.ts); any other stays blocked.

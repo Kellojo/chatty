@@ -10,6 +10,7 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { buttonVariants } from '$lib/components/ui/button/index.js';
+	import { workspaceFileUrl } from '$lib/workspace-files.js';
 	import WidgetCard from './widget-card.svelte';
 
 	type Payload = {
@@ -41,8 +42,7 @@
 
 	const url = $derived.by(() => {
 		if (!data || !conversationId) return null;
-		const encodedPath = data.path.split('/').map(encodeURIComponent).join('/');
-		return `/api/chat/${encodeURIComponent(conversationId)}/workspace-files/${encodedPath}`;
+		return workspaceFileUrl(conversationId, data.path);
 	});
 
 	/**

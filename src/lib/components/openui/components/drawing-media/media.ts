@@ -4,20 +4,33 @@
  * or video only loads after the user clicks its placeholder, which names the
  * host it comes from. The one exception is an image the reply's own tool
  * results returned, which the Image component shows through the image proxy.
+ * Inline images and files in the chat's workspace aren't remote: they show
+ * straight away.
  */
 import { inlineImageUrl } from '$lib/components/ai/markdown/image-url.js';
+import { workspaceFilePath, workspaceFileUrl } from '$lib/workspace-files.js';
 import { safeUrl } from '../../context.js';
 
 export type ImageSource =
 	/** An inline `data:image/` URI: nothing is fetched, so it shows straight away. */
 	| { kind: 'inline'; src: string }
+	/** A file in the chat's workspace (one a tool downloaded or made): same-origin, so it shows straight away. */
+	| { kind: 'workspace'; src: string; path: string }
 	/** An http(s) URL: shown after a click, or through the proxy when a tool returned it. */
 	| { kind: 'remote'; src: string; host: string };
 
-/** Where an Image's `src` comes from, or null when it may not be shown at all. */
-export function imageSource(v: unknown): ImageSource | null {
+/**
+ * Where an Image's `src` comes from, or null when it may not be shown at all.
+ * A relative path names a file in the workspace of `conversationId`; outside a
+ * conversation (the gallery, a share view) there is no workspace to load it from.
+ */
+export function imageSource(v: unknown, conversationId?: string | null): ImageSource | null {
 	const inline = inlineImageUrl(v);
 	if (inline) return { kind: 'inline', src: inline };
+	const path = conversationId ? workspaceFilePath(v) : null;
+	if (path && conversationId) {
+		return { kind: 'workspace', src: workspaceFileUrl(conversationId, path), path };
+	}
 	const url = safeUrl(v);
 	if (!url) return null;
 	const parsed = new URL(url);
