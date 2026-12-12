@@ -774,6 +774,41 @@ describe('summarizeTask', () => {
 		});
 	});
 
+	it("turns an option's (Recommended) marker into the recommended option", () => {
+		const state = emptyThreadState();
+		applyStreamItem(
+			state,
+			snapshot({
+				runs: [run({ status: 'waiting' })],
+				runtimeRequests: [{ id: 'req-2', kind: 'user_input', status: 'pending' }],
+				turnItems: [
+					{
+						id: 'q1',
+						runId: 'run-1',
+						ordinal: 1,
+						type: 'user_input_request',
+						status: 'waiting',
+						requestId: 'req-2',
+						questions: [
+							{
+								id: 'q',
+								question: 'Which DB?',
+								options: [{ label: 'SQLite' }, { label: 'Postgres (Recommended)' }]
+							}
+						]
+					}
+				]
+			})
+		);
+		expect(summarizeTask(state).pendingRequest).toMatchObject({
+			options: [
+				{ id: 'SQLite', label: 'SQLite' },
+				{ id: 'Postgres (Recommended)', label: 'Postgres' }
+			],
+			recommendedOptionId: 'Postgres (Recommended)'
+		});
+	});
+
 	it('surfaces a secret request of the active run', () => {
 		const secret = (secretStatus: string, runId = 'run-1') => ({
 			id: 'secret-1',

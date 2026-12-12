@@ -39,7 +39,7 @@
 </script>
 
 <section
-	class="mx-3 rounded-t-2xl border border-b-0 border-input bg-muted/40 px-2 pt-1.5 pb-1"
+	class="mx-3 rounded-t-2xl border border-b-0 border-input bg-muted/40 px-2 pt-1.5 pb-2"
 	aria-label="Queued messages"
 >
 	<div class="flex items-center justify-between gap-2 px-1.5 pb-1">
@@ -88,16 +88,19 @@
 					<Button
 						variant="ghost"
 						size="xs"
+						class="max-sm:size-8"
 						{disabled}
 						title={busy ? 'Stop the current reply and send this now' : 'Send this now'}
 						onclick={() => onsendnow(item)}
 					>
 						<SendHorizontalIcon />
-						Send now
+						<!-- Icon-only on phones, so the message keeps the room. -->
+						<span class="max-sm:sr-only">Send now</span>
 					</Button>
 					<Button
 						variant="ghost"
 						size="icon-xs"
+						class="max-sm:size-8"
 						{disabled}
 						aria-label="Edit queued message"
 						title="Edit"
@@ -108,6 +111,7 @@
 					<Button
 						variant="ghost"
 						size="icon-xs"
+						class="max-sm:size-8"
 						aria-label="Remove queued message"
 						title="Remove"
 						onclick={() => onremove(item)}

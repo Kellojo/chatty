@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { Button, type ButtonVariant } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
@@ -98,6 +99,9 @@
 	const header = $derived(request.kind === 'question' && request.detail ? request.detail : null);
 	const body = $derived(request.kind === 'question' ? null : request.detail);
 	const longTitle = $derived(request.title.length > 120);
+	/** A long question opened out in full ("Show more"), instead of scrolling in its box. */
+	let titleOpen = $state(false);
+	const titleBoxed = $derived(longTitle && !titleOpen);
 	/** Whether a scroll box (long question, approval reason) has more below its visible part. */
 	const clipped = $state({ title: false, body: false, code: false });
 	const FADE = '[mask-image:linear-gradient(to_bottom,black_80%,transparent)]';
@@ -201,7 +205,7 @@
 <!-- A plain region, so its controls aren't re-read on every change; ChatView's
      always-mounted live region announces each new request (pendingAnnouncement). -->
 <section
-	class="mb-2 overflow-hidden rounded-2xl border border-primary/30 bg-card shadow-sm"
+	class="mb-2.5 overflow-hidden rounded-2xl border border-primary/30 bg-card shadow-sm dark:border-primary/40"
 	aria-labelledby={titleId}
 	aria-busy={busy}
 >
@@ -232,29 +236,41 @@
 			     (a scroll container must be focusable to scroll it without a mouse). -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<div
-				class={longTitle
+				class={titleBoxed
 					? [
-							'max-h-40 overflow-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+							'max-h-40 overflow-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:max-h-36',
 							// Fades the cut-off edge while there is more to scroll.
 							clipped.title && FADE
 						]
 					: ''}
-				{@attach longTitle ? trackClipping('title') : undefined}
-				tabindex={longTitle ? 0 : undefined}
+				{@attach titleBoxed ? trackClipping('title') : undefined}
+				tabindex={titleBoxed ? 0 : undefined}
 			>
 				<h2
 					id={titleId}
 					bind:this={title}
 					tabindex="-1"
 					class={[
-						'mt-0.5 rounded-sm leading-snug text-pretty outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+						// Focused only to bring screen readers here, so no ring (it read as a stray box).
+						'mt-0.5 text-pretty outline-none',
 						// A long question reads as prose, not as one heavy headline.
-						longTitle ? 'text-sm' : 'text-[0.9375rem] font-medium'
+						longTitle ? 'text-sm leading-relaxed' : 'text-[0.9375rem] leading-snug font-medium'
 					]}
 				>
 					{request.title}
 				</h2>
 			</div>
+			{#if titleBoxed && clipped.title}
+				<!-- The fade alone is easy to miss: say there is more, and open it in place. -->
+				<button
+					type="button"
+					class="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-xs font-medium text-foreground/80 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:py-1.5"
+					onclick={() => (titleOpen = true)}
+				>
+					Show the full question
+					<ChevronDownIcon class="size-3.5" />
+				</button>
+			{/if}
 			{#if body}
 				{#if detailIsCode}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable: must be keyboard-reachable) -->
@@ -327,15 +343,15 @@
 					<button
 						type="button"
 						class={[
-							'group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
-							'hover:border-primary/40 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+							'group flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors',
+							'hover:border-primary/50 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 							'aria-disabled:pointer-events-none',
 							busy && sending !== option.id && 'opacity-50',
 							sending === option.id
 								? 'border-primary bg-accent'
 								: primary
 									? 'border-primary/60'
-									: 'border-border'
+									: 'border-input dark:border-white/15'
 						]}
 						aria-disabled={busy}
 						onclick={() => choose(option)}
@@ -351,7 +367,9 @@
 								{/if}
 							</span>
 							{#if option.description}
-								<span class="text-xs text-muted-foreground">{option.description}</span>
+								<span class="text-[0.8125rem] leading-snug text-muted-foreground"
+									>{option.description}</span
+								>
 							{/if}
 						</span>
 						{#if sending === option.id}
@@ -400,7 +418,7 @@
 							<span class="sr-only">, recommended</span>
 							{#if variantFor(option) === 'default'}
 								<!-- No pill in a pill: a quiet suffix on the filled button. -->
-								<span aria-hidden="true" class="font-normal text-primary-foreground/70"
+								<span aria-hidden="true" class="font-medium text-primary-foreground"
 									>· Recommended</span
 								>
 							{:else}

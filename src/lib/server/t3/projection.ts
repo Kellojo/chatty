@@ -451,6 +451,9 @@ export interface RenderedEntry {
 	final: boolean;
 }
 
+/** An agent's "(Recommended)" marker at the end of an option label. */
+const RECOMMENDED_SUFFIX = /(?<=\S)\s*\(recommended\)\s*$/i;
+
 const DONE_ITEM = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 function runningSubagents(state: ThreadState): Rec[] {
 	return itemsOfType(state, 'subagent').filter((item) => !DONE_ITEM.has(String(item.status)));
@@ -1010,25 +1013,33 @@ function pendingRequest(state: ThreadState): CodingPendingRequest | null {
 		const questions = Array.isArray(item?.questions) ? item.questions.map(obj) : [];
 		const question = questions.find((q) => q !== null) ?? null;
 		const options = Array.isArray(question?.options) ? question.options : [];
+		let recommendedOptionId: string | undefined;
+		const choices = options
+			.map(obj)
+			.filter((o): o is Rec => o !== null && str(o.label) !== null)
+			.map((o) => {
+				const description = str(o.description);
+				const id = str(o.value) ?? String(o.label);
+				// Agents mark their pick in the label ("Option (Recommended)"); the card
+				// shows it as a badge instead.
+				const marked = RECOMMENDED_SUFFIX.exec(String(o.label));
+				if (marked && !recommendedOptionId) recommendedOptionId = id;
+				return {
+					id,
+					label: marked ? String(o.label).slice(0, marked.index) : String(o.label),
+					...(description ? { description } : {})
+				};
+			});
 		return {
 			requestId,
 			kind: 'question',
 			questionId: str(question?.id) ?? undefined,
 			title: str(question?.question) ?? str(question?.header) ?? 'The agent has a question',
 			detail: str(question?.header) && str(question?.question) ? str(question?.header) : null,
-			options: options
-				.map(obj)
-				.filter((o): o is Rec => o !== null && str(o.label) !== null)
-				.map((o) => {
-					const description = str(o.description);
-					return {
-						id: str(o.value) ?? String(o.label),
-						label: String(o.label),
-						...(description ? { description } : {})
-					};
-				}),
+			options: choices,
 			allowFreeText: question?.allowCustomAnswer !== false || options.length === 0,
-			createdAt
+			createdAt,
+			...(recommendedOptionId ? { recommendedOptionId } : {})
 		};
 	}
 	const options = Array.isArray(item?.options)
