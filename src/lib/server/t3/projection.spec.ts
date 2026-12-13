@@ -845,6 +845,40 @@ describe('summarizeTask', () => {
 		expect(summarizeTask(state).pendingRequest).toBeNull();
 	});
 
+	it('carries the fields of a multi-value secret request', () => {
+		const state = emptyThreadState();
+		applyStreamItem(
+			state,
+			snapshot({
+				runs: [run()],
+				turnItems: [
+					{
+						id: 'secret-2',
+						runId: 'run-1',
+						ordinal: 1,
+						type: 'secret_request',
+						status: 'waiting',
+						label: 'NAS login',
+						reason: 'To move the logs',
+						fields: [
+							{ name: 'user', label: 'Username', secret: false },
+							{ name: 'password', label: 'Password', placeholder: 'DSM password' },
+							{ label: 'nameless' }
+						],
+						secretStatus: 'pending'
+					}
+				]
+			})
+		);
+		expect(summarizeTask(state).pendingRequest).toMatchObject({
+			kind: 'secret',
+			fields: [
+				{ name: 'user', label: 'Username', secret: false },
+				{ name: 'password', label: 'Password', placeholder: 'DSM password', secret: true }
+			]
+		});
+	});
+
 	it('ignores requests left pending by a run that has ended', () => {
 		const state = emptyThreadState();
 		const approval = (id: string, runId: string) => ({

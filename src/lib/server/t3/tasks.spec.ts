@@ -14,7 +14,9 @@ const follower = {
 	),
 	sendMessage: vi.fn(async () => {}),
 	respond: vi.fn(() => new Promise<void>((resolve) => (release = resolve))),
-	answerSecret: vi.fn<(id: string, secret: string | undefined) => Promise<void>>(async () => {}),
+	answerSecret: vi.fn<
+		(id: string, secret: string | Record<string, string> | undefined) => Promise<void>
+	>(async () => {}),
 	declineLink: vi.fn<(id: string) => Promise<void>>(async () => {}),
 	stop: vi.fn()
 };
@@ -414,6 +416,40 @@ describe('respondToCodingRequest', () => {
 			expect(JSON.stringify(db.prepare('SELECT * FROM coding_conversations').all())).not.toMatch(
 				/tok\b/
 			);
+		});
+
+		it('sends every value of a multi-field secret, by field name', async () => {
+			coding.updateCodingConversation(db, conversationId, {
+				threadId: 't1',
+				pendingRequest: {
+					kind: 'secret',
+					requestId: 's4',
+					title: 'NAS login',
+					detail: null,
+					fields: [
+						{ name: 'user', label: 'Username', secret: false },
+						{ name: 'password', label: 'Password', secret: true }
+					],
+					options: [{ id: 'decline', label: 'Decline' }],
+					allowFreeText: false,
+					createdAt: 0
+				}
+			});
+			await expect(
+				respondToCodingRequest(
+					'u1',
+					conversationId,
+					{ requestId: 's4', values: { user: 'admin', password: ' ' } },
+					db
+				)
+			).rejects.toMatchObject({ status: 400, message: 'Enter Password or decline' });
+			await respondToCodingRequest(
+				'u1',
+				conversationId,
+				{ requestId: 's4', values: { user: ' admin ', password: 'pw', extra: 'x' } },
+				db
+			);
+			expect(follower.answerSecret).toHaveBeenCalledWith('s4', { user: 'admin', password: 'pw' });
 		});
 
 		it('declines a secret, and refuses an empty one', async () => {

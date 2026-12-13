@@ -65,6 +65,13 @@
 	);
 	/** Typed into the card only (never the composer), sent straight to T3, then cleared. */
 	let secret = $state('');
+	/** A multi-field secret's values (e.g. username and password), by field name. */
+	let fieldValues = $state<Record<string, string>>({});
+	const secretReady = $derived(
+		request.fields
+			? request.fields.every((field) => fieldValues[field.name]?.trim())
+			: !!secret.trim()
+	);
 	const cardDecline = $derived(isCard ? request.options[0] : undefined);
 	const secretHost = $derived.by(() => {
 		try {
@@ -145,7 +152,7 @@
 	/** Resolves true once the answer was accepted. */
 	async function respond(
 		key: string,
-		body: { optionId?: string; text?: string }
+		body: { optionId?: string; text?: string; values?: Record<string, string> }
 	): Promise<boolean> {
 		// Buttons stay focusable while an answer sends (aria-disabled, so keyboard
 		// users keep their place if it fails); this is what keeps them inert.
@@ -182,9 +189,16 @@
 
 	async function saveSecret(event: SubmitEvent) {
 		event.preventDefault();
-		if (!secret.trim()) return;
+		if (!secretReady) return;
 		// Kept after a failed send, so it can be retried without pasting again.
-		if (await respond('save', { text: secret })) secret = '';
+		if (request.fields) {
+			const values = Object.fromEntries(
+				request.fields.map((field) => [field.name, fieldValues[field.name] ?? ''])
+			);
+			if (await respond('save', { values })) fieldValues = {};
+		} else if (await respond('save', { text: secret })) {
+			secret = '';
+		}
 	}
 
 	let title = $state<HTMLElement | null>(null);
@@ -314,21 +328,47 @@
 					<ExternalLinkIcon />
 				</Button>
 			{/if}
-			<form class="flex gap-2 max-sm:flex-col" onsubmit={saveSecret}>
-				<Input
-					type="password"
-					bind:value={secret}
-					placeholder={request.placeholder ?? 'Paste the secret'}
-					aria-label={request.title}
-					autocomplete="off"
-					spellcheck={false}
-					class="min-w-0 flex-1 max-sm:h-10"
-				/>
+			<form
+				class={['flex gap-2', request.fields ? 'flex-col' : 'max-sm:flex-col']}
+				onsubmit={saveSecret}
+			>
+				{#if request.fields}
+					{#each request.fields as field, i (field.name)}
+						{@const inputId = `${titleId}-field-${i}`}
+						<div class="flex flex-col gap-1">
+							<label for={inputId} class="text-xs font-medium text-muted-foreground"
+								>{field.label}</label
+							>
+							<Input
+								id={inputId}
+								type={field.secret ? 'password' : 'text'}
+								bind:value={fieldValues[field.name]}
+								placeholder={field.placeholder}
+								autocomplete="off"
+								spellcheck={false}
+								class="min-w-0 max-sm:h-10"
+							/>
+						</div>
+					{/each}
+				{:else}
+					<Input
+						type="password"
+						bind:value={secret}
+						placeholder={request.placeholder ?? 'Paste the secret'}
+						aria-label={request.title}
+						autocomplete="off"
+						spellcheck={false}
+						class="min-w-0 flex-1 max-sm:h-10"
+					/>
+				{/if}
 				<Button
 					type="submit"
 					size="sm"
-					class="aria-disabled:pointer-events-none aria-disabled:opacity-50 max-sm:h-10 max-sm:rounded-full"
-					aria-disabled={busy || !secret.trim()}
+					class={[
+						'aria-disabled:pointer-events-none aria-disabled:opacity-50 max-sm:h-10 max-sm:rounded-full',
+						request.fields && 'self-end max-sm:self-stretch'
+					]}
+					aria-disabled={busy || !secretReady}
 				>
 					{#if sending === 'save'}
 						<LoaderCircleIcon class="animate-spin" /><span class="sr-only">Sending…</span>

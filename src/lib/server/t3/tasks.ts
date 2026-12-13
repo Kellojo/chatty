@@ -881,7 +881,13 @@ const respondedRequests = new Map<string, string>();
 export async function respondToCodingRequest(
 	userId: string,
 	conversationId: string,
-	input: { requestId: string; optionId?: string; text?: string },
+	input: {
+		requestId: string;
+		optionId?: string;
+		text?: string;
+		/** A multi-field secret's values, by field name. */
+		values?: Record<string, string>;
+	},
 	db: Db = getDb()
 ): Promise<void> {
 	const conversation = getConversation(db, userId, conversationId);
@@ -916,8 +922,21 @@ export async function respondToCodingRequest(
 		if (pending.kind === 'secret') {
 			// The secret goes straight to T3: never remembered, logged or shown.
 			const decline = input.optionId === SECRET_DECLINE_OPTION;
-			if (!decline && !text) throw new CodingTaskError(400, 'Enter the secret or decline');
-			await follower.answerSecret(pending.requestId, decline ? undefined : text);
+			if (decline) {
+				await follower.answerSecret(pending.requestId, undefined);
+			} else if (pending.fields) {
+				// T3 takes exactly the asked-for fields, every one filled in.
+				const values: Record<string, string> = {};
+				for (const field of pending.fields) {
+					const value = input.values?.[field.name]?.trim();
+					if (!value) throw new CodingTaskError(400, `Enter ${field.label} or decline`);
+					values[field.name] = value;
+				}
+				await follower.answerSecret(pending.requestId, values);
+			} else {
+				if (!text) throw new CodingTaskError(400, 'Enter the secret or decline');
+				await follower.answerSecret(pending.requestId, text);
+			}
 		} else if (pending.kind === 'link') {
 			// Linking needs a pairing code only T3 Code collects; Chatty can only decline.
 			if (input.optionId !== LINK_DECLINE_OPTION) {

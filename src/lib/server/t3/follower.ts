@@ -561,14 +561,23 @@ export class CodingFollower {
 
 	/**
 	 * Answers a `secret_request` item: T3 stores the secret for the agent's
-	 * commands. Without `secret`, declines it. The secret is never kept here.
+	 * commands. A request with `fields` takes every value by field name. Without
+	 * an answer, declines it. The secret is never kept here.
 	 */
-	async answerSecret(turnItemId: string, secret: string | undefined): Promise<void> {
+	async answerSecret(
+		turnItemId: string,
+		secret: string | Record<string, string> | undefined
+	): Promise<void> {
 		if (!this.threadId) throw new T3ClientError('Task has no thread yet', 'protocol');
 		await this.rpc('secrets.answerRequest', {
 			threadId: this.threadId,
 			turnItemId,
-			answer: secret === undefined ? { type: 'decline' } : { type: 'save', secret }
+			answer:
+				secret === undefined
+					? { type: 'decline' }
+					: typeof secret === 'string'
+						? { type: 'save', secret }
+						: { type: 'save', values: secret }
 		});
 	}
 

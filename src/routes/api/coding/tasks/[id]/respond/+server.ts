@@ -11,7 +11,9 @@ import type { RequestHandler } from './$types';
 const respondSchema = z.object({
 	requestId: z.string().min(1).max(4096),
 	optionId: z.string().min(1).max(4096).optional(),
-	text: z.string().max(10_000).optional()
+	text: z.string().max(10_000).optional(),
+	/** A multi-field secret's values, by field name. */
+	values: z.record(z.string().max(256), z.string().max(10_000)).optional()
 });
 
 /** Answers the approval or question the coding agent is waiting on. */

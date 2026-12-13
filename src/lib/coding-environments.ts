@@ -148,6 +148,15 @@ export const LINK_DECLINE_OPTION = 'decline';
  * straight to T3. A link request asks to pair another T3 machine, which only
  * T3 Code itself can do; Chatty can decline it, and a new message dismisses it.
  */
+/** One value of a multi-field secret request, answered under its `name`. */
+export interface CodingSecretField {
+	name: string;
+	label: string;
+	placeholder?: string;
+	/** False for a value that may show as typed (e.g. a username). */
+	secret: boolean;
+}
+
 export interface CodingPendingRequest {
 	requestId: string;
 	kind: 'approval' | 'question' | 'secret' | 'link';
@@ -155,6 +164,11 @@ export interface CodingPendingRequest {
 	url?: string;
 	/** Input placeholder (secrets only). */
 	placeholder?: string;
+	/**
+	 * Several values asked for in one card (secrets only, e.g. username and
+	 * password), answered together. Without it the card takes one secret.
+	 */
+	fields?: CodingSecretField[];
 	/** T3 question id the answer is keyed by (questions only). */
 	questionId?: string;
 	title: string;

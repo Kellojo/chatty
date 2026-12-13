@@ -13,6 +13,7 @@ import {
 	type CodingPendingOption,
 	type CodingContextUsage,
 	type CodingPendingRequest,
+	type CodingSecretField,
 	type CodingPullRequestState,
 	type CodingTaskStatus
 } from '$lib/coding-environments.js';
@@ -1112,6 +1113,7 @@ function pendingCard(state: ThreadState): CodingPendingRequest | null {
 		};
 	}
 	const placeholder = str(item.placeholder);
+	const fields = secretFields(item.fields);
 	return {
 		requestId: String(item.id),
 		kind: 'secret',
@@ -1119,10 +1121,31 @@ function pendingCard(state: ThreadState): CodingPendingRequest | null {
 		detail: str(item.reason),
 		...(url ? { url } : {}),
 		...(placeholder ? { placeholder } : {}),
+		...(fields ? { fields } : {}),
 		options: [{ id: SECRET_DECLINE_OPTION, label: 'Decline' }],
 		allowFreeText: false,
 		createdAt
 	};
+}
+
+/** A secret request's `fields` (several values in one card), when it has any. */
+function secretFields(raw: unknown): CodingSecretField[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const fields: CodingSecretField[] = [];
+	for (const entry of raw) {
+		if (!entry || typeof entry !== 'object') continue;
+		const field = entry as Rec;
+		const name = str(field.name);
+		if (!name) continue;
+		const placeholder = str(field.placeholder);
+		fields.push({
+			name,
+			label: str(field.label) ?? name,
+			...(placeholder ? { placeholder } : {}),
+			secret: field.secret !== false
+		});
+	}
+	return fields.length > 0 ? fields : undefined;
 }
 
 /** A PR record's state: on the record itself or on T3's cached `snapshot` of it. */
