@@ -104,6 +104,9 @@ importers:
       runed:
         specifier: ^0.38.0
         version: 0.38.0(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.57.3(@typescript-eslint/types@8.72.2))(vite@8.3.8(@types/node@22.20.5)(jiti@2.7.0)(terser@5.49.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(typescript@6.0.3)(vite@8.3.8(@types/node@22.20.5)(jiti@2.7.0)(terser@5.49.0)))(svelte@5.57.3(@typescript-eslint/types@8.72.2))(zod@4.6.7)
+      sharp:
+        specifier: ^0.35.5
+        version: 0.35.5(@types/node@22.20.5)
       stick-to-bottom-svelte:
         specifier: ^1.0.4
         version: 1.0.4(svelte@5.57.3(@typescript-eslint/types@8.72.2))
@@ -216,9 +219,6 @@ importers:
       shadcn-svelte:
         specifier: ^1.8.0
         version: 1.8.0(svelte@5.57.3(@typescript-eslint/types@8.72.2))
-      sharp:
-        specifier: ^0.35.5
-        version: 0.35.5(@types/node@22.20.5)
       svelte:
         specifier: ^5.57.3
         version: 5.57.3(@typescript-eslint/types@8.72.2)

@@ -12,7 +12,6 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import sharp from 'sharp';
 import { z } from 'zod';
 import {
 	activeTab,
@@ -379,6 +378,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			return call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				const png = await tab.page.screenshot({ fullPage: fullPage === true, timeout: 15_000 });
+				const sharp = await loadSharp();
 				// The user's copy; full pages are capped so a never-ending feed stays a file.
 				const jpeg = await sharp(png)
 					.resize({
@@ -428,8 +428,17 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 	return server;
 }
 
+/**
+ * sharp is a native module, so it's loaded on first use: if its binary is
+ * missing for this platform, only screenshots fail, not the server's startup.
+ */
+async function loadSharp() {
+	return (await import('sharp')).default;
+}
+
 /** The model's copy: at most 1024 px wide, and only the top of a tall page. */
 async function modelCopy(png: Buffer): Promise<Buffer> {
+	const sharp = await loadSharp();
 	const resized = await sharp(png)
 		.resize({ width: MODEL_IMAGE_WIDTH, withoutEnlargement: true })
 		.toBuffer({ resolveWithObject: true });
