@@ -6,7 +6,7 @@ process.env.APP_SECRET = 'test-secret-test-secret';
 process.env.WORKSPACES_VOLUME = '.test-workspaces-registry';
 
 const { getDb, closeDb } = await import('../db/index.js');
-const { buildTools } = await import('./registry.js');
+const { buildTools, listToolInfo } = await import('./registry.js');
 const repo = await import('../db/repo/mcp-servers.js');
 const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
 const { closeAllMcpClients, sweepIdleMcpClients, cachedMcpTools, MCP_CATALOG_TTL_MS } =
@@ -467,6 +467,17 @@ describe('tools registry', () => {
 			});
 			for (const name of CANVAS) expect(built.toolToServer[name]).toBe('board');
 			await built.close();
+		});
+
+		it("are listed for an API key's gateway access, and not elsewhere", async () => {
+			const canvas = (tools: { name: string }[]) =>
+				tools.filter((t) => t.name.startsWith('canvas_')).map((t) => t.name);
+			const gateway = await listToolInfo('u1', {
+				includePrivate: false,
+				canvasByConversation: true
+			});
+			for (const name of CANVAS) expect(canvas(gateway)).toContain(name);
+			expect(canvas(await listToolInfo('u1'))).toEqual([]);
 		});
 
 		it('survive an allowlist through allowlistExemptServers; excludeTools still wins', async () => {

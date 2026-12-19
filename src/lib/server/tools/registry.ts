@@ -367,9 +367,21 @@ function isConnectionError(e: unknown): boolean {
  */
 export async function listToolInfo(
 	userId: string,
-	{ includePrivate = true }: { includePrivate?: boolean } = {}
+	{
+		includePrivate = true,
+		canvasByConversation = false
+	}: {
+		includePrivate?: boolean;
+		/** List the canvas tools in their gateway form (see BuildToolsInput.canvasByConversation). */
+		canvasByConversation?: boolean;
+	} = {}
 ): Promise<ToolInfo[]> {
-	const built = await buildTools({ userId, memoryEnabled: true, listing: includePrivate });
+	const built = await buildTools({
+		userId,
+		memoryEnabled: true,
+		listing: includePrivate,
+		canvasByConversation
+	});
 	const builtin = new Set(
 		listEnabledMcpServers(getDb(), userId)
 			.filter((row) => row.builtin === 1)
