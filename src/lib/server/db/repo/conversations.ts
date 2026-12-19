@@ -59,6 +59,8 @@ export interface ConversationRow {
 	/** Present only on queries that join the latest agent run (see SIDEBAR_SELECT). */
 	agent_run_id?: string | null;
 	agent_run_status?: string | null;
+	/** Present only on queries that select HAS_BOARD_COLUMN (getConversation, sidebar, search). */
+	has_board?: number | null;
 }
 
 export interface Conversation {
@@ -88,6 +90,8 @@ export interface Conversation {
 	wokeAt: number | null;
 	/** Set when the conversation is a coding task run on a T3 Code server. */
 	coding: ConversationCodingSummary | null;
+	/** The conversation has a canvas; false on rows read without HAS_BOARD_COLUMN. */
+	hasBoard: boolean;
 	createdAt: number;
 	updatedAt: number;
 }
@@ -137,6 +141,7 @@ export function toPublic(row: ConversationRow): Conversation {
 						: null
 				}
 			: null,
+		hasBoard: row.has_board === 1,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at
 	};
@@ -155,7 +160,10 @@ const AGENT_RUN_COLUMNS = `(SELECT r.id FROM agent_runs r WHERE r.conversation_i
 	(SELECT r.status FROM agent_runs r WHERE r.conversation_id = c.id
 		ORDER BY r.started_at DESC LIMIT 1) AS agent_run_status`;
 
-const SIDEBAR_SELECT = `SELECT c.*, ${CODING_SUMMARY_COLUMNS}, ${AGENT_RUN_COLUMNS}
+/** Whether the conversation has a canvas: one lookup on the unique boards.conversation_id index. */
+const HAS_BOARD_COLUMN = `EXISTS (SELECT 1 FROM boards b WHERE b.conversation_id = c.id) AS has_board`;
+
+const SIDEBAR_SELECT = `SELECT c.*, ${CODING_SUMMARY_COLUMNS}, ${AGENT_RUN_COLUMNS}, ${HAS_BOARD_COLUMN}
 	FROM conversations c
 	LEFT JOIN coding_conversations cc ON cc.conversation_id = c.id`;
 
@@ -304,7 +312,10 @@ export function getSidebarConversation(
 
 export function getConversation(db: Db, userId: string, id: string): ConversationRow | undefined {
 	return db
-		.prepare('SELECT * FROM conversations WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
+		.prepare(
+			`SELECT c.*, ${HAS_BOARD_COLUMN} FROM conversations c
+			 WHERE c.id = ? AND c.user_id = ? AND c.deleted_at IS NULL`
+		)
 		.get(id, userId) as ConversationRow | undefined;
 }
 
@@ -868,9 +879,11 @@ export function searchConversationsSql(withFts: boolean, scope: PrivateScope = '
 	const ftsClause = withFts ? 'OR c.id IN (SELECT conversation_id FROM matched)' : '';
 	// No run columns: they are correlated lookups, and search must stay one FTS
 	// pass. Results then show without the agent run's "needs you" state.
-	return `${cte}SELECT c.*, ${CODING_SUMMARY_COLUMNS}
+	// has_board as a join (boards.conversation_id is unique): a correlated EXISTS would run per row.
+	return `${cte}SELECT c.*, ${CODING_SUMMARY_COLUMNS}, bd.id IS NOT NULL AS has_board
 		 FROM conversations c
 		 LEFT JOIN coding_conversations cc ON cc.conversation_id = c.id
+		 LEFT JOIN boards bd ON bd.conversation_id = c.id
 		 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
 		   AND (c.title LIKE ? ESCAPE '!' OR cc.project_title LIKE ? ESCAPE '!' ${ftsClause})
 		   ${privateClause(scope)}

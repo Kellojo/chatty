@@ -16,6 +16,7 @@ import { createSpeechServer } from './speech.js';
 import { createMathServer } from './math.js';
 import { createWeatherServer } from './weather.js';
 import { createBrowserServer } from './browser.js';
+import { createBoardServer } from './board.js';
 
 export type BuiltinServerFactory = (ctx: CallerContext) => McpServer;
 
@@ -35,5 +36,6 @@ export const BUILTIN_SERVERS: Record<string, BuiltinServerFactory> = {
 	speech: createSpeechServer,
 	math: createMathServer,
 	weather: createWeatherServer,
-	browser: createBrowserServer
+	browser: createBrowserServer,
+	board: createBoardServer
 };

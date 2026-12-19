@@ -92,7 +92,8 @@ const SERVER_LABELS: Record<string, string> = {
 	wait: 'Wait',
 	math: 'Math',
 	weather: 'Weather',
-	browser: 'Browser'
+	browser: 'Browser',
+	board: 'Canvas'
 };
 
 export function serverLabel(server: string): string {
@@ -179,6 +180,12 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	browser_close: { label: 'Close browser', server: 'browser', kind: 'browser' },
 	calculate: { label: 'Calculate', server: 'math', kind: 'math', detail: 'expression' },
 	search_tools: { label: 'Search tools', server: 'tools', kind: 'search', detail: 'query' },
+	canvas_get_board: { label: 'Read canvas', server: 'board', kind: 'read', detail: 'frame' },
+	canvas_add_items: { label: 'Add to canvas', server: 'board', kind: 'edit' },
+	canvas_update_items: { label: 'Update canvas items', server: 'board', kind: 'edit' },
+	canvas_set_html: { label: 'Write canvas page', server: 'board', kind: 'edit', detail: 'title' },
+	canvas_delete_items: { label: 'Remove from canvas', server: 'board', kind: 'edit' },
+	canvas_arrange: { label: 'Arrange canvas', server: 'board', kind: 'edit', detail: 'layout' },
 	...Object.fromEntries(
 		MATH_TOOLS.map(([name, label]) => [name, { label, server: 'math', kind: 'math' as const }])
 	),
@@ -358,6 +365,8 @@ export function describeTool(name: string, input: unknown): ToolDisplay {
 	}
 	const mcp = MCP_NAME.exec(name);
 	if (mcp) {
+		// Chatty's canvas tools reached through its MCP gateway read like the builtins.
+		if (TOOL_META[mcp[2]]?.server === 'board') return describeTool(mcp[2], input);
 		// MCP tools from the coding agent's servers: name the tool, show its arguments.
 		return {
 			label: humanize(mcp[2]),

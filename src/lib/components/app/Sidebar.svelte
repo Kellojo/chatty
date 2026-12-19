@@ -31,6 +31,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
+	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -812,6 +813,43 @@
 		goto(resolve('/'));
 	}
 
+	let creatingCanvas = $state(false);
+	/** A new chat with a board, opened in canvas view (the board is where you start). */
+	async function newCanvas() {
+		if (creatingCanvas) return;
+		creatingCanvas = true;
+		try {
+			const res = await fetch('/api/conversations', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{}'
+			});
+			const created = (await res.json().catch(() => null)) as {
+				conversation?: Conversation;
+				message?: string;
+			} | null;
+			if (!res.ok || !created?.conversation) {
+				throw new Error(created?.message ?? 'Failed to create canvas');
+			}
+			const id = created.conversation.id;
+			const board = await fetch('/api/boards', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ conversationId: id })
+			});
+			if (!board.ok) throw new Error('Failed to create canvas');
+			clearSearch();
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus a query
+			await goto(`${resolve(`/chat/${id}`)}?view=canvas`);
+			// The list shows it with the board icon.
+			void scheduleInvalidate(CONVERSATIONS_KEY);
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : 'Failed to create canvas');
+		} finally {
+			creatingCanvas = false;
+		}
+	}
+
 	async function setSettled(c: Conversation, settled: boolean, undo?: { repin: boolean }) {
 		const res = await fetch(`/api/conversations/${c.id}/settle`, {
 			method: settled ? 'POST' : 'DELETE'
@@ -1043,6 +1081,9 @@
 				<!-- Started by an agent run rather than by you. -->
 				<BotIcon class="mt-[3px] size-3.5 shrink-0 {iconTone}" aria-hidden="true" />
 				<span class="sr-only">Agent chat:</span>
+			{:else if c.hasBoard}
+				<LayoutDashboardIcon class="mt-[3px] size-3.5 shrink-0 {iconTone}" aria-hidden="true" />
+				<span class="sr-only">Canvas:</span>
 			{:else}
 				<MessageCircleIcon class="mt-[3px] size-3.5 shrink-0 {iconTone}" aria-hidden="true" />
 				<span class="sr-only">Chat:</span>
@@ -1168,6 +1209,9 @@
 			{:else if c.origin === 'dispatch'}
 				<BotIcon class="size-3.5 shrink-0" aria-hidden="true" />
 				<span class="sr-only">Agent chat:</span>
+			{:else if c.hasBoard}
+				<LayoutDashboardIcon class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="sr-only">Canvas:</span>
 			{:else}
 				<MessageCircleIcon class="size-3.5 shrink-0" aria-hidden="true" />
 				<span class="sr-only">Chat:</span>
@@ -1400,8 +1444,8 @@
 		</Button>
 	</div>
 
-	<div class="px-3 pb-2">
-		<div class="relative">
+	<div class="flex items-center gap-1 px-3 pb-2">
+		<div class="relative min-w-0 flex-1">
 			<Input
 				bind:ref={searchInput}
 				placeholder="Search conversations…"
@@ -1430,6 +1474,24 @@
 				<PlusIcon class="size-4" />
 			</button>
 		</div>
+		<Button
+			variant="ghost"
+			size="icon-sm"
+			class="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-10"
+			disabled={creatingCanvas}
+			onclick={() => {
+				void newCanvas();
+				handleNavigate();
+			}}
+			title="New canvas"
+			aria-label="New canvas"
+		>
+			{#if creatingCanvas}
+				<LoaderCircleIcon class="size-4 animate-spin" />
+			{:else}
+				<LayoutDashboardIcon class="size-4" />
+			{/if}
+		</Button>
 	</div>
 	{#if selecting}
 		<div

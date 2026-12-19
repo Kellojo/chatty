@@ -44,3 +44,28 @@ export async function uploadAttachments(
 	}
 	return parts;
 }
+
+/**
+ * The `/api/chat` request body for a send. A regenerate branches from the regenerated message; a
+ * normal send branches from the message being edited, if any. `extras` (e.g. the canvas's
+ * `board` context) are merged in, without overriding the fields set here.
+ */
+export function chatRequestBody({
+	conversationId,
+	message,
+	trigger,
+	messageId,
+	branchFrom,
+	extras
+}: {
+	conversationId: string;
+	message: unknown;
+	trigger: 'submit-message' | 'regenerate-message';
+	messageId?: string;
+	/** The pending edit's branch point (used for `submit-message` only). */
+	branchFrom?: string;
+	extras?: Record<string, unknown>;
+}): Record<string, unknown> {
+	const from = trigger === 'regenerate-message' ? messageId : branchFrom;
+	return { ...extras, conversationId, message, ...(from ? { branchFrom: from } : {}) };
+}

@@ -47,4 +47,20 @@ describe('POST /api/chat body validation', () => {
 		);
 		expect(status).toBe(404);
 	});
+
+	it('accepts a canvas selection next to the message', async () => {
+		const status = await post({
+			...message([{ type: 'text', text: 'hi' }]),
+			board: { selected: ['page3', 'n7'], viewport: { x: 0, y: 0, w: 800, h: 600 } }
+		});
+		expect(status).toBe(404);
+	});
+
+	it.each([
+		['a bad item id', { selected: ['not an id!'] }],
+		['too many selected items', { selected: Array.from({ length: 51 }, (_, i) => `n${i}`) }],
+		['an empty viewport', { selected: [], viewport: { x: 0, y: 0, w: 0, h: 600 } }]
+	])('rejects a board context with %s', async (_label, board) => {
+		expect(await post({ ...message([{ type: 'text', text: 'hi' }]), board })).toBe(400);
+	});
 });

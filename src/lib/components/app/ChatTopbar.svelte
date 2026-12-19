@@ -8,6 +8,11 @@
 	import PrivateChatBadge from './PrivateChatBadge.svelte';
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
+	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
+	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
@@ -43,6 +48,9 @@
 		messageCount,
 		privateData = PRIVATE_DATA_OFF,
 		contextUsage = null,
+		view = 'chat',
+		drawerOpen = false,
+		ontoggledrawer,
 		onupdated
 	}: {
 		conversation: Conversation;
@@ -71,6 +79,12 @@
 		privateData?: PrivateDataStatus;
 		/** How full the model's context is after the latest reply; shown in the ⋯ menu. */
 		contextUsage?: ContextUsage | null;
+		/** Chat or canvas view of this conversation; the toggle switches it through `?view=`. */
+		view?: 'chat' | 'canvas';
+		/** Canvas view: whether the chat drawer is open. */
+		drawerOpen?: boolean;
+		/** Canvas view: opens or closes the chat drawer. */
+		ontoggledrawer?: () => void;
 		onupdated: (c: Conversation) => void;
 	} = $props();
 
@@ -140,6 +154,32 @@
 
 	const displayTitle = $derived(conversation.title || (coding ? 'New task' : 'New chat'));
 
+	function setView(next: 'chat' | 'canvas') {
+		if (next === view) return;
+		const url = new URL(page.url);
+		url.searchParams.set('view', next);
+		// The page reads the view from the URL, so reload and back/forward keep it.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own URL
+		void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+	}
+
+	/** Arrow keys move between the views, like any radio group; the new one takes focus. */
+	function onViewKeydown(e: KeyboardEvent) {
+		const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+		if (!step) return;
+		e.preventDefault();
+		const i = VIEWS.findIndex((v) => v.value === view);
+		const next = VIEWS[(i + step + VIEWS.length) % VIEWS.length];
+		setView(next.value);
+		const group = e.currentTarget as HTMLElement;
+		requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+	}
+
+	const VIEWS = [
+		{ value: 'chat', label: 'Chat', icon: MessageSquareIcon },
+		{ value: 'canvas', label: 'Canvas', icon: LayoutDashboardIcon }
+	] as const;
+
 	const personaLabel = $derived(
 		conversation.agentId
 			? (personas?.find((p) => p.id === conversation.agentId)?.name ?? null)
@@ -148,7 +188,12 @@
 </script>
 
 <!-- Same centred column as the messages, so the header reads as part of the chat. -->
-<header class="shrink-0 {sidebarOffset}">
+<!-- On the canvas it floats over the board, see-through. -->
+<header
+	class="shrink-0 {sidebarOffset} {view === 'canvas'
+		? 'relative z-20 bg-background/60 backdrop-blur-md'
+		: ''}"
+>
 	<div
 		class="mx-auto flex h-12 w-full max-w-3xl center-in-viewport items-center gap-1 px-4 md:h-14"
 	>
@@ -250,6 +295,53 @@
 				{/if}
 			</div>
 		{/if}
+		<!-- Pill-shaped and 32px tall like the header's other controls. Coding headers are
+		     crowded (branch, Create PR), so their labels wait for xl. -->
+		{#if view === 'canvas' && ontoggledrawer}
+			<!-- Left of the toggle, so switching views never moves the toggle under the pointer. -->
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class="shrink-0 text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground pointer-coarse:size-10"
+				aria-pressed={drawerOpen}
+				title={drawerOpen ? 'Hide chat' : 'Show chat'}
+				aria-label={drawerOpen ? 'Hide chat' : 'Show chat'}
+				onclick={ontoggledrawer}
+			>
+				<PanelRightIcon />
+			</Button>
+		{/if}
+		<!-- A radio group (arrow keys move between views), pill-shaped and 32px tall like the
+		     header's other controls. When crowded only the selected view keeps its label. -->
+		<div
+			class="ml-1 flex shrink-0 rounded-full border border-border/60 p-0.5"
+			role="radiogroup"
+			aria-label="View"
+			tabindex="-1"
+			onkeydown={onViewKeydown}
+		>
+			{#each VIEWS as option (option.value)}
+				{@const selected = view === option.value}
+				<button
+					type="button"
+					role="radio"
+					aria-checked={selected}
+					tabindex={selected ? 0 : -1}
+					title="{option.label} view"
+					aria-label={option.label}
+					class="flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none pointer-coarse:h-9 pointer-coarse:min-w-10 pointer-coarse:justify-center {selected
+						? 'bg-accent text-foreground'
+						: 'text-muted-foreground hover:text-foreground'}"
+					onclick={() => setView(option.value)}
+				>
+					<option.icon class="size-3.5" aria-hidden="true" />
+					<!-- The selected view keeps its label (from sm); the other goes icon-only when crowded. -->
+					<span class={selected ? 'max-sm:sr-only' : coding ? 'max-xl:sr-only' : 'max-md:sr-only'}
+						>{option.label}</span
+					>
+				</button>
+			{/each}
+		</div>
 		<!-- Pulled out by the icon's inset so the dots line up with the messages' right edge. -->
 		<div class="-mr-2 flex shrink-0">
 			<ConversationMenu

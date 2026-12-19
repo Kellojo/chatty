@@ -174,6 +174,62 @@ describe('startCodingTurn', () => {
 		expect(follower.stop).not.toHaveBeenCalled();
 		expect(follower.follow).toHaveBeenCalledOnce();
 	});
+
+	it('tells the agent how to reach the canvas and what is selected, skipping items that are gone', async () => {
+		const { ensureBoard } = await import('../boards/repo.js');
+		const { applyOps } = await import('../boards/service.js');
+		const board = ensureBoard(db, conversationId);
+		applyOps(
+			db,
+			'u1',
+			board.id,
+			[
+				{
+					op: 'add',
+					id: 'page1',
+					type: 'html',
+					x: 0,
+					y: 0,
+					props: { title: 'B · Social first' },
+					html: '<p>B</p>'
+				},
+				{
+					op: 'add',
+					id: 'n1',
+					type: 'note',
+					x: 500,
+					y: 0,
+					props: { text: 'Keep it to one screen' }
+				}
+			],
+			{ kind: 'user' }
+		);
+		coding.updateCodingConversation(db, conversationId, { threadId: 't1', status: 'idle' });
+		const row = coding.getCodingConversation(db, conversationId)!;
+		await startCodingTurn('u1', row, message('m1'), db, {
+			board: { selected: ['page1', 'n1', 'gone'] }
+		});
+		const sent = (follower.sendMessage.mock.calls[0] as unknown[])[0] as { text: string };
+		const lines = sent.text.split('\n');
+		expect(lines[0]).toBe('hello m1');
+		expect(lines[2]).toContain(
+			`canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}"`
+		);
+		expect(lines[3]).toBe(
+			'[Canvas selection: page1 "B · Social first" (html, v1), n1 "Keep it to one screen" (note)]'
+		);
+	});
+
+	it('sends the text unchanged without a canvas', async () => {
+		coding.updateCodingConversation(db, conversationId, { threadId: 't1', status: 'idle' });
+		const row = coding.getCodingConversation(db, conversationId)!;
+		await startCodingTurn('u1', row, message('m1'), db, { board: { selected: [] } });
+		expect(follower.sendMessage).toHaveBeenCalledWith({
+			id: 'm1',
+			text: 'hello m1',
+			attachments: []
+		});
+	});
 });
 
 describe('startCodingTurn with attachments', () => {

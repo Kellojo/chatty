@@ -19,7 +19,10 @@ import {
 	SECRET_DECLINE_OPTION,
 	type CodingModelRef
 } from '$lib/coding-environments.js';
+import type { BoardContext } from '$lib/boards/context.js';
 import { autonomyFromRuntimeMode, CODING_RUNTIME_MODES } from '$lib/coding-task-details.js';
+import { codingCanvasLines, selectedBoardItems } from '../boards/prompt.js';
+import { hasBoard } from '../boards/repo.js';
 import { createStreamReplayResponse } from '../chat/replay.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
@@ -705,7 +708,9 @@ export async function startCodingTurn(
 	userId: string,
 	coding: CodingConversationRow,
 	message: UIMessage,
-	db: Db = getDb()
+	db: Db = getDb(),
+	/** The canvas selection sent with the message (see codingCanvasLines). */
+	extra: { board?: BoardContext } = {}
 ): Promise<Response> {
 	let files: CodingUpload[];
 	try {
@@ -714,8 +719,16 @@ export async function startCodingTurn(
 		if (e instanceof CodingAttachmentError) throw new CodingTaskError(400, e.message);
 		throw e;
 	}
-	const text = extractText(message.parts).trim() || (files.length > 0 ? ATTACHMENTS_ONLY_TEXT : '');
-	if (!text) throw new CodingTaskError(400, 'Message is empty');
+	const typed =
+		extractText(message.parts).trim() || (files.length > 0 ? ATTACHMENTS_ONLY_TEXT : '');
+	if (!typed) throw new CodingTaskError(400, 'Message is empty');
+	const canvas = hasBoard(db, coding.conversation_id)
+		? codingCanvasLines(
+				coding.conversation_id,
+				selectedBoardItems(db, coding.conversation_id, extra.board)
+			)
+		: '';
+	const text = canvas ? `${typed}\n\n${canvas}` : typed;
 	await sendCodingTurn(userId, coding, { id: message.id, text, files }, db);
 	return createStreamReplayResponse(coding.conversation_id) ?? new Response(null, { status: 204 });
 }

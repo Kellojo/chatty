@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import type { AgentCodingTarget, CodingConversationSummary } from './coding-environments.js';
+import type { BoardItem } from './boards/items.js';
 
 export type { UIMessage };
 
@@ -221,6 +222,8 @@ export interface Conversation {
 	wokeAt: number | null;
 	/** Set when the conversation is a coding task run on a T3 Code server. */
 	coding: CodingConversationSummary | null;
+	/** The conversation has a canvas (opens in canvas view, board icon in the sidebar). */
+	hasBoard: boolean;
 	createdAt: number;
 	updatedAt: number;
 }
@@ -253,6 +256,20 @@ export interface PrivateDataStatus {
 
 export type ServerEvent =
 	| { type: 'chat.created'; conversationId: string }
+	/**
+	 * A canvas board changed (one applyOps call). `version` is the board's new version; an open
+	 * canvas ignores versions it has and refetches on a gap. Items carry no HTML content.
+	 */
+	| {
+			type: 'board.updated';
+			conversationId: string;
+			boardId: string;
+			version: number;
+			items: BoardItem[];
+			deleted: string[];
+			/** Set when an AI turn made the change (the user message it answers). */
+			turnId: string | null;
+	  }
 	/** `agentRunId` is set when an agent run's turn produced the message (its run event notifies instead). */
 	| { type: 'chat.message_completed'; conversationId: string; agentRunId?: string }
 	| { type: 'chat.stream.started'; conversationId: string; startedAt?: number }
@@ -583,6 +600,20 @@ export interface ChatMessage {
 	createdAt: number;
 	/** Set when the message has alternative versions (edits or regenerated replies). */
 	branch?: MessageBranch;
+	/** Stored facts about the message that aren't its content. */
+	metadata?: MessageMetadata;
+}
+
+/** What the canvas had selected when a user message was sent (PLAN.md §6.2): "with 2 selected". */
+export interface MessageBoardSelection {
+	selected: number;
+	/** Short labels of the selected items (at most 10). */
+	labels: string[];
+}
+
+/** Stored per message (`messages.metadata_json`). */
+export interface MessageMetadata {
+	board?: MessageBoardSelection;
 }
 
 /** A message's place among its alternative versions, oldest first. */
@@ -598,12 +629,15 @@ export interface UIMessageMetadata {
 	status?: 'partial' | 'failed';
 	error?: string | null;
 	branch?: MessageBranch;
+	/** User messages sent from the canvas with a selection. */
+	board?: MessageBoardSelection;
 }
 
 export function chatMessageToUIMessage(message: ChatMessage): UIMessage {
 	const metadata: UIMessageMetadata = {};
 	if (message.usage) metadata.usage = message.usage;
 	if (message.branch) metadata.branch = message.branch;
+	if (message.metadata?.board) metadata.board = message.metadata.board;
 	if (message.status !== 'complete') {
 		metadata.status = message.status;
 		metadata.error = message.error;

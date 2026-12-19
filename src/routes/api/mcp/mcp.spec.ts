@@ -180,6 +180,9 @@ describe('MCP gateway defaults', () => {
 		const ids = gateway.defaultMcpAccess(db, 'u1').map((e) => e.serverId);
 		expect(ids).not.toContain(server('chat-search').id);
 		expect(ids).not.toContain(server('memory').id);
+		// The canvas tools act on boards: only keys that pick them get them.
+		expect(ids).not.toContain('builtin-board');
+		expect(server('board').id).toBe('builtin-board');
 		// A key with explicit access to them still gets them.
 		const access = gateway.resolveMcpAccess(
 			db,

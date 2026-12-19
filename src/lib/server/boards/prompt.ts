@@ -1,0 +1,93 @@
+// What the model is told about a conversation's canvas: the system-prompt section (PLAN.md §6.3)
+// and the per-turn selection the canvas sends with a message (§6.2).
+import type { Db } from '../db/index.js';
+import { ITEM_TYPES, itemLabel, type BoardItem } from '$lib/boards/items.js';
+import type { BoardContext } from '$lib/boards/context.js';
+import type { MessageBoardSelection } from '$lib/types.js';
+import { getBoardByConversation, getBoardItems } from './repo.js';
+
+const PRESET_LINES: Record<string, string[]> = {
+	design: [
+		'This canvas is for designing interfaces. Build screens as HTML items; use a 390 px wide viewport for mobile and 1280 px for desktop.',
+		'When asked for options, make each variant its own HTML item so they can be compared side by side, and keep earlier versions instead of replacing them with something unrelated.'
+	],
+	trip: [
+		'This canvas is for planning a trip. Use one frame per day, titled with the day and date, and put that day’s stops, times and notes inside it.',
+		'Keep practical details (addresses, opening hours, travel times, prices) on the notes themselves so the plan reads on its own.'
+	],
+	brainstorm: [
+		'This canvas is for brainstorming. Prefer many short notes over long ones, group related ideas in titled frames, and use note colours to tell groups apart.'
+	]
+};
+
+/** The system-prompt section for a conversation that has a canvas. */
+export function boardPromptSection(preset: string): string {
+	const lines = [
+		'## Canvas',
+		'This conversation has a canvas: a board the user sees next to this chat. Use the canvas_* tools for it. Use whiteboard tools only when the user names their whiteboard app or a whiteboard board.',
+		`Item types: ${ITEM_TYPES.join(', ')}. Frames group items; give an item a parent frame to put it inside.`,
+		'- Omit x, y, w and h unless the user asks for an exact spot: the server places items so they never overlap.',
+		'- Put variants side by side in one frame, one item per variant.',
+		'- For pages, mockups and interactive previews use canvas_set_html with a complete, self-contained HTML document: inline CSS, no external scripts except well-known CDNs, no base64 images. Keep each document under 30 KB; put images on the board as image items instead. Updating an existing HTML item adds a new version, so edit it rather than creating a copy.',
+		'- Call canvas_get_board before large edits, or when you are unsure what is on the board, instead of guessing ids.',
+		'- Keep chat replies short when the result is on the canvas; say what you changed.'
+	];
+	const presetLines = PRESET_LINES[preset];
+	if (presetLines) lines.push('', ...presetLines);
+	return lines.join('\n');
+}
+
+/** The selected items that still exist, in the order the canvas sent them. */
+export function selectedBoardItems(
+	db: Db,
+	conversationId: string,
+	context: BoardContext | undefined
+): BoardItem[] {
+	if (!context || context.selected.length === 0) return [];
+	const board = getBoardByConversation(db, conversationId);
+	if (!board) return [];
+	const byId = new Map(getBoardItems(db, board.id, context.selected).map((i) => [i.id, i]));
+	return [...new Set(context.selected)].flatMap((id) => byId.get(id) ?? []);
+}
+
+function versionNote(item: BoardItem): string {
+	return item.html ? `v${item.html.n}` : '';
+}
+
+/**
+ * The block appended to this turn's user message (prompt copy only):
+ * `Canvas selection: page3 (html) "B · Social first", html v3; n7 (note) "Keep it short"`.
+ */
+export function selectionPromptBlock(items: readonly BoardItem[]): string {
+	if (items.length === 0) return '';
+	const entries = items.map((item) => {
+		const version = versionNote(item);
+		return `${item.id} (${item.type}) ${JSON.stringify(itemLabel(item))}${version ? `, html ${version}` : ''}`;
+	});
+	return `Canvas selection: ${entries.join('; ')}`;
+}
+
+/**
+ * What a coding turn's text gets when its chat has a canvas. The coding agent reaches the canvas
+ * through Chatty's MCP gateway, so it is told the conversation id to pass, and the selection by id:
+ * `[Canvas selection: p1 "B · Social first" (html, v3), n7 "Keep it short" (note)]`.
+ */
+export function codingCanvasLines(conversationId: string, items: readonly BoardItem[]): string {
+	const lines = [
+		`[This chat has a canvas in Chatty. To read or change it, use the canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}": put screens and mockups on it with canvas_set_html, notes and frames with canvas_add_items.]`
+	];
+	if (items.length > 0) {
+		const entries = items.map((item) => {
+			const version = versionNote(item);
+			return `${item.id} ${JSON.stringify(itemLabel(item))} (${item.type}${version ? `, ${version}` : ''})`;
+		});
+		lines.push(`[Canvas selection: ${entries.join(', ')}]`);
+	}
+	return lines.join('\n');
+}
+
+/** What the user message's metadata keeps, so the transcript can show "with 2 selected". */
+export function selectionSummary(items: readonly BoardItem[]): MessageBoardSelection | undefined {
+	if (items.length === 0) return undefined;
+	return { selected: items.length, labels: items.slice(0, 10).map((i) => itemLabel(i)) };
+}

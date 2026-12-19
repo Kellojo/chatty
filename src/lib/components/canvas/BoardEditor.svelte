@@ -1,0 +1,875 @@
+<script lang="ts">
+	// The board editor: wires the store, camera, selection and history to pointer, keyboard,
+	// paste and drop input, renders the items and the islands, and keeps the CanvasSession
+	// (composer chips, visible area, "Show changes") in sync.
+	import { onMount, tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { toast } from 'svelte-sonner';
+	import {
+		boundsOf,
+		findFreeSpot,
+		FRAME_LABEL_SPACE,
+		overlaps,
+		type Rect
+	} from '$lib/boards/geometry.js';
+	import { itemLabel, type BoardItem, type BoardSnapshot } from '$lib/boards/items.js';
+	import type { AddOp, UpdateOp } from '$lib/boards/ops.js';
+	import { onServerEvent, onServerEventResync } from '$lib/state/events.svelte.js';
+	import { BoardStore } from './board-store.svelte.js';
+	import BoardItemView from './BoardItemView.svelte';
+	import { arrowFromPoints, frameAt, readingOrder, stackingRanks } from './canvas-geometry.js';
+	import type { CanvasSession } from './canvas-session.svelte.js';
+	import ContextToolbar from './ContextToolbar.svelte';
+	import { imageSize, newItemId, placeItemOp, textNoteOp, uploadAttachment } from './create.js';
+	import { History } from './history.svelte.js';
+	import { commandFor, isTypingTarget, type CanvasCommand, type Tool } from './keyboard.js';
+	import Minimap from './Minimap.svelte';
+	import { Selection } from './selection.svelte.js';
+	import SelectionOverlay from './SelectionOverlay.svelte';
+	import Toolbar from './Toolbar.svelte';
+	import ViewControls from './ViewControls.svelte';
+	import {
+		DEFAULT_INSETS,
+		PinchTracker,
+		Viewport,
+		wheelZoomFactor,
+		type Insets
+	} from './viewport.svelte.js';
+
+	let {
+		snapshot,
+		conversationId,
+		session
+	}: { snapshot: BoardSnapshot; conversationId: string; session: CanvasSession } = $props();
+
+	const store = new BoardStore(
+		untrack(() => snapshot),
+		{ onError: (m) => toast.error(m) }
+	);
+	const viewport = new Viewport();
+	const history = new History(store, (m) => toast(m));
+	const selection = new Selection(store, viewport, history);
+	const pinch = new PinchTracker();
+
+	/** Width of ChatView's chat drawer when open (it covers the board's right side). */
+	const DRAWER_W = 392;
+	/** At most this many HTML items run a live iframe at once. */
+	const MAX_LIVE_IFRAMES = 8;
+
+	let root = $state<HTMLDivElement | null>(null);
+	let fileInput = $state<HTMLInputElement | null>(null);
+	let tool = $state<Tool>('select');
+	let spaceDown = $state(false);
+	let panning = $state<{ cx: number; cy: number; vx: number; vy: number } | null>(null);
+	let arrowDraft = $state<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(
+		null
+	);
+	let editingId = $state<string | null>(null);
+	let interactId = $state<string | null>(null);
+	let hoverHtml = $state<string | null>(null);
+	/** The item that holds the board's place in the Tab order. */
+	let focusId = $state<string | null>(null);
+	let animating = $state(false);
+	const flashIds = new SvelteSet<string>();
+	let lastPointer: { x: number; y: number } | null = null;
+	let cameraReady = $state(false);
+
+	// The chat drawer is a side panel from sm up; on phones it is a bottom sheet over the board.
+	const sideDrawer = $derived(session.drawerOpen && viewport.width >= 640);
+	/** Clear space above the floating composer stack (and the reply card on it). */
+	const bottomClear = $derived(Math.max(DEFAULT_INSETS.bottom, session.bottomChrome + 16));
+	const insets = $derived<Insets>({
+		...DEFAULT_INSETS,
+		bottom: bottomClear,
+		right: DEFAULT_INSETS.right + (sideDrawer ? DRAWER_W : 0)
+	});
+
+	// ---- derived view state ----
+
+	const ranks = $derived(stackingRanks(store.list));
+	const tabEntry = $derived(
+		focusId && store.items[focusId] ? focusId : (readingOrder(store.list)[0]?.id ?? null)
+	);
+	/** Items worth mounting: near the visible area, plus anything selected / focused / edited. */
+	const mounted = $derived.by(() => {
+		const v = viewport.visible;
+		const area = { x: v.x - v.w / 2, y: v.y - v.h / 2, w: v.w * 2, h: v.h * 2 };
+		return Object.values(store.items).filter(
+			(it) =>
+				overlaps(area, it) ||
+				selection.has(it.id) ||
+				it.id === tabEntry ||
+				it.id === editingId ||
+				it.id === interactId
+		);
+	});
+	const liveHtml = $derived.by(() => {
+		const out: string[] = [];
+		const add = (id: string | null) => id && !out.includes(id) && out.push(id);
+		add(interactId);
+		for (const it of selection.items) if (it.type === 'html') add(it.id);
+		add(hoverHtml);
+		if (viewport.z >= 0.35) {
+			const v = viewport.visible;
+			const cx = v.x + v.w / 2;
+			const cy = v.y + v.h / 2;
+			const dist = (i: BoardItem) => Math.hypot(i.x + i.w / 2 - cx, i.y + i.h / 2 - cy);
+			mounted
+				.filter((i) => i.type === 'html' && overlaps(v, i))
+				.sort((a, b) => dist(a) - dist(b))
+				.forEach((i) => add(i.id));
+		}
+		return new Set(out.slice(0, MAX_LIVE_IFRAMES));
+	});
+	const contextItem = $derived(
+		selection.single &&
+			!selection.dragging &&
+			!selection.marquee &&
+			!panning &&
+			editingId !== selection.single.id
+			? selection.single
+			: null
+	);
+	const gridSize = $derived.by(() => {
+		let g = 22 * viewport.z;
+		while (g < 10) g *= 4;
+		return g;
+	});
+	const cursor = $derived(
+		panning
+			? 'grabbing'
+			: spaceDown || tool === 'hand'
+				? 'grab'
+				: tool !== 'select'
+					? 'crosshair'
+					: 'default'
+	);
+
+	// ---- camera ----
+
+	function contentBounds(items: readonly BoardItem[] = store.list): Rect | null {
+		return boundsOf(
+			items.map((i) =>
+				i.type === 'frame'
+					? { x: i.x, y: i.y - FRAME_LABEL_SPACE, w: i.w, h: i.h + FRAME_LABEL_SPACE }
+					: i
+			)
+		);
+	}
+
+	function animateCamera(move: () => void) {
+		animating = true;
+		move();
+		setTimeout(() => (animating = false), 320);
+	}
+
+	function fit(animate = true) {
+		const b = contentBounds();
+		const go = () => {
+			if (b) viewport.zoomTo(b, { insets });
+			else {
+				viewport.z = 1;
+				viewport.centerOn(0, 0, insets);
+			}
+		};
+		if (animate) animateCamera(go);
+		else go();
+	}
+
+	function zoomTo(z: number) {
+		animateCamera(() => viewport.setZoom(z, insets));
+	}
+
+	/** The middle of the board area not covered by chrome, in board coordinates. */
+	function usableCenter(): { x: number; y: number } {
+		const sx = insets.left + (viewport.width - insets.left - insets.right) / 2;
+		const sy = insets.top + (viewport.height - insets.top - insets.bottom) / 2;
+		return viewport.toWorld(sx, sy);
+	}
+
+	$effect(() => {
+		if (cameraReady || viewport.width === 0 || viewport.height === 0) return;
+		untrack(() => {
+			if (!viewport.load(store.boardId)) fit(false);
+			cameraReady = true;
+		});
+	});
+
+	$effect(() => {
+		void [viewport.x, viewport.y, viewport.z];
+		if (!cameraReady) return;
+		const t = setTimeout(() => viewport.save(store.boardId), 300);
+		return () => clearTimeout(t);
+	});
+
+	// ---- session sync ----
+
+	$effect(() => {
+		session.chips = selection.items.map((i) => ({ id: i.id, type: i.type, label: itemLabel(i) }));
+	});
+
+	$effect(() => {
+		if (!cameraReady) return;
+		const v = viewport.visible;
+		session.viewport = {
+			x: Math.round(v.x),
+			y: Math.round(v.y),
+			w: Math.max(1, Math.round(v.w)),
+			h: Math.max(1, Math.round(v.h))
+		};
+	});
+
+	// Forget selection / editing state for items that went away (deleted here, by the AI, …).
+	$effect(() => {
+		void store.list;
+		untrack(() => {
+			selection.prune();
+			if (editingId && !store.items[editingId]) editingId = null;
+			if (interactId && !store.items[interactId]) interactId = null;
+		});
+	});
+
+	function showTurn(turnId: string) {
+		const ids = store.turnIds(turnId);
+		const items = ids.map((id) => store.items[id]).filter(Boolean);
+		const b = contentBounds(items);
+		if (!b) {
+			toast('Those changes are no longer on the board');
+			return;
+		}
+		animateCamera(() => viewport.zoomTo(b, { insets }));
+		for (const id of ids) flashIds.add(id);
+		setTimeout(() => {
+			for (const id of ids) flashIds.delete(id);
+		}, 1400);
+	}
+
+	onMount(() => {
+		session.deselect = (id) => selection.remove(id);
+		session.showTurn = showTurn;
+		session.turnHasChanges = (turnId) => store.hasTurnChanges(turnId);
+		const offEvent = onServerEvent((e) => {
+			if (e.type === 'board.updated' && e.boardId === store.boardId) store.applyEvent(e);
+		});
+		const offResync = onServerEventResync(() => void store.refetch());
+
+		const el = root!;
+		el.addEventListener('wheel', onwheel, { passive: false });
+		return () => {
+			offEvent();
+			offResync();
+			el.removeEventListener('wheel', onwheel);
+			session.deselect = () => {};
+			session.showTurn = () => {};
+			session.turnHasChanges = () => false;
+			session.chips = [];
+			session.viewport = undefined;
+		};
+	});
+
+	// ---- creating items ----
+
+	function setTool(t: Tool) {
+		if (t === 'image') {
+			fileInput?.click();
+			return;
+		}
+		tool = t;
+		arrowDraft = null;
+	}
+
+	const frames = () => store.list.filter((i) => i.type === 'frame');
+	const noteCount = () => store.list.filter((i) => i.type === 'note').length;
+
+	function createAt(type: 'note' | 'text' | 'frame' | 'html', at: { x: number; y: number }) {
+		const op = placeItemOp(type, at, { noteCount: noteCount() });
+		if (type !== 'frame') op.parentId = frameAt({ x: op.x, y: op.y, w: op.w!, h: op.h! }, frames());
+		tool = 'select';
+		void history.run([op]);
+		selection.set([op.id!]);
+		if (type !== 'html') editingId = op.id!;
+	}
+
+	function finishArrow() {
+		const d = arrowDraft;
+		arrowDraft = null;
+		tool = 'select';
+		if (!d) return;
+		const len = Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) * viewport.z;
+		const to = len < 6 ? { x: d.from.x + 160, y: d.from.y } : d.to;
+		const a = arrowFromPoints([
+			[d.from.x, d.from.y],
+			[to.x, to.y]
+		]);
+		const op: AddOp = {
+			op: 'add',
+			id: newItemId('arrow'),
+			type: 'arrow',
+			x: a.x,
+			y: a.y,
+			w: a.w,
+			h: a.h,
+			props: { points: a.points }
+		};
+		void history.run([op]);
+		selection.set([op.id!]);
+	}
+
+	/**
+	 * Adds images around `at`. Dropped/pasted images land where they were put (stacked 24px apart);
+	 * picked ones (`free`) go to the nearest spot clear of other items.
+	 */
+	async function addImages(files: File[], at: { x: number; y: number }, free = false) {
+		let offset = 0;
+		for (const file of files) {
+			const toastId = toast.loading(`Uploading ${file.name || 'image'}…`);
+			try {
+				const [size, attachmentId] = await Promise.all([
+					imageSize(file),
+					uploadAttachment(conversationId, file)
+				]);
+				let x = Math.round(at.x - size.w / 2 + offset);
+				let y = Math.round(at.y - size.h / 2 + offset);
+				if (free) ({ x, y } = findFreeSpot(store.list, size.w, size.h, { x, y }));
+				const op: AddOp = {
+					op: 'add',
+					id: newItemId('image'),
+					type: 'image',
+					x,
+					y,
+					w: size.w,
+					h: size.h,
+					parentId: frameAt({ x, y, ...size }, frames()),
+					props: { attachmentId, title: (file.name || '').slice(0, 200), alt: '' }
+				};
+				toast.dismiss(toastId);
+				await history.run([op]);
+				selection.set([op.id!]);
+			} catch (e) {
+				toast.error(`Couldn't add the image: ${e instanceof Error ? e.message : String(e)}`, {
+					id: toastId
+				});
+			}
+			offset += 24;
+		}
+	}
+
+	function onFilesPicked(e: Event & { currentTarget: HTMLInputElement }) {
+		const files = [...(e.currentTarget.files ?? [])].filter((f) => f.type.startsWith('image/'));
+		e.currentTarget.value = '';
+		if (files.length) void addImages(files, usableCenter(), true);
+	}
+
+	async function htmlOf(item: BoardItem): Promise<string | null> {
+		try {
+			const res = await fetch(
+				`/api/boards/${store.boardId}/items/${encodeURIComponent(item.id)}/html?v=${item.html?.n ?? 1}`
+			);
+			return res.ok ? await res.text() : null;
+		} catch {
+			return null;
+		}
+	}
+
+	// ---- editing ----
+
+	function commitText(id: string, props: Record<string, unknown>, h?: number) {
+		editingId = null;
+		if (!store.items[id]) return;
+		const op: UpdateOp = { op: 'update', id, props };
+		if (h) op.h = h;
+		void history.run([op]);
+		// Finished with the keyboard (Esc / Enter): keep focus on the item.
+		void tick().then(() => {
+			if (document.activeElement === document.body) itemElement(id)?.focus({ preventScroll: true });
+		});
+	}
+
+	function selectVersion(id: string, n: number) {
+		void history.run([{ op: 'selectVersion', id, n }]);
+	}
+
+	function setColor(id: string, color: string) {
+		void history.run([{ op: 'update', id, props: { color } }]);
+	}
+
+	function deleteSelection() {
+		const n = selection.deleteSelected();
+		if (n > 1)
+			toast(`${n} items deleted`, {
+				action: { label: 'Undo', onClick: () => void history.undo() }
+			});
+	}
+
+	// ---- pointer input ----
+
+	const itemElement = (id: string) =>
+		root?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`) ?? null;
+
+	function local(e: { clientX: number; clientY: number }) {
+		const r = root!.getBoundingClientRect();
+		return { x: e.clientX - r.left, y: e.clientY - r.top };
+	}
+
+	function onpointerdown(e: PointerEvent) {
+		const target = e.target as Element;
+		if (target.closest('[data-canvas-ignore]')) return;
+		const p = local(e);
+		lastPointer = p;
+		if (e.pointerType === 'touch') {
+			pinch.down(e.pointerId, p.x, p.y);
+			if (pinch.active) {
+				selection.cancel();
+				arrowDraft = null;
+				panning = null;
+				root!.setPointerCapture(e.pointerId);
+				return;
+			}
+		}
+		const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId ?? null;
+		// An item in Interact mode keeps its own clicks (the page, its header menu).
+		if (id && id === interactId) return;
+		if (interactId) interactId = null;
+		if (editingId) {
+			if (id === editingId && target.closest('[contenteditable]')) return;
+			(document.activeElement as HTMLElement | null)?.blur?.();
+		}
+
+		const handleEl = target.closest<HTMLElement>('[data-handle-item]');
+		const panMode =
+			e.button === 1 ||
+			spaceDown ||
+			tool === 'hand' ||
+			(e.pointerType === 'touch' && !id && !handleEl && tool === 'select');
+		if (panMode) {
+			panning = { cx: e.clientX, cy: e.clientY, vx: viewport.x, vy: viewport.y };
+			root!.setPointerCapture(e.pointerId);
+			e.preventDefault();
+			return;
+		}
+		if (e.button !== 0) return;
+		const w = viewport.toWorld(p.x, p.y);
+		if (tool === 'note' || tool === 'text' || tool === 'frame' || tool === 'html') {
+			e.preventDefault();
+			createAt(tool, w);
+			return;
+		}
+		if (tool === 'arrow') {
+			arrowDraft = { from: w, to: w };
+			root!.setPointerCapture(e.pointerId);
+			e.preventDefault();
+			return;
+		}
+		if (handleEl) {
+			const itemId = handleEl.dataset.handleItem!;
+			if (handleEl.dataset.handle)
+				selection.pressHandle(itemId, handleEl.dataset.handle as never, p.x, p.y);
+			else selection.pressEndpoint(itemId, Number(handleEl.dataset.endpoint), p.x, p.y);
+			root!.setPointerCapture(e.pointerId);
+			e.preventDefault();
+			return;
+		}
+		if (id) {
+			selection.pressItem(id, p.x, p.y, e.shiftKey);
+			root!.setPointerCapture(e.pointerId);
+			return;
+		}
+		selection.pressEmpty(p.x, p.y, e.shiftKey);
+		// Take focus from the composer etc., so board shortcuts work after clicking the board.
+		root!.focus({ preventScroll: true });
+		root!.setPointerCapture(e.pointerId);
+		e.preventDefault();
+	}
+
+	function onpointermove(e: PointerEvent) {
+		const p = local(e);
+		lastPointer = p;
+		if (e.pointerType === 'touch' && pinch.move(e.pointerId, p.x, p.y, viewport)) return;
+		if (panning) {
+			viewport.x = panning.vx + (e.clientX - panning.cx);
+			viewport.y = panning.vy + (e.clientY - panning.cy);
+			return;
+		}
+		if (arrowDraft) {
+			arrowDraft.to = viewport.toWorld(p.x, p.y);
+			return;
+		}
+		if (selection.active)
+			selection.move(p.x, p.y, { snap: !(e.ctrlKey || e.metaKey), keepAspect: e.shiftKey });
+	}
+
+	function onpointerup(e: PointerEvent) {
+		if (e.pointerType === 'touch') pinch.up(e.pointerId);
+		if (panning) panning = null;
+		if (arrowDraft) finishArrow();
+		if (selection.active) selection.end();
+	}
+
+	function onpointercancel(e: PointerEvent) {
+		if (e.pointerType === 'touch') pinch.up(e.pointerId);
+		panning = null;
+		arrowDraft = null;
+		selection.cancel();
+	}
+
+	function ondblclick(e: MouseEvent) {
+		const target = e.target as Element;
+		if (target.closest('[data-canvas-ignore]') || tool !== 'select') return;
+		const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+		const it = id ? store.items[id] : undefined;
+		if (!it) {
+			const p = local(e);
+			createAt('note', viewport.toWorld(p.x, p.y));
+			return;
+		}
+		enter(it);
+	}
+
+	/** Enter / double-click: edit text, or interact with an HTML page. */
+	function enter(it: BoardItem) {
+		selection.set([it.id]);
+		if (it.type === 'html') interactId = it.id;
+		else if (it.type === 'note' || it.type === 'text' || it.type === 'frame') editingId = it.id;
+	}
+
+	function onwheel(e: WheelEvent) {
+		if ((e.target as Element).closest('[data-canvas-ignore]')) return;
+		e.preventDefault();
+		const p = local(e);
+		if (e.ctrlKey || e.metaKey) {
+			viewport.zoomAt(p.x, p.y, wheelZoomFactor(e));
+			return;
+		}
+		const k = e.deltaMode === 1 ? 16 : 1;
+		if (e.shiftKey && !e.deltaX) viewport.panBy(-e.deltaY * k, 0);
+		else viewport.panBy(-e.deltaX * k, -e.deltaY * k);
+	}
+
+	// ---- keyboard ----
+
+	/** Whether a key event is the board's: focus on the board (or nowhere), not in a text field. */
+	function ownsKey(e: KeyboardEvent): boolean {
+		if (e.defaultPrevented || isTypingTarget(e.target)) return false;
+		const t = e.target;
+		return t === document.body || (t instanceof Node && !!root?.contains(t));
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (!ownsKey(e)) return;
+		const t = e.target instanceof Element ? e.target : null;
+		const onButton = !!t?.closest('[data-canvas-ignore]') || t?.tagName === 'BUTTON';
+		if (e.key === ' ' && !onButton) {
+			e.preventDefault();
+			spaceDown = true;
+			return;
+		}
+		if (e.key === 'Tab' && t?.matches('[data-item-id]')) {
+			if (tabWithin(t as HTMLElement, e.shiftKey)) e.preventDefault();
+			return;
+		}
+		const cmd = commandFor(e);
+		if (!cmd) return;
+		if (onButton && (cmd.kind === 'enter' || cmd.kind === 'nudge' || cmd.kind === 'delete')) return;
+		run(cmd, e);
+	}
+
+	function run(cmd: CanvasCommand, e: KeyboardEvent) {
+		switch (cmd.kind) {
+			case 'tool':
+				setTool(cmd.tool);
+				return;
+			case 'undo':
+				e.preventDefault();
+				void history.undo();
+				return;
+			case 'redo':
+				e.preventDefault();
+				void history.redo();
+				return;
+			case 'selectAll':
+				e.preventDefault();
+				selection.selectAll();
+				return;
+			case 'duplicate':
+				e.preventDefault();
+				void selection.duplicate(htmlOf);
+				return;
+			case 'delete':
+				if (selection.items.length === 0) return;
+				e.preventDefault();
+				deleteSelection();
+				return;
+			case 'escape':
+				if (selection.active || arrowDraft) {
+					selection.cancel();
+					arrowDraft = null;
+				} else if (interactId) interactId = null;
+				else if (tool !== 'select') tool = 'select';
+				else selection.clear();
+				return;
+			case 'enter':
+				if (!selection.single) return;
+				e.preventDefault();
+				enter(selection.single);
+				return;
+			case 'nudge':
+				if (selection.items.length === 0) return;
+				e.preventDefault();
+				selection.nudge(cmd.dx, cmd.dy);
+				return;
+			case 'zoomIn':
+				e.preventDefault();
+				zoomTo(viewport.z * 1.25);
+				return;
+			case 'zoomOut':
+				e.preventDefault();
+				zoomTo(viewport.z / 1.25);
+				return;
+			case 'zoomReset':
+				e.preventDefault();
+				zoomTo(1);
+				return;
+			case 'zoomFit':
+				e.preventDefault();
+				fit();
+				return;
+		}
+	}
+
+	function onkeyup(e: KeyboardEvent) {
+		if (e.key === ' ') spaceDown = false;
+	}
+
+	/** Tab between items in reading order; false at either end (focus leaves the board). */
+	function tabWithin(from: HTMLElement, back: boolean): boolean {
+		const order = readingOrder(store.list);
+		const i = order.findIndex((it) => it.id === from.dataset.itemId);
+		const next = order[i + (back ? -1 : 1)];
+		if (i < 0 || !next) return false;
+		focusId = next.id;
+		void tick().then(() => itemElement(next.id)?.focus());
+		return true;
+	}
+
+	function onfocusitem(id: string, el: HTMLElement) {
+		focusId = id;
+		if (!el.matches(':focus-visible') || selection.active) return;
+		if (!selection.has(id)) selection.set([id]);
+		// Bring a keyboard-focused item into view.
+		const it = store.items[id];
+		if (!it) return;
+		const v = viewport.visible;
+		const inView =
+			it.x >= v.x && it.y >= v.y && it.x + it.w <= v.x + v.w && it.y + it.h <= v.y + v.h;
+		if (!inView) animateCamera(() => viewport.centerOn(it.x + it.w / 2, it.y + it.h / 2, insets));
+	}
+
+	// ---- paste & drop ----
+
+	function placeAt(): { x: number; y: number } {
+		if (lastPointer && lastPointer.x > insets.left && lastPointer.y > insets.top)
+			return viewport.toWorld(lastPointer.x, lastPointer.y);
+		return usableCenter();
+	}
+
+	function onpaste(e: ClipboardEvent) {
+		if (isTypingTarget(e.target)) return;
+		const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+		const text = e.clipboardData?.getData('text/plain') ?? '';
+		if (files.length === 0 && !text.trim()) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const at = placeAt();
+		if (files.length) {
+			void addImages(files, at);
+			return;
+		}
+		const op = textNoteOp(text, at, noteCount());
+		op.parentId = frameAt({ x: op.x, y: op.y, w: op.w!, h: op.h! }, frames());
+		void history.run([op]);
+		selection.set([op.id!]);
+	}
+
+	/** Paste with nothing focused (the target is <body>, which ChatView doesn't see). */
+	function onwindowpaste(e: ClipboardEvent) {
+		if (e.target === document.body) onpaste(e);
+	}
+
+	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+
+	function ondragover(e: DragEvent) {
+		if (!hasFiles(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+	}
+
+	function ondrop(e: DragEvent) {
+		const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+		if (files.length === 0) return; // Other files: ChatView attaches them to the message.
+		e.preventDefault();
+		e.stopPropagation();
+		const p = local(e);
+		void addImages(files, viewport.toWorld(p.x, p.y));
+	}
+</script>
+
+<svelte:window
+	{onkeydown}
+	{onkeyup}
+	onpaste={onwindowpaste}
+	onblur={() => {
+		spaceDown = false;
+	}}
+/>
+
+<div
+	bind:this={root}
+	bind:clientWidth={viewport.width}
+	bind:clientHeight={viewport.height}
+	class="canvas-board absolute inset-0 isolate touch-none overflow-hidden bg-background outline-none select-none"
+	style:cursor
+	style:background-size="{gridSize}px {gridSize}px"
+	style:background-position="{viewport.x}px {viewport.y}px"
+	role="application"
+	aria-roledescription="canvas"
+	aria-label="Board"
+	tabindex="-1"
+	{onpointerdown}
+	{onpointermove}
+	{onpointerup}
+	{onpointercancel}
+	{ondblclick}
+	{onpaste}
+	{ondragover}
+	{ondrop}
+>
+	<Toolbar
+		{tool}
+		onselect={setTool}
+		onimage={() => fileInput?.click()}
+		phoneBottom={session.bottomChrome + 8}
+	/>
+
+	<div
+		class="absolute top-0 left-0 z-0 origin-top-left {animating
+			? 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out'
+			: ''}"
+		style:transform="translate({viewport.x}px, {viewport.y}px) scale({viewport.z})"
+		style:visibility={cameraReady ? 'visible' : 'hidden'}
+	>
+		{#each mounted as item (item.id)}
+			<BoardItemView
+				{item}
+				rank={ranks.get(item.id) ?? 0}
+				boardId={store.boardId}
+				{conversationId}
+				tabbable={item.id === tabEntry}
+				editing={editingId === item.id}
+				interacting={interactId === item.id}
+				live={liveHtml.has(item.id)}
+				fresh={store.fresh.has(item.id)}
+				flash={flashIds.has(item.id)}
+				oncommit={commitText}
+				onversion={selectVersion}
+				{onfocusitem}
+				onhover={(id) => (hoverHtml = id)}
+			/>
+		{/each}
+	</div>
+
+	{#if !animating}
+		<SelectionOverlay
+			{viewport}
+			selected={selection.items}
+			showHandles={!editingId && !interactId}
+			marquee={selection.marquee}
+			guides={selection.guides}
+			draft={arrowDraft}
+		/>
+	{/if}
+
+	{#if contextItem && !animating}
+		<ContextToolbar
+			item={contextItem}
+			{viewport}
+			interacting={interactId === contextItem.id}
+			oncolor={(c) => setColor(contextItem.id, c)}
+			oninteract={(on) => (interactId = on ? contextItem.id : null)}
+			onversion={(n) => selectVersion(contextItem.id, n)}
+			ondelete={deleteSelection}
+		/>
+	{/if}
+
+	<!-- Moves left of ChatView's chat drawer while it is open beside the board. -->
+	<div
+		class="absolute top-0 transition-[right] duration-200"
+		style:right="{sideDrawer ? DRAWER_W : 0}px"
+	>
+		<ViewControls
+			zoom={viewport.z}
+			canUndo={history.canUndo}
+			canRedo={history.canRedo}
+			onundo={() => void history.undo()}
+			onredo={() => void history.redo()}
+			onzoom={zoomTo}
+			onfit={() => fit()}
+		/>
+	</div>
+
+	{#if viewport.width >= 900 && !session.drawerOpen}
+		<Minimap
+			items={store.list}
+			{viewport}
+			class={viewport.width >= 1080 ? 'bottom-3' : ''}
+			style={viewport.width >= 1080 ? undefined : `bottom: ${session.bottomChrome + 12}px`}
+		/>
+	{/if}
+
+	<input
+		bind:this={fileInput}
+		type="file"
+		accept="image/*"
+		multiple
+		class="hidden"
+		tabindex="-1"
+		aria-hidden="true"
+		onchange={onFilesPicked}
+	/>
+</div>
+
+<style>
+	.canvas-board {
+		background-image: radial-gradient(
+			color-mix(in oklch, var(--foreground) 14%, transparent) 1.1px,
+			transparent 1.2px
+		);
+		/* Sticky-note colours: ≥4.5:1 text contrast in both themes. */
+		--note-yellow: oklch(0.95 0.09 95);
+		--note-yellow-fg: oklch(0.38 0.07 80);
+		--note-pink: oklch(0.92 0.06 0);
+		--note-pink-fg: oklch(0.4 0.1 10);
+		--note-green: oklch(0.93 0.07 150);
+		--note-green-fg: oklch(0.38 0.08 150);
+		--note-blue: oklch(0.92 0.05 245);
+		--note-blue-fg: oklch(0.4 0.1 255);
+		--note-purple: oklch(0.92 0.06 300);
+		--note-purple-fg: oklch(0.4 0.12 300);
+		--note-gray: oklch(0.93 0.005 60);
+		--note-gray-fg: oklch(0.35 0.01 60);
+	}
+	:global(.dark) .canvas-board {
+		--note-yellow: oklch(0.42 0.07 90);
+		--note-yellow-fg: oklch(0.95 0.05 95);
+		--note-pink: oklch(0.4 0.08 0);
+		--note-pink-fg: oklch(0.94 0.04 0);
+		--note-green: oklch(0.4 0.07 150);
+		--note-green-fg: oklch(0.94 0.05 150);
+		--note-blue: oklch(0.4 0.07 250);
+		--note-blue-fg: oklch(0.94 0.03 250);
+		--note-purple: oklch(0.4 0.08 300);
+		--note-purple-fg: oklch(0.94 0.04 300);
+		--note-gray: oklch(0.36 0.005 60);
+		--note-gray-fg: oklch(0.93 0.004 60);
+	}
+</style>

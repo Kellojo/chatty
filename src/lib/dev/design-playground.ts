@@ -657,6 +657,36 @@ BUILTIN_TOOL_EXAMPLES.image = [
 	)
 ];
 
+BUILTIN_TOOL_EXAMPLES.board = [
+	mcp(
+		'canvas_get_board',
+		{},
+		'Canvas v12, 3 items\nf1 frame "Day 1 - Lisbon" @0,0 640x420\n  n1 note "Pastéis de Belém" @24,56 200x160\n  p1 html "Itinerary" @248,56 360x320 v2'
+	),
+	mcp(
+		'canvas_add_items',
+		{
+			items: [
+				{ type: 'note', text: 'Tram 28 before 9am', color: 'yellow', parent: 'f1' },
+				{ type: 'text', text: 'Day 2 - Sintra' }
+			]
+		},
+		'Added n2 (note in f1), t1 (text). Canvas v13.'
+	),
+	mcp(
+		'canvas_update_items',
+		{ patches: [{ id: 'n1', color: 'green' }] },
+		'Updated n1. Canvas v14.'
+	),
+	mcp(
+		'canvas_set_html',
+		{ id: 'p1', html: '<!doctype html><title>Itinerary</title>…', summary: 'add a map' },
+		'p1 is now on version 3. Canvas v15.'
+	),
+	mcp('canvas_delete_items', { ids: ['t9'] }, 'error: t9 does not exist', { isError: true }),
+	mcp('canvas_arrange', { frame: 'f1', layout: 'grid' }, 'Arranged 3 items in f1. Canvas v16.')
+];
+
 BUILTIN_TOOL_EXAMPLES.speech = [
 	mcp(
 		'transcribe_audio',

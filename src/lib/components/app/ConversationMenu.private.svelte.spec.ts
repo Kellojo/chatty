@@ -50,6 +50,7 @@ const conv = (patch: Partial<Conversation> = {}): Conversation => ({
 	snoozedUntil: null,
 	wokeAt: null,
 	coding: null,
+	hasBoard: false,
 	createdAt: 0,
 	updatedAt: 0,
 	...patch

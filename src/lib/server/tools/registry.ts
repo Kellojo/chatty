@@ -4,6 +4,7 @@ import type { Tool } from 'ai';
 import type { ToolInfo } from '$lib/types.js';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
+import { hasBoard } from '../boards/repo.js';
 import {
 	isMcpServerVisibleTo,
 	listEnabledMcpServers,
@@ -59,6 +60,18 @@ export interface BuildToolsInput {
 	 * pickers, which never run them (a call still refuses without a trusted turn).
 	 */
 	listing?: boolean;
+	/** The claimed turn's abort signal (see CallerContext.signal). */
+	signal?: AbortSignal;
+	/**
+	 * Servers whose tools an allowlist keeps even when it doesn't name them (a conversation's
+	 * canvas tools: the board is part of the conversation). excludeTools still applies.
+	 */
+	allowlistExemptServers?: readonly string[];
+	/**
+	 * Offer the canvas tools without a conversation, each naming the chat whose canvas it uses
+	 * (the MCP gateway: coding agents working on a coding chat's canvas).
+	 */
+	canvasByConversation?: boolean;
 }
 
 export interface BuiltTools extends ToolCatalog {
@@ -85,7 +98,8 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 		messageId: input.messageId,
 		privacy: input.privacy,
 		trust: input.trust,
-		privateOnly: input.privateOnly
+		privateOnly: input.privateOnly,
+		signal: input.signal
 	};
 	const rows = (input.servers ?? listEnabledMcpServers(db, input.userId)).filter(
 		(row) =>
@@ -102,7 +116,14 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 			// The browser tools need a browser server, and a chat to keep its session in.
 			(row.builtin !== 1 ||
 				row.name !== 'browser' ||
-				(isBrowserConfigured() && (input.listing === true || !!input.conversationId)))
+				(isBrowserConfigured() && (input.listing === true || !!input.conversationId))) &&
+			// The canvas tools only exist for a conversation that has a canvas (or name one, see
+			// canvasByConversation).
+			(row.builtin !== 1 ||
+				row.name !== 'board' ||
+				(ctx.conversationId
+					? hasBoard(db, ctx.conversationId)
+					: input.canvasByConversation === true))
 	);
 	const tools: Record<string, Tool> = {};
 	const toolToServer: Record<string, string> = {};
@@ -172,6 +193,10 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 		filtered = {};
 		for (const name of input.agentAllowlist) {
 			if (tools[name]) filtered[name] = tools[name];
+		}
+		const exempt = new Set(input.allowlistExemptServers ?? []);
+		for (const [name, tool] of Object.entries(tools)) {
+			if (exempt.has(toolToServer[name])) filtered[name] = tool;
 		}
 	} else {
 		const deferredServers = new Set(

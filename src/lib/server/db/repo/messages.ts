@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../index.js';
+import type { MessageMetadata } from '$lib/types.js';
 import { recordWidgetUsage } from './widget-usage.js';
 
 export interface PromptCharBreakdown {
@@ -34,6 +35,8 @@ export interface MessageRow {
 	status: string;
 	error: string | null;
 	usage_json: string | null;
+	/** MessageMetadata as JSON (e.g. the canvas selection a user message was sent with). */
+	metadata_json: string | null;
 	created_at: number;
 	/** The previous message on this message's path; NULL for a first message. */
 	parent_id: string | null;
@@ -59,9 +62,11 @@ export interface ChatMessage {
 	createdAt: number;
 	/** Set when the message has alternative versions (edits or regenerated replies). */
 	branch?: MessageBranch;
+	metadata?: MessageMetadata;
 }
 
 export function toPublic(row: MessageRow): ChatMessage {
+	const metadata = row.metadata_json ? (JSON.parse(row.metadata_json) as MessageMetadata) : null;
 	return {
 		id: row.id,
 		conversationId: row.conversation_id,
@@ -70,7 +75,8 @@ export function toPublic(row: MessageRow): ChatMessage {
 		status: row.status as ChatMessage['status'],
 		error: row.error,
 		usage: row.usage_json ? (JSON.parse(row.usage_json) as MessageUsage) : null,
-		createdAt: row.created_at
+		createdAt: row.created_at,
+		...(metadata ? { metadata } : {})
 	};
 }
 
@@ -558,6 +564,7 @@ function insertMessageRow(
 		status: input.status ?? 'complete',
 		error: input.error ?? null,
 		usage_json: input.usage ? JSON.stringify(input.usage) : null,
+		metadata_json: null,
 		created_at: input.createdAt ?? Date.now(),
 		parent_id: parentId
 	};
@@ -580,6 +587,20 @@ function insertMessageRow(
 		);
 	if (row.role === 'assistant' && row.status !== 'partial') recordWidgetUsage(db, id, input.parts);
 	return { rowid: Number(lastInsertRowid), ...row };
+}
+
+/** Merges `patch` into a message's metadata; an undefined key is removed. */
+export function setMessageMetadata(db: Db, id: string, patch: Partial<MessageMetadata>): void {
+	const row = db.prepare('SELECT metadata_json FROM messages WHERE id = ?').get(id) as
+		{ metadata_json: string | null } | undefined;
+	if (!row) return;
+	const merged: Record<string, unknown> = {
+		...(row.metadata_json ? (JSON.parse(row.metadata_json) as MessageMetadata) : {}),
+		...patch
+	};
+	for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
+	const json = Object.keys(merged).length > 0 ? JSON.stringify(merged) : null;
+	db.prepare('UPDATE messages SET metadata_json = ? WHERE id = ?').run(json, id);
 }
 
 export function updateMessage(

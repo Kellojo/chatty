@@ -1,5 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
+import { boardContextSchema } from '$lib/boards/context.js';
 import { requireUser } from '$lib/server/auth/guards.js';
 import { ChatRequestError, handleChatRequest } from '$lib/server/chat/service.js';
 import type { RequestHandler } from './$types';
@@ -29,7 +30,9 @@ const bodySchema = z.object({
 	// sibling of it. `truncateFrom` is the name older clients send.
 	branchFrom: z.string().min(1).optional(),
 	truncateFrom: z.string().min(1).optional(),
-	skill: z.string().min(1).max(64).optional()
+	skill: z.string().min(1).max(64).optional(),
+	// What the canvas has selected for this turn (PLAN.md §6.2); never part of the message.
+	board: boardContextSchema.optional()
 });
 
 export const POST: RequestHandler = async ({ locals, request }) => {
@@ -41,7 +44,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			conversationId: parsed.data.conversationId,
 			message: parsed.data.message as UIMessage,
 			branchFrom: parsed.data.branchFrom ?? parsed.data.truncateFrom,
-			skill: parsed.data.skill
+			skill: parsed.data.skill,
+			board: parsed.data.board
 		});
 	} catch (e) {
 		if (e instanceof ChatRequestError) {

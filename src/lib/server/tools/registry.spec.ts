@@ -14,6 +14,7 @@ const { closeAllMcpClients, sweepIdleMcpClients, cachedMcpTools, MCP_CATALOG_TTL
 const { createConversation } = await import('../db/repo/conversations.js');
 const { TurnPrivacy } = await import('../privacy/taint.js');
 const { createAttachment } = await import('../db/repo/attachments.js');
+const { ensureBoard } = await import('../boards/repo.js');
 const fsp = await import('node:fs/promises');
 const path = await import('node:path');
 const WORKSPACES = path.resolve('.test-workspaces-registry');
@@ -26,6 +27,19 @@ const server = new McpServer({ name: 'echo', version: '0.0.0' });
 server.registerTool('echo_data', { description: 'Echoes data', inputSchema: { data: z.string() } }, async ({ data }) => ({
 	content: [{ type: 'text', text: data }]
 }));
+await server.connect(new StdioServerTransport());
+`;
+
+/** Stands in for the whiteboard app's MCP server: its tool names are unprefixed. */
+const WHITEBOARD_SERVER = `
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+const server = new McpServer({ name: 'whiteboard', version: '0.0.0' });
+for (const name of ['get_board', 'list_boards', 'create_board', 'add_elements', 'update_elements', 'delete_elements']) {
+	server.registerTool(name, { description: 'Whiteboard ' + name }, async () => ({
+		content: [{ type: 'text', text: name }]
+	}));
+}
 await server.connect(new StdioServerTransport());
 `;
 
@@ -419,4 +433,90 @@ describe('tools registry', () => {
 		expect(builtinOnly.externalServers).toEqual([]);
 		await builtinOnly.close();
 	}, 30_000);
+
+	describe('canvas tools', () => {
+		const CANVAS = ['canvas_get_board', 'canvas_add_items', 'canvas_set_html'];
+
+		it('are offered only in a conversation that has a canvas', async () => {
+			const db = getDb();
+			const plain = createConversation(db, 'u1', { title: 'plain' });
+			const withBoard = createConversation(db, 'u1', { title: 'canvas' });
+			ensureBoard(db, withBoard.id);
+
+			for (const conversationId of [undefined, plain.id]) {
+				const built = await buildTools({ userId: 'u1', memoryEnabled: true, conversationId });
+				expect(Object.keys(built.tools).filter((n) => n.startsWith('canvas_'))).toEqual([]);
+				await built.close();
+			}
+			const built = await buildTools({
+				userId: 'u1',
+				memoryEnabled: true,
+				conversationId: withBoard.id
+			});
+			for (const name of CANVAS) expect(built.toolToServer[name]).toBe('board');
+			// Loaded up front, never behind tool search.
+			for (const name of CANVAS) expect(built.deferred.has(name)).toBe(false);
+			await built.close();
+		});
+
+		it('are offered without a conversation to the gateway (canvasByConversation)', async () => {
+			const built = await buildTools({
+				userId: 'u1',
+				memoryEnabled: true,
+				canvasByConversation: true
+			});
+			for (const name of CANVAS) expect(built.toolToServer[name]).toBe('board');
+			await built.close();
+		});
+
+		it('survive an allowlist through allowlistExemptServers; excludeTools still wins', async () => {
+			const db = getDb();
+			const conversation = createConversation(db, 'u1', { title: 'canvas' });
+			ensureBoard(db, conversation.id);
+			const plainList = await buildTools({
+				userId: 'u1',
+				memoryEnabled: true,
+				conversationId: conversation.id,
+				agentAllowlist: ['now']
+			});
+			expect(Object.keys(plainList.tools)).toEqual(['now']);
+			await plainList.close();
+
+			const built = await buildTools({
+				userId: 'u1',
+				memoryEnabled: true,
+				conversationId: conversation.id,
+				agentAllowlist: ['now'],
+				allowlistExemptServers: ['board'],
+				excludeTools: ['canvas_set_html']
+			});
+			const names = Object.keys(built.tools);
+			expect(names).toContain('now');
+			expect(names).toContain('canvas_get_board');
+			expect(names).not.toContain('canvas_set_html');
+			expect(names).not.toContain('fs_ls');
+			await built.close();
+		});
+
+		it("coexist with the whiteboard app's tools", async () => {
+			const db = getDb();
+			repo.createMcpServer(db, {
+				name: 'whiteboard',
+				transport: 'stdio',
+				command: process.execPath,
+				args: ['--input-type=module', '-e', WHITEBOARD_SERVER]
+			});
+			const conversation = createConversation(db, 'u1', { title: 'canvas' });
+			ensureBoard(db, conversation.id);
+			const built = await buildTools({
+				userId: 'u1',
+				memoryEnabled: true,
+				conversationId: conversation.id
+			});
+			for (const name of ['get_board', 'add_elements', 'update_elements', 'delete_elements'])
+				expect(built.toolToServer[name]).toBe('whiteboard');
+			for (const name of CANVAS) expect(built.toolToServer[name]).toBe('board');
+			await built.close();
+		}, 30_000);
+	});
 });

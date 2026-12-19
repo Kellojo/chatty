@@ -36,6 +36,7 @@ function conv(id: string, overrides: Partial<Conversation> = {}): Conversation {
 		snoozedUntil: null,
 		wokeAt: null,
 		coding: null,
+		hasBoard: false,
 		createdAt: 0,
 		updatedAt: 0,
 		...overrides

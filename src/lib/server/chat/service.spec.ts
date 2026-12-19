@@ -1362,3 +1362,111 @@ describe('partialSaveThrottle', () => {
 		expect(saved).toHaveLength(2);
 	});
 });
+
+describe('canvas turns', () => {
+	async function send(
+		conversationId: string,
+		message: UIMessage,
+		extra: { branchFrom?: string; board?: { selected: string[] } } = {}
+	) {
+		const res = await handleChatRequest('u1', { conversationId, message, ...extra });
+		expect(res.status).toBe(200);
+		await res.text();
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	const user = (id: string, text: string): UIMessage => ({
+		id,
+		role: 'user',
+		parts: [{ type: 'text', text }]
+	});
+
+	it('tells the model about the canvas and this turn’s selection, without storing it', async () => {
+		const { ensureBoard } = await import('../boards/repo.js');
+		const { applyOps } = await import('../boards/service.js');
+		const { toPublic } = await import('../db/repo/messages.js');
+		const db = getDb();
+		const conversation = seed(db);
+		const board = ensureBoard(db, conversation.id, 'design');
+		applyOps(
+			db,
+			'u1',
+			board.id,
+			[{ op: 'add', id: 'n1', type: 'note', x: 0, y: 0, props: { text: 'Keep it short' } }],
+			{ kind: 'user' }
+		);
+
+		await send(conversation.id, user('msg-1', 'make it darker'), {
+			board: { selected: ['n1', 'gone'] }
+		});
+		const prompt = JSON.stringify(registry.__getLastPrompt());
+		expect(prompt).toContain('This conversation has a canvas');
+		expect(prompt).toContain('390 px');
+		expect(prompt).toContain('Canvas selection: n1 (note) \\"Keep it short\\"');
+		const stored = getMessage(db, 'msg-1')!;
+		expect(stored.parts).not.toContain('Canvas selection');
+		expect(toPublic(stored).metadata).toEqual({
+			board: { selected: 1, labels: ['Keep it short'] }
+		});
+
+		// The selection belonged to that turn only.
+		await send(conversation.id, user('msg-2', 'thanks'));
+		expect(JSON.stringify(registry.__getLastPrompt())).not.toContain('Canvas selection');
+		expect(toPublic(getMessage(db, 'msg-2')!).metadata).toBeUndefined();
+		closeDb();
+	});
+
+	it('leaves the prompt alone in a chat without a canvas', async () => {
+		const db = getDb();
+		const conversation = seed(db);
+		await send(conversation.id, user('msg-1', 'hi'), { board: { selected: ['n1'] } });
+		const prompt = JSON.stringify(registry.__getLastPrompt());
+		expect(prompt).not.toContain('This conversation has a canvas');
+		expect(prompt).not.toContain('Canvas selection');
+		expect(getMessage(db, 'msg-1')!.metadata_json).toBeNull();
+		closeDb();
+	});
+
+	async function boardWithTwoTurns() {
+		const { ensureBoard, listBoardItems } = await import('../boards/repo.js');
+		const { applyOps } = await import('../boards/service.js');
+		const db = getDb();
+		const conversation = seed(db);
+		const board = ensureBoard(db, conversation.id);
+		applyOps(db, 'u1', board.id, [{ op: 'add', id: 'mine', type: 'note', x: 0, y: 0 }], {
+			kind: 'user'
+		});
+		await send(conversation.id, user('msg-1', 'first'));
+		applyOps(db, 'u1', board.id, [{ op: 'add', id: 'a1', type: 'note', x: 300, y: 0 }], {
+			kind: 'ai',
+			turnId: 'msg-1'
+		});
+		await send(conversation.id, user('msg-2', 'second'));
+		applyOps(db, 'u1', board.id, [{ op: 'add', id: 'a2', type: 'note', x: 600, y: 0 }], {
+			kind: 'ai',
+			turnId: 'msg-2'
+		});
+		const ids = () =>
+			listBoardItems(db, board.id)
+				.map((i) => i.id)
+				.sort();
+		expect(ids()).toEqual(['a1', 'a2', 'mine']);
+		return { db, conversation, ids };
+	}
+
+	it('regenerating a reply reverts the board changes of that turn and every later one', async () => {
+		const { db, conversation, ids } = await boardWithTwoTurns();
+		const reply1 = listMessages(db, conversation.id).find(
+			(m) => m.role === 'assistant' && m.parent_id === 'msg-1'
+		)!;
+		await send(conversation.id, user('msg-1', 'first'), { branchFrom: reply1.id });
+		expect(ids()).toEqual(['mine']);
+		closeDb();
+	});
+
+	it('editing a message reverts only the turns the edit replaces', async () => {
+		const { conversation, ids } = await boardWithTwoTurns();
+		await send(conversation.id, user('msg-2b', 'second, edited'), { branchFrom: 'msg-2' });
+		expect(ids()).toEqual(['a1', 'mine']);
+		closeDb();
+	});
+});

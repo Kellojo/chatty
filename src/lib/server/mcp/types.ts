@@ -22,4 +22,9 @@ export interface CallerContext {
 	trust?: Trust;
 	/** Data tools return private items only (a memory run's private pass). */
 	privateOnly?: boolean;
+	/**
+	 * The claimed chat turn's abort signal. Canvas tools refuse to write once it is aborted
+	 * (the turn was stopped or superseded by a regenerate).
+	 */
+	signal?: AbortSignal;
 }

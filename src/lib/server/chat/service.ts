@@ -47,7 +47,10 @@ import {
 	deleteMessage,
 	extractText,
 	getMessage,
+	getMessageTexts,
+	listActivePathIds,
 	partialSaveIntervalMs,
+	setMessageMetadata,
 	toPublic,
 	updateMessage,
 	updateMessageParts,
@@ -84,6 +87,16 @@ import { withCodingTaskProposals } from './coding-proposals.js';
 import { getCodingConversation } from '../db/repo/coding-conversations.js';
 import { queueThreadStatePush } from '../t3/thread-state.js';
 import { CodingTaskError, startCodingTurn } from '../t3/tasks.js';
+import type { BoardContext } from '$lib/boards/context.js';
+import type { BoardItem } from '$lib/boards/items.js';
+import { getBoardByConversation, type BoardRow } from '../boards/repo.js';
+import { revertTurns } from '../boards/service.js';
+import {
+	boardPromptSection,
+	selectedBoardItems,
+	selectionPromptBlock,
+	selectionSummary
+} from '../boards/prompt.js';
 import { loadUnsummarizedMessages } from '../db/repo/conversation-summaries.js';
 import { findModel, findRoleModel } from '../db/repo/models.js';
 import { getProvider } from '../db/repo/providers.js';
@@ -823,14 +836,52 @@ function intersectAllowlists(
 	return a.filter((name) => allowed.has(name));
 }
 
+/**
+ * The turns an edit or regenerate replaces (PLAN.md §6.5): the user message `anchor` answers or
+ * is, plus every later user message on the active path. Read before the new message is stored,
+ * which moves the active path.
+ */
+function replacedTurnIds(
+	db: Db,
+	conversationId: string,
+	anchor: { id: string; role: string; parent_id: string | null }
+): string[] {
+	const turnId = anchor.role === 'user' ? anchor.id : anchor.parent_id;
+	if (!turnId) return [];
+	const path = listActivePathIds(db, conversationId);
+	const at = path.indexOf(turnId);
+	const later = at === -1 ? [] : path.slice(at + 1);
+	const laterUserIds = getMessageTexts(db, later)
+		.filter((m) => m.role === 'user')
+		.map((m) => m.id);
+	return [turnId, ...laterUserIds];
+}
+
+/** This turn's user message with the canvas selection appended (the prompt copy only). */
+function withBoardSelection(
+	history: UIMessage[],
+	messageId: string,
+	selection: readonly BoardItem[]
+): UIMessage[] {
+	const block = selectionPromptBlock(selection);
+	if (!block) return history;
+	return history.map((m) =>
+		m.id === messageId && m.role === 'user'
+			? { ...m, parts: [...m.parts, { type: 'text' as const, text: block }] }
+			: m
+	);
+}
+
 /** Everything between claiming the conversation and building the prompt. */
 async function prepareTurn(
 	db: Db,
 	userId: string,
 	initial: ConversationRow,
-	body: { message: UIMessage; branchFrom?: string },
+	body: { message: UIMessage; branchFrom?: string; board?: BoardContext },
 	run: RunTurnContext | undefined,
-	limits: TurnToolLimits = {}
+	limits: TurnToolLimits = {},
+	/** The claimed stream's: board tools refuse to write once a newer turn took over. */
+	signal?: AbortSignal
 ) {
 	let conversation = ensureModel(db, userId, initial);
 	/** Decided before the check below can set a placeholder: a new chat still gets a real title. */
@@ -852,8 +903,19 @@ async function prepareTurn(
 	const carried =
 		anchor && anchor.conversation_id === conversation.id ? refusedReplyNotice(anchor) : null;
 	if (carried) notice.pending = carried;
+	const board: BoardRow | undefined = getBoardByConversation(db, conversation.id);
+	const replacedTurns =
+		board && anchor && anchor.conversation_id === conversation.id
+			? replacedTurnIds(db, conversation.id, anchor)
+			: [];
 	// Stored first, so a check that is aborted or crashes never loses the message.
 	const lastUserMessage = storeTurnMessage(db, conversation.id, body);
+	// An edit or regenerate replaces those turns' replies, so their board changes go too (the
+	// revert is logged as user ops: the canvas can undo it).
+	if (board && replacedTurns.length > 0) revertTurns(db, userId, board.id, replacedTurns);
+	const selection = board ? selectedBoardItems(db, conversation.id, body.board) : [];
+	const selectionMeta = selectionSummary(selection);
+	if (selectionMeta) setMessageMetadata(db, lastUserMessage.id, { board: selectionMeta });
 	// The previous reply's check may still run; its answer decides this turn's targets.
 	await settledChatCheck(conversation.id);
 	// A message that looks private makes the chat private before anything uses it:
@@ -955,7 +1017,10 @@ async function prepareTurn(
 		messageId: lastUserMessage.id,
 		privacy,
 		trust,
-		privateOnly: limits.privateOnly
+		privateOnly: limits.privateOnly,
+		signal,
+		// A canvas conversation always gets its canvas tools, whatever its agent allows.
+		allowlistExemptServers: board ? ['board'] : undefined
 	});
 	// A run turn knows whether it may ask; in a chat the user talks to, an agent
 	// that is allowed to ask can always do so.
@@ -977,7 +1042,10 @@ async function prepareTurn(
 		targets: allowed,
 		catalog,
 		privacy,
-		trust
+		trust,
+		board,
+		/** The canvas items selected for this turn (still existing ones). */
+		selection
 	};
 }
 
@@ -985,6 +1053,8 @@ export interface ChatTurnRequest {
 	message: UIMessage;
 	branchFrom?: string;
 	skill?: string;
+	/** The canvas selection sent with the message (PLAN.md §6.2). */
+	board?: BoardContext;
 }
 
 export interface ChatTurnOptions {
@@ -1086,13 +1156,13 @@ export async function runChatTurn(
 
 	let turn: Awaited<ReturnType<typeof prepareTurn>>;
 	try {
-		turn = await prepareTurn(db, userId, conversation, body, run, opts.tools);
+		turn = await prepareTurn(db, userId, conversation, body, run, opts.tools, controller.signal);
 	} catch (e) {
 		releaseStream(conversation.id, controller);
 		settleEarly({ status: 'failed', error: describe(e), abortReason: null, openAskUser: null });
 		throw e;
 	}
-	const { agent, lastUserMessage, ref, targets, catalog, privacy } = turn;
+	const { agent, lastUserMessage, ref, targets, catalog, privacy, board, selection } = turn;
 	const { tools, close } = catalog;
 	conversation = turn.conversation;
 	if (controller.signal.aborted) {
@@ -1180,7 +1250,8 @@ export async function runChatTurn(
 			includeSkillsIndex: 'load_skill' in tools,
 			extraWarning: manualSkillWarning,
 			toolNames: Object.keys(tools),
-			today: new Date()
+			today: new Date(),
+			board: board ? boardPromptSection(board.preset) : undefined
 		});
 		toolsSection = [deferredToolsPrompt(catalog), attachmentRefsPrompt(catalog.externalServers)]
 			.filter(Boolean)
@@ -1190,16 +1261,21 @@ export async function runChatTurn(
 			promptParts.widgets,
 			promptParts.skills,
 			toolsSection,
+			promptParts.board,
 			promptParts.system,
 			run?.header ?? ''
 		]
 			.filter(Boolean)
 			.join('\n\n');
 		history = historyFromDb(db, conversation.id);
-		promptHistory = withCodingTaskProposals(
-			db,
-			conversation.id,
-			withAskUserAnswers(await inlineAttachmentParts(db, conversation.id, history))
+		promptHistory = withBoardSelection(
+			withCodingTaskProposals(
+				db,
+				conversation.id,
+				withAskUserAnswers(await inlineAttachmentParts(db, conversation.id, history))
+			),
+			lastUserMessage.id,
+			selection
 		);
 	} catch (e) {
 		try {
@@ -1504,7 +1580,10 @@ export async function runChatTurn(
 						contextLength,
 						promptChars: {
 							system:
-								promptParts.base.length + promptParts.widgets.length + promptParts.system.length,
+								promptParts.base.length +
+								promptParts.widgets.length +
+								promptParts.board.length +
+								promptParts.system.length,
 							skills: promptParts.skills.length,
 							tools: estimateToolChars(toolSearch.promptTools()) + toolsSection.length,
 							messages: estimateMessagesChars(history)
@@ -1833,9 +1912,13 @@ export async function handleChatRequest(
 		if (coding.status === 'draft')
 			return saveCodingDraftMessage(db, userId, conversation, body.message);
 		const userMessage = upsertUserMessage(db, conversation.id, body.message);
+		const selectionMeta = selectionSummary(selectedBoardItems(db, conversation.id, body.board));
+		if (selectionMeta) setMessageMetadata(db, userMessage.id, { board: selectionMeta });
 		afterUserMessage(db, userId, conversation, userMessage);
 		try {
-			return await startCodingTurn(userId, coding, userMessage);
+			return await startCodingTurn(userId, coding, userMessage, undefined, {
+				board: body.board
+			});
 		} catch (e) {
 			if (e instanceof CodingTaskError) throw new ChatRequestError(e.status, e.message);
 			throw e;
@@ -1845,7 +1928,8 @@ export async function handleChatRequest(
 	const { response } = await runChatTurn(userId, conversation, {
 		message: body.message,
 		branchFrom: body.branchFrom,
-		skill: body.skill
+		skill: body.skill,
+		board: body.board
 	});
 	return response;
 }

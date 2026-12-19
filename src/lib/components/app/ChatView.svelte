@@ -2,7 +2,7 @@
 	import { Chat } from '@ai-sdk/svelte';
 	import { PRIVATE_CHAT_HINT, privacyCheckCopy } from '$lib/private-data.js';
 	import { DefaultChatTransport } from 'ai';
-	import { onMount, setContext, tick, untrack } from 'svelte';
+	import { onMount, setContext, tick, untrack, type Snippet } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
@@ -74,7 +74,7 @@
 	import { startFlight } from '$lib/send-flight.js';
 	import { messageQueue, type QueuedMessage } from '$lib/state/message-queue.svelte.js';
 	import QueuedMessages from './QueuedMessages.svelte';
-	import { parseSkillCommand, uploadAttachments } from '$lib/chat-send.js';
+	import { chatRequestBody, parseSkillCommand, uploadAttachments } from '$lib/chat-send.js';
 	import { createFileDrop } from '$lib/state/file-drop.svelte.js';
 	import PendingAttachments from './PendingAttachments.svelte';
 	import { clipboardFiles } from '$lib/state/clipboard-files.js';
@@ -88,6 +88,11 @@
 	import { localVoiceCount } from '$lib/state/local-voices.svelte.js';
 	import VoiceBar from './VoiceBar.svelte';
 	import VoiceModeButton from './VoiceModeButton.svelte';
+	import CanvasDrawer from '$lib/components/canvas/CanvasDrawer.svelte';
+	import CanvasChips from '$lib/components/canvas/CanvasChips.svelte';
+	import CanvasReplyCard from '$lib/components/canvas/CanvasReplyCard.svelte';
+	import { replyStatus } from '$lib/components/canvas/reply-status.js';
+	import type { CanvasSession } from '$lib/components/canvas/canvas-session.svelte.js';
 	import {
 		chatMessageToUIMessage,
 		type Agent,
@@ -138,7 +143,10 @@
 		codingEnvironments = [],
 		codingAgents = [],
 		dispatch = null,
-		privateData = PRIVATE_DATA_OFF
+		privateData = PRIVATE_DATA_OFF,
+		canvas,
+		requestExtras,
+		canvasSession
 	}: {
 		conversation: Conversation;
 		/** The newest page of messages; earlier ones load on scroll. */
@@ -163,6 +171,15 @@
 		dispatch?: DispatchInfo | null;
 		/** The app shell's private-data switches (layout data `privateData`). */
 		privateData?: PrivateDataStatus;
+		/**
+		 * Canvas view: the board, rendered behind everything. The transcript moves into a drawer
+		 * and the composer floats over the board (docs/canvas/PLAN.md §5).
+		 */
+		canvas?: Snippet;
+		/** Merged into every `/api/chat` request body (the canvas sends its `board` context). */
+		requestExtras?: () => Record<string, unknown>;
+		/** The canvas's shared state: selection chips, drawer, AI-turn changes. */
+		canvasSession?: CanvasSession;
 	} = $props();
 
 	// Local edits apply immediately; reloaded page data (e.g. a task settled or
@@ -343,24 +360,24 @@
 			transport: new DefaultChatTransport({
 				api: '/api/chat',
 				prepareSendMessagesRequest: ({ messages, trigger, messageId }) => {
-					if (trigger === 'regenerate-message' && messageId) {
-						// the SDK has already sliced the assistant message off; the last
-						// remaining message is the user message to regenerate from. The
-						// server keeps the old reply as another version of the new one.
-						const message = messages[messages.length - 1];
-						return {
-							body: { conversationId: conversation.id, message, branchFrom: messageId }
-						};
+					// A regenerate: the SDK has already sliced the assistant message off; the last
+					// remaining message is the user message to regenerate from. The server keeps the
+					// old reply as another version of the new one.
+					const regenerate = trigger === 'regenerate-message' && !!messageId;
+					let branchFrom: string | undefined;
+					if (!regenerate) {
+						branchFrom = pendingBranchFrom;
+						pendingBranchFrom = undefined;
 					}
-					const message = messages[messages.length - 1];
-					const branchFrom = pendingBranchFrom;
-					pendingBranchFrom = undefined;
 					return {
-						body: {
+						body: chatRequestBody({
 							conversationId: conversation.id,
-							message,
-							...(branchFrom ? { branchFrom } : {})
-						}
+							message: messages[messages.length - 1],
+							trigger: regenerate ? 'regenerate-message' : 'submit-message',
+							messageId,
+							branchFrom,
+							extras: requestExtras?.()
+						})
 					};
 				},
 				prepareReconnectToStreamRequest: () => ({
@@ -681,6 +698,43 @@
 	});
 	const followAnimation = $derived(streaming && settled ? 'smooth' : 'instant');
 	const showJumpToLatest = $derived(scroll !== undefined && !scroll.isAtBottom);
+
+	// ── canvas view ──────────────────────────────────────────────────────────
+	// The board fills the view, the transcript sits in a drawer and the one composer floats over
+	// the board, or moves to the drawer's foot while it is open.
+	const drawerOpen = $derived(canvasSession?.drawerOpen ?? false);
+	let composerHeight = $state(0);
+	// The canvas keeps its tool strip and zoom-to-fit area clear of the floating composer stack.
+	$effect(() => {
+		if (canvasSession) canvasSession.bottomChrome = drawerOpen ? 0 : composerHeight;
+	});
+	const composerRowClass = $derived(
+		!canvas
+			? 'relative mx-auto w-full max-w-3xl center-in-viewport px-4'
+			: drawerOpen
+				? 'absolute inset-x-0 bottom-0 z-40 px-3 sm:left-auto sm:w-[380px]'
+				: 'absolute inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[680px] px-4'
+	);
+	// The latest reply, over the floating composer, and the user message it answers: the board
+	// marks what a turn changed by that id.
+	const latestReply = $derived.by(() => {
+		if (!canvas) return null;
+		const messages = chat.messages;
+		const last = messages[messages.length - 1];
+		if (last?.role !== 'assistant') return null;
+		const asked = messages[messages.length - 2];
+		return {
+			id: last.id,
+			...replyStatus(last.parts, streaming),
+			turnId: asked?.role === 'user' ? asked.id : null
+		};
+	});
+	// Per reply: dismissed with ✕, or folded to one line once the user works on the board.
+	let replyDismissed = $state<string | null>(null);
+	let replyFolded = $state<string | null>(null);
+	function setDrawerOpen(open: boolean) {
+		if (canvasSession) canvasSession.drawerOpen = open;
+	}
 
 	// The log is aria-busy while a reply streams, so screen readers don't read
 	// every token; announce when it starts and once when it's done instead.
@@ -1807,6 +1861,16 @@
 		</div>
 	{/if}
 
+	{#if canvas}
+		<!-- The board, behind everything; working on it folds the reply card. -->
+		<div
+			class="absolute inset-0"
+			onpointerdowncapture={() => (replyFolded = latestReply?.id ?? null)}
+		>
+			{@render canvas()}
+		</div>
+	{/if}
+
 	<ChatTopbar
 		{conversation}
 		{groups}
@@ -1825,84 +1889,50 @@
 		messageCount={chat.messages.length}
 		{privateData}
 		contextUsage={isCoding ? null : contextUsage}
+		view={canvas ? 'canvas' : 'chat'}
+		{drawerOpen}
+		ontoggledrawer={canvasSession ? () => setDrawerOpen(!drawerOpen) : undefined}
 		onupdated={(updated) => {
 			conversation = updated;
 		}}
 	/>
 
-	<!-- Reserve the scrollbar on both sides so messages stay centred over the composer. -->
-	<div class="@container/chat relative flex min-h-0 flex-1 flex-col">
-		<ChatContainer
-			bind:context={scroll}
-			bind:ref={scrollEl}
-			resize={followAnimation}
-			aria-busy={streaming}
-			class="min-h-0 flex-1 [scrollbar-gutter:stable_both-edges]"
+	{#if canvas}
+		<CanvasDrawer
+			open={drawerOpen}
+			footHeight={composerHeight}
+			onclose={() => setDrawerOpen(false)}
 		>
-			<ChatContainerContent>
-				{#if hasOlder}
-					<div bind:this={olderSentinel} class="flex justify-center px-4 pt-4">
-						<Button variant="outline" size="sm" disabled={loadingOlder} onclick={() => loadOlder()}>
-							{#if loadingOlder}
-								<LoaderIcon class="size-4 animate-spin" />
-							{/if}
-							{olderFailed ? "Couldn't load earlier messages — retry" : 'Load earlier messages'}
-						</Button>
-					</div>
-				{/if}
-				<MessageTimeline
-					messages={chat.messages}
-					{streaming}
-					{timeFormat}
-					{messageTimes}
-					conversationId={conversation.id}
-					onregenerate={isCoding ? undefined : regenerate}
-					onedit={isCoding ? undefined : startEdit}
-					onswitchbranch={isCoding ? undefined : switchBranch}
-					ondeletebranch={isCoding ? undefined : deleteBranch}
-					branchDisabled={streaming || sending || switchingBranch}
-					editingId={editing?.messageId ?? null}
-					{dispatch}
-					{dispatchMessageId}
-					speech={playback}
-					{privacyCheck}
-				/>
-				{#if waiting}
-					<ThinkingIndicator
-						since={waitingSince}
-						checking={pendingCheck?.kind ?? null}
-						class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4"
-					/>
-				{:else if backgroundWaiting}
-					<WaitingIndicator class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4" />
-				{/if}
-			</ChatContainerContent>
-		</ChatContainer>
-		<!-- Beside the centred column, only when the chat pane (not the window) leaves room for it.
-		     Moves with the column when center-in-viewport shifts it (same shift, 48rem column). -->
-		<MessageNav
-			items={navItems}
-			{scrollEl}
-			onjump={() => scroll?.stopScroll()}
-			class="message-rail-left! hidden @4xl/chat:block"
-		/>
-		<!-- The subagents at work whose rows are out of view, in the right gutter. -->
-		<SubagentDock
-			calls={subagentCalls}
-			conversationId={conversation.id}
-			{scrollEl}
-			onjump={() => scroll?.stopScroll()}
-			class="absolute top-8 message-rail-right z-10 hidden @min-[60rem]/chat:flex"
-		/>
-	</div>
+			{@render transcript()}
+		</CanvasDrawer>
+	{:else}
+		{@render transcript()}
+	{/if}
 	<div role="status" class="sr-only">{replyAnnouncement}</div>
 	<div class="sr-only" aria-live="polite">{voiceAnnouncement}</div>
 	<div class="sr-only" aria-live="polite">{privacyAnnouncement}</div>
 
 	<div
-		class="relative mx-auto w-full max-w-3xl center-in-viewport px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+		bind:clientHeight={composerHeight}
+		class="{composerRowClass} pb-[max(1rem,env(safe-area-inset-bottom))]"
 	>
-		{#if showJumpToLatest}
+		{#if canvas && !drawerOpen && latestReply && latestReply.id !== replyDismissed && (latestReply.text || streaming)}
+			{@const reply = latestReply}
+			<CanvasReplyCard
+				text={reply.text}
+				activity={reply.activity}
+				{streaming}
+				folded={replyFolded === reply.id}
+				canShowChanges={!streaming &&
+					!!reply.turnId &&
+					!!canvasSession?.turnHasChanges(reply.turnId)}
+				onshowchanges={() => reply.turnId && canvasSession?.showTurn(reply.turnId)}
+				onopenchat={() => setDrawerOpen(true)}
+				ondismiss={() => (replyDismissed = reply.id)}
+				onunfold={() => (replyFolded = null)}
+			/>
+		{/if}
+		{#if showJumpToLatest && (!canvas || drawerOpen)}
 			<Button
 				variant="outline"
 				size="icon"
@@ -2010,6 +2040,9 @@
 				onValueChange={(v) => (input = v)}
 				onSubmit={() => sendFromComposer(displayInput)}
 			>
+				{#if canvasSession}
+					<CanvasChips chips={canvasSession.chips} onremove={(id) => canvasSession?.deselect(id)} />
+				{/if}
 				<PendingAttachments files={selectedFiles} onremove={removeFile} />
 				<PromptInputTextarea
 					onkeydown={editLastOnArrowUp}
@@ -2106,3 +2139,72 @@
 	<CodingFileDialog conversationId={conversation.id} file={codingFile} bind:open={codingFileOpen} />
 	<CodingDiffDialog conversationId={conversation.id} bind:open={codingChangesOpen} />
 {/if}
+
+{#snippet transcript()}
+	<!-- The transcript: the main column in chat view, the drawer in canvas view.
+	     Reserve the scrollbar on both sides so messages stay centred over the composer. -->
+	<div class="@container/chat relative flex min-h-0 flex-1 flex-col">
+		<ChatContainer
+			bind:context={scroll}
+			bind:ref={scrollEl}
+			resize={followAnimation}
+			aria-busy={streaming}
+			class="min-h-0 flex-1 [scrollbar-gutter:stable_both-edges]"
+		>
+			<ChatContainerContent>
+				{#if hasOlder}
+					<div bind:this={olderSentinel} class="flex justify-center px-4 pt-4">
+						<Button variant="outline" size="sm" disabled={loadingOlder} onclick={() => loadOlder()}>
+							{#if loadingOlder}
+								<LoaderIcon class="size-4 animate-spin" />
+							{/if}
+							{olderFailed ? "Couldn't load earlier messages — retry" : 'Load earlier messages'}
+						</Button>
+					</div>
+				{/if}
+				<MessageTimeline
+					messages={chat.messages}
+					{streaming}
+					{timeFormat}
+					{messageTimes}
+					conversationId={conversation.id}
+					onregenerate={isCoding ? undefined : regenerate}
+					onedit={isCoding ? undefined : startEdit}
+					onswitchbranch={isCoding ? undefined : switchBranch}
+					ondeletebranch={isCoding ? undefined : deleteBranch}
+					branchDisabled={streaming || sending || switchingBranch}
+					editingId={editing?.messageId ?? null}
+					{dispatch}
+					{dispatchMessageId}
+					speech={playback}
+					{privacyCheck}
+				/>
+				{#if waiting}
+					<ThinkingIndicator
+						since={waitingSince}
+						checking={pendingCheck?.kind ?? null}
+						class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4"
+					/>
+				{:else if backgroundWaiting}
+					<WaitingIndicator class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4" />
+				{/if}
+			</ChatContainerContent>
+		</ChatContainer>
+		<!-- Beside the centred column, only when the chat pane (not the window) leaves room for it.
+		     Moves with the column when center-in-viewport shifts it (same shift, 48rem column). -->
+		<MessageNav
+			items={navItems}
+			{scrollEl}
+			onjump={() => scroll?.stopScroll()}
+			class="message-rail-left! hidden @4xl/chat:block"
+		/>
+		<!-- The subagents at work whose rows are out of view, in the right gutter. -->
+		<SubagentDock
+			calls={subagentCalls}
+			conversationId={conversation.id}
+			{scrollEl}
+			onjump={() => scroll?.stopScroll()}
+			class="absolute top-8 message-rail-right z-10 hidden @min-[60rem]/chat:flex"
+		/>
+	</div>
+{/snippet}

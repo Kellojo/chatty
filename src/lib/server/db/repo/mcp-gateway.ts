@@ -28,7 +28,9 @@ const HIDDEN_BY_DEFAULT = new Set([
 	'subagents',
 	'coding',
 	'chat-search',
-	'memory'
+	'memory',
+	// The canvas tools act on a conversation's board; a key gets them only when picked (§6.4).
+	'board'
 ]);
 
 export function exposedByDefault(row: Pick<McpServerRow, 'name' | 'builtin'>): boolean {

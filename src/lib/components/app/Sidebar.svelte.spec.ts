@@ -54,6 +54,7 @@ function conv(id: string, title: string, patch: Partial<Conversation> = {}): Con
 		snoozedUntil: null,
 		wokeAt: null,
 		coding: null,
+		hasBoard: false,
 		createdAt: now,
 		updatedAt: now,
 		...patch

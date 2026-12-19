@@ -5,6 +5,7 @@ import {
 	countSettledConversations,
 	createConversation,
 	getConversation,
+	getSidebarConversation,
 	listConversations,
 	listConversationsSince,
 	listFailedUnreadChatIds,
@@ -17,6 +18,7 @@ import {
 	settleConversation,
 	snoozeConversation,
 	softDeleteConversation,
+	toPublic,
 	togglePin,
 	unsettleConversation,
 	unsnoozeConversation,
@@ -65,6 +67,28 @@ describe('conversations repo', () => {
 		markConversationRead(db, 'u1', seen.id);
 		expect(listFailedUnreadChatIds(db, 'u1')).toEqual([failed.id]);
 		expect(listFailedUnreadChatIds(db, 'u2')).toEqual([]);
+	});
+
+	it('marks conversations that have a canvas in the list, sidebar and search rows', () => {
+		const plain = createConversation(db, 'u1', { title: 'plain trip' });
+		const canvas = createConversation(db, 'u1', { title: 'canvas trip' });
+		db.prepare(
+			"INSERT INTO boards (id, conversation_id, created_at, updated_at) VALUES ('b1', ?, 0, 0)"
+		).run(canvas.id);
+		const flags = Object.fromEntries(
+			listConversations(db, 'u1').map((row) => [row.id, toPublic(row).hasBoard])
+		);
+		expect(flags).toEqual({ [plain.id]: false, [canvas.id]: true });
+		expect(toPublic(getSidebarConversation(db, 'u1', canvas.id)!).hasBoard).toBe(true);
+		expect(
+			searchConversations(db, 'u1', 'trip').map((row) => [row.id, toPublic(row).hasBoard])
+		).toEqual(
+			expect.arrayContaining([
+				[plain.id, false],
+				[canvas.id, true]
+			])
+		);
+		expect(toPublic(getConversation(db, 'u1', canvas.id)!).hasBoard).toBe(true);
 	});
 
 	it('getConversation enforces ownership', () => {

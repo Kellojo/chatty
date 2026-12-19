@@ -23,6 +23,8 @@ export interface SystemPromptOptions {
 	// States this day's date, so "next weekend" or "upcoming" needs no clock tool call.
 	// Only the date: it changes once a day, which keeps the prompt cacheable.
 	today?: Date;
+	// The canvas section (boards/prompt.ts), when the conversation has a board.
+	board?: string;
 }
 
 /** "Today is Saturday, 21 November 2026 (Europe/Berlin)." in the server's zone. */
@@ -43,6 +45,8 @@ export interface SystemPromptParts {
 	widgets: string;
 	/** Bound skills + the available-skills index. */
 	skills: string;
+	/** How to use the conversation's canvas; empty without a board. Goes after the tools section. */
+	board: string;
 	/** Global instructions + per-turn note. */
 	system: string;
 }
@@ -81,6 +85,7 @@ export async function buildSystemPromptParts(
 		base: conversation.system_prompt ?? BASE_PROMPT,
 		widgets: opts.includeWidgets === false ? '' : openuiPrompt(opts.toolNames),
 		skills,
+		board: opts.board ?? '',
 		system
 	};
 }
@@ -92,6 +97,7 @@ export async function buildSystemPrompt(
 	const parts = await buildSystemPromptParts(conversation, globalInstructionsOrOpts);
 	const sections = [parts.base, parts.widgets];
 	if (parts.skills) sections.push(parts.skills);
+	if (parts.board) sections.push(parts.board);
 	if (parts.system) sections.push(parts.system);
 	return sections.join('\n\n');
 }

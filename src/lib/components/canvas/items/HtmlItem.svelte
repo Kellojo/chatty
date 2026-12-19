@@ -1,0 +1,105 @@
+<script lang="ts">
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+	import type { BoardItem } from '$lib/boards/items.js';
+	import AiBadge from './AiBadge.svelte';
+
+	let {
+		item,
+		boardId,
+		live,
+		interacting,
+		onversion
+	}: {
+		item: BoardItem;
+		boardId: string;
+		/** Whether this item may run a live iframe (at most 8 do; others show a title card). */
+		live: boolean;
+		interacting: boolean;
+		onversion: (n: number) => void;
+	} = $props();
+
+	const title = $derived(String(item.props.title || 'Untitled page'));
+	const n = $derived(item.html?.n ?? 1);
+	const count = $derived(item.html?.count ?? 1);
+	const src = $derived(
+		`/api/boards/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}/html?v=${n}`
+	);
+</script>
+
+{#if interacting}
+	<div
+		class="absolute -top-8 right-0 rounded-md bg-info px-2 py-1 text-[11.5px] font-medium whitespace-nowrap text-white"
+	>
+		Interacting · Esc to exit
+	</div>
+{/if}
+<div
+	class="flex size-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_oklch(0_0_0/6%),0_4px_16px_oklch(0_0_0/8%)]"
+>
+	<div
+		class="flex h-[34px] shrink-0 items-center gap-1.5 border-b border-border pr-1.5 pl-2.5 text-xs font-medium text-muted-foreground"
+	>
+		<AppWindowIcon class="size-3.5 shrink-0" />
+		<span class="truncate text-foreground">{title}</span>
+		<span class="flex-1"></span>
+		{#if item.aiTurnId}<AiBadge />{/if}
+		{#if count > 1}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger
+					data-canvas-ignore
+					class="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent"
+					aria-label="Version {n} of {count}. Switch version"
+				>
+					v{n} of {count}
+					<ChevronDownIcon class="size-3" />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="min-w-40">
+					<DropdownMenu.Label>Versions</DropdownMenu.Label>
+					<DropdownMenu.RadioGroup
+						value={String(n)}
+						onValueChange={(v) => {
+							const next = Number(v);
+							if (next && next !== n) onversion(next);
+						}}
+					>
+						{#each Array.from({ length: count }, (_, i) => count - i) as v (v)}
+							<DropdownMenu.RadioItem value={String(v)}>
+								Version {v}{v === count ? ' (latest)' : ''}
+							</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		{:else}
+			<span class="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-foreground">v{n}</span>
+		{/if}
+	</div>
+	<div class="relative min-h-0 flex-1 bg-white">
+		{#if live || interacting}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<iframe
+				{src}
+				{title}
+				class="block size-full border-0"
+				sandbox="allow-scripts allow-forms allow-downloads"
+				referrerpolicy="no-referrer"
+				loading="lazy"
+				tabindex={interacting ? 0 : -1}
+			></iframe>
+		{:else}
+			<div
+				class="flex size-full flex-col items-center justify-center gap-2 bg-muted p-4 text-center text-muted-foreground"
+			>
+				<AppWindowIcon class="size-6" />
+				<span class="line-clamp-3 text-sm font-medium text-foreground">{title}</span>
+				<span class="text-xs">v{n} · {item.w}×{item.h}</span>
+			</div>
+		{/if}
+		{#if !interacting}
+			<!-- Keeps clicks on the board (select, drag) until the user enters Interact mode. -->
+			<div class="absolute inset-0" data-html-shield></div>
+		{/if}
+	</div>
+</div>

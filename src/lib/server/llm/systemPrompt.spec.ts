@@ -91,3 +91,17 @@ describe('todayLine', () => {
 		expect(basePrompt).not.toContain('@GroupBy(');
 	});
 });
+
+describe('board section', () => {
+	it('goes after the skills and before the global instructions, only when given', async () => {
+		const conv = makeConv();
+		const prompt = await buildSystemPrompt(conv, {
+			globalInstructions: 'Be brief.',
+			board: '## Canvas\nUse the canvas_* tools.'
+		});
+		expect(prompt).toBe(`${basePrompt}\n\n## Canvas\nUse the canvas_* tools.\n\nBe brief.`);
+		expect(await buildSystemPrompt(conv, { globalInstructions: 'Be brief.' })).not.toContain(
+			'Canvas'
+		);
+	});
+});

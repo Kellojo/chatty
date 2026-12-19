@@ -106,6 +106,8 @@ async function buildKeyTools(identity: ApiKeyIdentity): Promise<BuiltTools> {
 		role: 'user',
 		memoryEnabled: true,
 		servers: access.servers,
+		// Coding agents work on a coding chat's canvas through these, naming the chat.
+		canvasByConversation: true,
 		onToolCall: (row, outcome) => {
 			try {
 				recordMcpGatewayCall(db, {
