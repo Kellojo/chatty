@@ -4,8 +4,10 @@
 	import CodingTaskBar from './CodingTaskBar.svelte';
 	import ConversationMenu, { type ContextUsage } from './ConversationMenu.svelte';
 	import HandoffDialog from './HandoffDialog.svelte';
+	import CodingBrowserPreview from './CodingBrowserPreview.svelte';
 	import PrivateChatBadge from './PrivateChatBadge.svelte';
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
@@ -32,6 +34,8 @@
 		coding = null,
 		codingEnvironmentName = null,
 		codingBrowserActivity = null,
+		chatBrowserUsed = false,
+		chatBrowserActivity = null,
 		oncreatepr,
 		codingEnvironments = [],
 		codingAgents = [],
@@ -51,6 +55,10 @@
 		codingEnvironmentName?: string | null;
 		/** The coding agent's browser use in its current run. */
 		codingBrowserActivity?: CodingBrowserActivity | null;
+		/** A plain chat whose assistant used its own browser: offers the live preview. */
+		chatBrowserUsed?: boolean;
+		/** The assistant's browser use in the reply being written; opens the picture-in-picture. */
+		chatBrowserActivity?: CodingBrowserActivity | null;
 		oncreatepr?: () => void;
 		/** Where a chat can be handed off to (empty inside coding tasks). */
 		codingEnvironments?: CodingEnvironment[];
@@ -70,6 +78,9 @@
 	// Coding-task dialogs, opened from the task bar or (on phones) from the ⋯ menu.
 	let codingSettingsOpen = $state(false);
 	let codingPreviewOpen = $state(false);
+	/** A plain chat's browser preview, from the header button or (on phones) the ⋯ menu. */
+	let chatPreviewOpen = $state(false);
+	const hasChatBrowser = $derived(!coding && (chatBrowserUsed || !!chatBrowserActivity));
 	const isPrivate = $derived(privateData.enabled && conversation.private);
 	const canHandoff = $derived(
 		!coding && (codingEnvironments.length > 0 || codingAgents.length > 0)
@@ -210,6 +221,18 @@
 				</div>
 			</div>
 			<div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
+				{#if hasChatBrowser}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="shrink-0 text-muted-foreground hover:text-foreground max-sm:hidden"
+						title="Watch the assistant's browser"
+						aria-label="Browser preview"
+						onclick={() => (chatPreviewOpen = true)}
+					>
+						<AppWindowIcon />
+					</Button>
+				{/if}
 				{#if canHandoff}
 					<Button
 						variant="ghost"
@@ -241,11 +264,22 @@
 				onsettings={coding?.environmentId ? () => (codingSettingsOpen = true) : undefined}
 				onpreview={coding?.threadId && coding.environmentId
 					? () => (codingPreviewOpen = true)
-					: undefined}
+					: hasChatBrowser
+						? () => (chatPreviewOpen = true)
+						: undefined}
 			/>
 		</div>
 	</div>
 </header>
+
+{#if hasChatBrowser}
+	<CodingBrowserPreview
+		source="chat"
+		conversationId={conversation.id}
+		bind:open={chatPreviewOpen}
+		activity={chatBrowserActivity}
+	/>
+{/if}
 
 {#if canHandoff}
 	<HandoffDialog

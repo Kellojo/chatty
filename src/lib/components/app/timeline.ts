@@ -93,12 +93,24 @@ const PHRASES: Partial<Record<ToolKind, [string, string]>> = {
 	read: ['read a file', 'read {n} files'],
 	search: ['searched once', 'searched {n} times'],
 	web: ['fetched a page', 'fetched {n} pages'],
+	browser: ['used the browser', 'used the browser {n} times'],
 	subagent: ['ran a subagent', 'ran {n} subagents'],
 	memory: ['used memory', 'used memory {n} times'],
 	math: ['did a calculation', 'did {n} calculations']
 };
 
-const ORDER = ['edit', 'command', 'code', 'subagent', 'read', 'search', 'web', 'memory', 'math'];
+const ORDER = [
+	'edit',
+	'command',
+	'code',
+	'subagent',
+	'read',
+	'search',
+	'web',
+	'browser',
+	'memory',
+	'math'
+];
 
 function priority(kind: string): number {
 	const i = ORDER.indexOf(kind);

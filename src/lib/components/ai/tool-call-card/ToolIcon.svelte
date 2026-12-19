@@ -16,6 +16,7 @@
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import CloudSunIcon from '@lucide/svelte/icons/cloud-sun';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import HourglassIcon from '@lucide/svelte/icons/hourglass';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 	import FlagIcon from '@lucide/svelte/icons/flag';
@@ -44,6 +45,7 @@
 		time: ClockIcon,
 		settings: SettingsIcon,
 		weather: CloudSunIcon,
+		browser: AppWindowIcon,
 		wait: HourglassIcon,
 		chat: MessagesSquareIcon,
 		checkpoint: FlagIcon,

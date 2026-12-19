@@ -1,7 +1,8 @@
 <script lang="ts">
-	// Watches (and, with control, drives) the browser tabs a coding agent opened
-	// in T3 Code. Frames arrive over SSE from Chatty's relay; input is posted back
-	// in small ordered batches.
+	// Watches (and, with control, drives) the browser tabs an agent opened: a
+	// coding agent's in T3 Code, or the assistant's own headless browser in an
+	// ordinary chat (same protocol). Frames arrive over SSE from Chatty; input is
+	// posted back in small ordered batches.
 	//
 	// One stream feeds two views: the full dialog, and on desktop a small
 	// picture-in-picture in the bottom right that opens while the agent uses
@@ -33,9 +34,12 @@
 	let {
 		conversationId,
 		open = $bindable(false),
-		activity = null
+		activity = null,
+		source = 'coding'
 	}: {
 		conversationId: string;
+		/** Whose browser: a coding task's T3 tabs, or a chat's own browser. */
+		source?: 'coding' | 'chat';
 		open?: boolean;
 		/** The agent's browser use in the current run; null when no run is using it. */
 		activity?: CodingBrowserActivity | null;
@@ -98,7 +102,11 @@
 		open = false;
 	}
 
-	const base = $derived(`/api/coding/tasks/${encodeURIComponent(conversationId)}/preview`);
+	const base = $derived(
+		source === 'chat'
+			? `/api/chat/${encodeURIComponent(conversationId)}/browser`
+			: `/api/coding/tasks/${encodeURIComponent(conversationId)}/preview`
+	);
 
 	let tabs = $state<CodingPreviewTab[] | null>(null);
 	let tabsError = $state<string | null>(null);
@@ -520,7 +528,12 @@
 			<LoaderCircleIcon class="size-5 animate-spin text-muted-foreground" />
 		{:else if tabs.length === 0}
 			<p class="max-w-sm px-6 text-center text-sm text-muted-foreground">
-				The agent hasn't opened a browser tab for this task. Tabs it opens in T3 Code show up here.
+				{#if source === 'chat'}
+					The browser isn't open. It starts when the assistant uses a browser tool.
+				{:else}
+					The agent hasn't opened a browser tab for this task. Tabs it opens in T3 Code show up
+					here.
+				{/if}
 			</p>
 		{:else if frame}
 			<img
@@ -558,7 +571,9 @@
 				class="absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[90%] rounded-md bg-background/90 px-3 py-1.5 text-center text-xs text-muted-foreground shadow"
 				role="status"
 			>
-				Waiting for the coding machine to draw this tab. T3 Code only streams tabs it shows.
+				{source === 'chat'
+					? 'Waiting for the browser to draw this tab.'
+					: 'Waiting for the coding machine to draw this tab. T3 Code only streams tabs it shows.'}
 			</p>
 		{/if}
 		{#if streamMessage}
@@ -613,7 +628,9 @@
 				<PictureInPicture2Icon />
 			</Button>
 			<Dialog.Description class="sr-only">
-				Browser tabs the coding agent opened for this task, streamed from the coding machine.
+				{source === 'chat'
+					? "The assistant's browser for this chat, streamed live."
+					: 'Browser tabs the coding agent opened for this task, streamed from the coding machine.'}
 			</Dialog.Description>
 		</Dialog.Header>
 
@@ -700,8 +717,9 @@
 		{#if control}
 			<p class="text-xs text-muted-foreground">
 				{CONTROLLER_LABEL[control.controller]}{#if !control.canOperate}
-					· View only. Re-pair this coding environment in Settings to click and type in its browser
-					tabs.
+					· View only.{#if source === 'coding'}
+						Re-pair this coding environment in Settings to click and type in its browser tabs.
+					{/if}
 				{:else if driving}
 					· Click the page to type into it.
 				{/if}

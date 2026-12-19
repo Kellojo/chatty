@@ -81,7 +81,7 @@
 		oncreatepr?: () => void;
 		/** Coding tasks on phones: the header's model/permissions button. */
 		onsettings?: () => void;
-		/** Coding tasks on phones: the header's browser preview button. */
+		/** Phones: the header's browser preview button (coding tasks, or chats that used the browser). */
 		onpreview?: () => void;
 	} = $props();
 

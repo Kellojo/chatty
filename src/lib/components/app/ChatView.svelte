@@ -112,7 +112,7 @@
 		type CodingFileRef,
 		type CodingFilesViewer
 	} from '$lib/coding-file-links.js';
-	import { browserActivity } from '$lib/coding-preview.js';
+	import { browserActivity, isBrowserToolPart } from '$lib/coding-preview.js';
 	import { PRIVATE_DATA_OFF } from '$lib/private-data.js';
 	import { setPrivateChat } from '$lib/private-context.js';
 	import {
@@ -630,6 +630,16 @@
 	const codingBrowserActivity = $derived(
 		coding && (coding.status === 'running' || coding.status === 'starting') && lastAssistant
 			? browserActivity(lastAssistant.parts, String(coding.runStartedAt ?? lastAssistant.id))
+			: null
+	);
+	/** A plain chat whose assistant used its browser, so the topbar offers the preview. */
+	const chatBrowserUsed = $derived(
+		!coding && chat.messages.some((m) => m.role === 'assistant' && m.parts.some(isBrowserToolPart))
+	);
+	/** The assistant's browser use in the reply being written (not an earlier one while submitting). */
+	const chatBrowserActivity = $derived(
+		!coding && streaming && lastAssistant && chat.messages.at(-1) === lastAssistant
+			? browserActivity(lastAssistant.parts, lastAssistant.id)
 			: null
 	);
 	// A coding agent blocked on a question keeps its reply stream open, but it's
@@ -1806,6 +1816,8 @@
 		{coding}
 		{codingEnvironmentName}
 		{codingBrowserActivity}
+		{chatBrowserUsed}
+		{chatBrowserActivity}
 		oncreatepr={isCoding ? createPullRequest : undefined}
 		{codingEnvironments}
 		{codingAgents}

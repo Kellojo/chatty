@@ -80,7 +80,30 @@ const schema = z.object({
 	FIRECRAWL_API_URL: z.string().url().optional(),
 	// Presidio analyzer URL, an optional self-hosted PII detector for the private data
 	// check. Optional: it can also be set in Settings → Services; this one takes precedence.
-	PRESIDIO_URL: z.string().url().optional()
+	PRESIDIO_URL: z.string().url().optional(),
+	// Playwright browser server (docker/browser/server.mjs, see docker-compose.yml) for
+	// the browser tools. Unset: the tools are hidden. Its Playwright version must match ours.
+	BROWSER_WS_URL: z.string().url().optional(),
+	// Where Chatty's egress proxy for that browser listens. The browser reaches the web only
+	// through it, so the address must be one the browser can reach and nothing else should.
+	// Unset: loopback for a local browser, else Chatty's address on the browser's network.
+	BROWSER_PROXY_HOST: z.string().min(1).optional(),
+	BROWSER_PROXY_PORT: z.coerce.number().int().min(1).max(65535).default(3130),
+	// Ports the browser may connect to (ignored with ALLOW_PRIVATE_NETWORK_FETCH).
+	BROWSER_ALLOWED_PORTS: z
+		.string()
+		.default('80,443,8080,8443')
+		.transform((v, ctx) => {
+			const ports = v.split(',').map((p) => Number(p.trim()));
+			if (ports.some((p) => !Number.isInteger(p) || p < 1 || p > 65535)) {
+				ctx.addIssue({ code: 'custom', message: 'must be a comma-separated list of ports' });
+				return z.NEVER;
+			}
+			return new Set(ports);
+		}),
+	// Open browser sessions (one per chat), across all users and per user.
+	BROWSER_MAX_SESSIONS: z.coerce.number().int().min(1).default(4),
+	BROWSER_MAX_SESSIONS_PER_USER: z.coerce.number().int().min(1).default(2)
 });
 
 export type Config = z.infer<typeof schema>;

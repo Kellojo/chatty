@@ -4,6 +4,7 @@ import { abortStreamAndWait, listActiveStreamIds } from './chat/streams.js';
 import { closeDb } from './db/index.js';
 import { stopDailyJobs, stopHourlyJobs, stopSnoozeWaker } from './jobs.js';
 import { createLogger } from './logger.js';
+import { closeAllBrowserSessions } from './browser/sessions.js';
 import { closeAllMcpClients } from './mcp/pool.js';
 import { flushMemoryIndexes } from './memory/bundle.js';
 import { stopPushDispatcher } from './push/dispatcher.js';
@@ -40,6 +41,7 @@ export function drainForShutdown(): Promise<void> {
 		stopAllCodingFollowers();
 		// After the drain: running turns may still be calling pooled MCP tools.
 		await closeAllMcpClients();
+		await closeAllBrowserSessions();
 		// Debounced memory index.md rebuilds would otherwise be lost.
 		await flushMemoryIndexes();
 	})().catch((e) => {

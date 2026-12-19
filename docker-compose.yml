@@ -10,6 +10,8 @@ services:
       - skills:/skills
       - documents:/documents
       - workspaces:/workspaces
+    # `browser` is the optional browser's private network (see below); unused without it.
+    networks: [default, browser]
     restart: unless-stopped
 
   # Optional PII detector for the private data check, for English and German
@@ -20,6 +22,30 @@ services:
     image: ghcr.io/kellojo/chatty-presidio:latest
     profiles: [presidio]
     restart: unless-stopped
+
+  # Optional headless Chromium for the browser tools, with a live preview in the
+  # chat (built from docker/browser). Off unless the profile is enabled:
+  # `docker compose --profile browser up -d`, with BROWSER_WS_URL=ws://browser:3000/
+  # in .env. It is only on the internal `browser` network, so it can't reach the
+  # internet, the LAN or cloud metadata itself: all its traffic goes through
+  # Chatty's egress proxy, reached as `app`, which applies the fetch tool's rules.
+  browser:
+    build: ./docker/browser
+    image: ghcr.io/kellojo/chatty-browser:latest
+    profiles: [browser]
+    networks: [browser]
+    environment:
+      BROWSER_PROXY: http://app:3130
+      HOME: /tmp
+    shm_size: 1gb
+    mem_limit: 1536m
+    read_only: true
+    tmpfs: ['/tmp']
+    restart: unless-stopped
+
+networks:
+  browser:
+    internal: true
 
 volumes:
   data:

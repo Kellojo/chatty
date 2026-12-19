@@ -40,6 +40,8 @@ services:
       - ./documents:/documents
       - ./workspaces:/workspaces
       - ./skills:/skills
+    # Only needed with the browser below: its private network.
+    networks: [default, browser]
 
   # Optional: PII detector for the private data check (English and German).
   # Connect http://presidio:3000 in Settings → Services, or set PRESIDIO_URL.
@@ -47,6 +49,25 @@ services:
     image: ghcr.io/kellojo/chatty-presidio:latest
     container_name: chatty-presidio
     restart: unless-stopped
+
+  # Optional: a real browser for the browser tools, with a live preview in the chat.
+  # Also set BROWSER_WS_URL: ws://browser:3000/ for the app. See "Browser" below.
+  browser:
+    image: ghcr.io/kellojo/chatty-browser:latest
+    container_name: chatty-browser
+    restart: unless-stopped
+    networks: [browser]
+    environment:
+      BROWSER_PROXY: http://app:3130
+      HOME: /tmp
+    shm_size: 1gb
+    mem_limit: 1536m
+    read_only: true
+    tmpfs: ['/tmp']
+
+networks:
+  browser:
+    internal: true # no route out: the browser only reaches the web through Chatty
 ```
 
 > **Note:** The image already points `DATABASE_PATH` and the `*_VOLUME` variables at `/data`, `/memory`, `/skills`, `/documents` and `/workspaces`, so you only need to set them to use different paths. `APP_SECRET` must be at least 16 characters. `OIDC_ONLY=true` requires all three `OIDC_*` variables.
@@ -87,6 +108,12 @@ services:
 | `FIRECRAWL_API_KEY`             | —                      | Firecrawl key for loading pages `fetch` can't read alone; overrides Settings → Services          |
 | `FIRECRAWL_API_URL`             | Firecrawl's cloud      | Base URL of a self-hosted Firecrawl instance (no key needed if it runs without auth)             |
 | `PRESIDIO_URL`                  | —                      | Presidio analyzer URL for the private data check; overrides the one saved in Settings → Services |
+| `BROWSER_WS_URL`                | —                      | Playwright browser server for the browser tools (see [Browser](#browser)); unset hides them      |
+| `BROWSER_PROXY_HOST`            | found automatically    | Address the browser's egress proxy listens on: Chatty's on the browser's network, or loopback    |
+| `BROWSER_PROXY_PORT`            | `3130`                 | Port of the browser's egress proxy                                                               |
+| `BROWSER_ALLOWED_PORTS`         | `80,443,8080,8443`     | Ports the browser may connect to (any with `ALLOW_PRIVATE_NETWORK_FETCH`)                        |
+| `BROWSER_MAX_SESSIONS`          | `4`                    | Chats with an open browser at once, across all users                                             |
+| `BROWSER_MAX_SESSIONS_PER_USER` | `2`                    | Chats with an open browser at once, per user                                                     |
 
 Model Intelligence Index scores come from [Artificial Analysis](https://artificialanalysis.ai) (free API key, 100 requests a day). Save the key in **Settings → Services**, where it is stored encrypted, or set `ARTIFICIAL_ANALYSIS_API_KEY`. Scores are fetched only when you save the key, sync a provider's models (at most once an hour) or click Refresh; nothing runs in the background. A refresh costs 2–3 requests.
 
@@ -144,6 +171,18 @@ The `fetch` tool reads pages with a plain request, which covers most sites, incl
 - **When the model asks**: `fetch` gets a `render` option. Pages that loaded but show little text end with a hint to use it.
 
 Pages `fetch` reads fine never go to Firecrawl. A rendered page costs a credit (the free plan has 1,000 a month) and is kept for 10 minutes, so reading a long page in parts costs one. Rendered HTML goes through the same conversion as plain pages, so structured-data events and paging work alike. When rendering fails, for example with no credits left, `fetch` returns what the plain request got and says why. The URLs of rendered pages are sent to Firecrawl; private addresses and URLs with credentials in them never are. The key is checked against Firecrawl's credit balance before it's saved, which costs nothing, and the dialog shows the credits left. `FIRECRAWL_API_URL` points at a self-hosted instance instead (private addresses are allowed there, since it runs on your own network).
+
+### Browser
+
+With a browser server connected, models get browser tools: `browser_open`, `browser_snapshot`, `browser_find`, `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_wait`, `browser_back`, `browser_tabs`, `browser_screenshot` and `browser_close`. They're for pages that have to be used rather than read (forms, apps that only work with clicks, checking how something looks); `fetch` stays the cheap way to read. Pages reach the model as accessibility snapshots with element refs, cut to about 12,000 characters, and screenshots are shown in the chat.
+
+Add the `browser` service and its internal network to your compose file (see the [quick start](#quick-start-docker-compose); with this repository's `docker-compose.yml`, start it with `docker compose --profile browser up -d`), and set `BROWSER_WS_URL=ws://browser:3000/` for the app. The image is published as `ghcr.io/kellojo/chatty-browser` from `docker/browser` (Playwright's Chromium image, about 2 GB). Chatty's egress proxy listens on its own address on the browser's network, which it finds by itself, and the browser reaches it as `app`; set `BROWSER_PROXY_HOST` only if the app service has another name. Each chat gets its own browser context, so cookies and logins never cross chats or users; it closes after 5 idle minutes, and at most `BROWSER_MAX_SESSIONS` chats (`BROWSER_MAX_SESSIONS_PER_USER` per user) have one open at a time. Expect about 150 MB of memory for the browser plus 30–80 MB per open chat.
+
+**Live preview.** Once a chat has used the browser, its menu has **Browser preview**, and on desktop a small picture-in-picture opens while the assistant is browsing. **Take control** lets you click and type in the page yourself, for example to sign in or solve a captcha; the assistant's browser tools wait until you release it. Use it for passwords: what you type goes straight to the page, and password fields are masked (`••••••••`) in everything the model reads. A password you give the assistant in the chat goes to the model provider and stays in the chat history. Logins last only as long as the chat's browser (5 idle minutes).
+
+**Network.** The browser container is only on an internal Docker network, so it can't reach the internet, your LAN or cloud metadata directly. All its traffic goes through an egress proxy inside Chatty, which applies the same rules as `fetch`: public addresses only, on the ports in `BROWSER_ALLOWED_PORTS`. `ALLOW_PRIVATE_NETWORK_FETCH` opens the LAN and every port to the browser too, but link-local and metadata addresses, Chatty's own ports and the browser server stay blocked. WebRTC is limited to the proxy, so it can't send UDP around it. The tools only open `http` and `https` URLs, and they can't run scripts in the page. Page content can still try to steer the model (prompt injection), as with `fetch`.
+
+**Development.** Run the browser with `BROWSER_PROXY=http://127.0.0.1:3130 PORT=3555 HOST=127.0.0.1 node docker/browser/server.mjs` (after `pnpm exec playwright install chromium`) and set `BROWSER_WS_URL=ws://127.0.0.1:3555/`. The browser then runs on your machine without the internal network, so the proxy only guards what the browser routes through it. The browser server runs with fixed launch options (proxy, WebRTC limited to the proxy), so a page can't start a browser of its own through it; its Playwright version must match Chatty's `playwright-core` exactly. Chromium runs without its own sandbox, as is usual in Docker: every chat's pages render in one browser in separate contexts, and the container is the boundary.
 
 ### Maps
 

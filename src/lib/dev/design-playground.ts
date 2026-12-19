@@ -665,6 +665,39 @@ BUILTIN_TOOL_EXAMPLES.speech = [
 	)
 ];
 
+const SHOP_PAGE =
+	'Page: Lamps – Example Shop — https://shop.example.com/lamps\n\n' +
+	'- banner [ref=e1]:\n  - link "Example Shop" [ref=e2]\n' +
+	'- main [ref=e3]:\n  - heading "Lamps" [level=1] [ref=e4]\n' +
+	'  - searchbox "Search" [ref=e5]\n  - button "Add to cart" [ref=e6]';
+
+BUILTIN_TOOL_EXAMPLES.browser = [
+	mcp('browser_open', { url: 'https://shop.example.com/lamps' }, `Opened.\n${SHOP_PAGE}`),
+	mcp('browser_snapshot', {}, SHOP_PAGE),
+	mcp('browser_find', { text: 'cart' }, '1 match for "cart":\n- button "Add to cart" [ref=e6]'),
+	mcp(
+		'browser_type',
+		{ ref: 'e5', text: 'desk lamp', submit: true },
+		`Typed and submitted.\n${SHOP_PAGE}`
+	),
+	mcp('browser_select', { ref: 'e7', values: ['Brass'] }, `Selected.\n${SHOP_PAGE}`),
+	mcp('browser_click', { ref: 'e6' }, `Clicked.\n${SHOP_PAGE}`),
+	mcp('browser_press', { key: 'Escape' }, `Pressed Escape.\n${SHOP_PAGE}`),
+	mcp('browser_wait', { text: 'Added to cart' }, `Done waiting.\n${SHOP_PAGE}`),
+	mcp('browser_back', {}, `Went back.\n${SHOP_PAGE}`),
+	mcp(
+		'browser_tabs',
+		{ action: 'list' },
+		'Tabs:\n1. Lamps – Example Shop — https://shop.example.com/lamps (current)'
+	),
+	mcp(
+		'browser_screenshot',
+		{},
+		'Screenshot taken and shown to the user.\nPage: Lamps – Example Shop'
+	),
+	mcp('browser_close', {}, 'Browser closed.')
+];
+
 function builtinTools(): PlaygroundMessage[] {
 	const messages: PlaygroundMessage[] = [];
 	for (const [server, calls] of Object.entries(BUILTIN_TOOL_EXAMPLES)) {

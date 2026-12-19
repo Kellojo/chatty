@@ -23,6 +23,7 @@ export type ToolKind =
 	| 'time'
 	| 'settings'
 	| 'weather'
+	| 'browser'
 	| 'wait'
 	| 'chat'
 	| 'checkpoint'
@@ -90,7 +91,8 @@ const SERVER_LABELS: Record<string, string> = {
 	speech: 'Speech',
 	wait: 'Wait',
 	math: 'Math',
-	weather: 'Weather'
+	weather: 'Weather',
+	browser: 'Browser'
 };
 
 export function serverLabel(server: string): string {
@@ -163,6 +165,18 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	transcribe_audio: { label: 'Transcribe audio', server: 'speech', kind: 'audio' },
 	wait: { label: 'Wait', server: 'datetime', kind: 'wait', detail: 'seconds' },
 	get_weather: { label: 'Get weather', server: 'weather', kind: 'weather', detail: 'location' },
+	browser_open: { label: 'Open page', server: 'browser', kind: 'browser', detail: 'url' },
+	browser_snapshot: { label: 'Read page', server: 'browser', kind: 'browser', detail: 'ref' },
+	browser_find: { label: 'Find on page', server: 'browser', kind: 'browser', detail: 'text' },
+	browser_click: { label: 'Click', server: 'browser', kind: 'browser', detail: 'ref' },
+	browser_type: { label: 'Type', server: 'browser', kind: 'browser', detail: 'text' },
+	browser_select: { label: 'Select option', server: 'browser', kind: 'browser', detail: 'ref' },
+	browser_press: { label: 'Press key', server: 'browser', kind: 'browser', detail: 'key' },
+	browser_wait: { label: 'Wait for page', server: 'browser', kind: 'browser', detail: 'text' },
+	browser_back: { label: 'Go back', server: 'browser', kind: 'browser' },
+	browser_tabs: { label: 'Browser tabs', server: 'browser', kind: 'browser', detail: 'action' },
+	browser_screenshot: { label: 'Screenshot', server: 'browser', kind: 'browser' },
+	browser_close: { label: 'Close browser', server: 'browser', kind: 'browser' },
 	calculate: { label: 'Calculate', server: 'math', kind: 'math', detail: 'expression' },
 	search_tools: { label: 'Search tools', server: 'tools', kind: 'search', detail: 'query' },
 	...Object.fromEntries(

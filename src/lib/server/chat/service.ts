@@ -354,6 +354,13 @@ function upsertUserMessage(
 	return message;
 }
 
+/** Tools whose results carry images saved as attachments (`structuredContent.attachmentIds`). */
+export const ATTACHMENT_TOOLS: ReadonlySet<string> = new Set([
+	'generate_image',
+	'edit_image',
+	'browser_screenshot'
+]);
+
 function attachmentIdsFromOutput(output: unknown): string[] {
 	if (typeof output !== 'object' || output === null) return [];
 	const sc = (output as { structuredContent?: unknown }).structuredContent;
@@ -1403,7 +1410,7 @@ export async function runChatTurn(
 								amend: true
 							});
 							for (const tr of step.toolResults) {
-								if (tr.toolName === 'generate_image' || tr.toolName === 'edit_image') {
+								if (ATTACHMENT_TOOLS.has(tr.toolName)) {
 									// Only ids belonging to this conversation: tool output is untrusted.
 									const ids = attachmentIdsFromOutput(tr.output).filter(
 										(id) => getConversationAttachment(db, conversation.id, id) !== undefined

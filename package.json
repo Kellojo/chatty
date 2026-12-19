@@ -94,6 +94,7 @@
 		"luxon": "^3.7.2",
 		"mermaid": "^11.17.2",
 		"mode-watcher": "^1.1.0",
+		"playwright-core": "1.65.0",
 		"runed": "^0.38.0",
 		"stick-to-bottom-svelte": "^1.0.4",
 		"streamdown-svelte": "^3.0.6",

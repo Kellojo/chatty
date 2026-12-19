@@ -109,7 +109,8 @@ export function isLoopbackOrReserved(ip: string): boolean {
 	return loopback.check(ip, 'ipv6');
 }
 
-function mappedV4(ip: string): string | null {
+/** The IPv4 address inside an IPv4-mapped IPv6 address (dotted or hex form), or null. */
+export function mappedV4(ip: string): string | null {
 	const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
 	if (dotted) return dotted[1];
 	const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);

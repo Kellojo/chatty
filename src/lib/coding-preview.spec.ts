@@ -3,6 +3,7 @@ import {
 	browserActivity,
 	fitSize,
 	isBrowserToolName,
+	isBrowserToolPart,
 	previewModifiers,
 	toPagePoint
 } from './coding-preview.js';
@@ -81,6 +82,24 @@ describe('isBrowserToolName', () => {
 		expect(isBrowserToolName('mcp__t3-code__html_preview')).toBe(false);
 		expect(isBrowserToolName('Bash')).toBe(false);
 	});
+
+	it("matches the chat's own browser tools, except closing it", () => {
+		expect(isBrowserToolName('browser_open')).toBe(true);
+		expect(isBrowserToolName('browser_click')).toBe(true);
+		expect(isBrowserToolName('browser_screenshot')).toBe(true);
+		expect(isBrowserToolName('browser_close')).toBe(false);
+		expect(isBrowserToolName('mcp__other__browser_click')).toBe(false);
+		expect(isBrowserToolName('web_browser_open')).toBe(false);
+	});
+});
+
+describe('isBrowserToolPart', () => {
+	it('reads static and dynamic tool parts', () => {
+		expect(isBrowserToolPart({ type: 'tool-browser_type' })).toBe(true);
+		expect(isBrowserToolPart({ type: 'dynamic-tool', toolName: 'browser_snapshot' })).toBe(true);
+		expect(isBrowserToolPart({ type: 'tool-browser_close' })).toBe(false);
+		expect(isBrowserToolPart({ type: 'text' })).toBe(false);
+	});
 });
 
 describe('browserActivity', () => {
@@ -112,5 +131,21 @@ describe('browserActivity', () => {
 		expect(browserActivity([tool('mcp__t3-code__preview_open', {}, output)], 'r')?.tabId).toBe(
 			'tab_9'
 		);
+	});
+
+	it("counts the chat's browser tools and reads their tab ids", () => {
+		const activity = browserActivity(
+			[
+				{
+					type: 'tool-browser_open',
+					input: { url: 'https://example.com' },
+					output: { tabId: 't1' }
+				},
+				{ type: 'tool-browser_click', input: { ref: 'e3' }, output: '{"tabId":"t2","ok":true}' },
+				{ type: 'tool-browser_close', input: {} }
+			],
+			'msg-1'
+		);
+		expect(activity).toEqual({ run: 'msg-1', calls: 2, tabId: 't2' });
 	});
 });

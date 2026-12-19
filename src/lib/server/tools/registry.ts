@@ -23,6 +23,7 @@ import {
 import type { CallerContext } from '../mcp/types.js';
 import { reportPrivate, seesPrivate } from '../mcp/servers/private-items.js';
 import { isWebSearchConfigured, placeProviders } from '../websearch/service.js';
+import { isBrowserConfigured } from '../browser/sessions.js';
 import { resolveAttachmentRefs } from './attachmentRefs.js';
 import { pickDeferredTools, SEARCH_TOOLS_NAME, type ToolCatalog } from './toolSearch.js';
 import { wrapMcpTools, type McpToolCallOutcome } from './wrap.js';
@@ -97,7 +98,11 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 			(row.builtin !== 1 ||
 				row.name !== 'websearch' ||
 				isWebSearchConfigured(db) ||
-				placeProviders(db).length > 0)
+				placeProviders(db).length > 0) &&
+			// The browser tools need a browser server, and a chat to keep its session in.
+			(row.builtin !== 1 ||
+				row.name !== 'browser' ||
+				(isBrowserConfigured() && (input.listing === true || !!input.conversationId)))
 	);
 	const tools: Record<string, Tool> = {};
 	const toolToServer: Record<string, string> = {};
@@ -107,9 +112,24 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 			row.transport === 'builtin' ? openBuiltin(row, ctx) : openPooled(row, ctx.userId)
 		)
 	);
+	// A browser MCP server the user added (e.g. Playwright MCP) uses the same tool
+	// names; mixing its tools with the builtin ones would split one browser task
+	// across two browsers, so theirs wins.
+	const externalBrowser = rows.some((row, i) => {
+		const result = results[i];
+		return (
+			row.builtin !== 1 &&
+			result.status === 'fulfilled' &&
+			Object.keys(result.value.tools).some((name) => name.startsWith('browser_'))
+		);
+	});
 	for (let i = 0; i < rows.length; i++) {
 		const row = rows[i];
 		const result = results[i];
+		if (externalBrowser && row.builtin === 1 && row.name === 'browser') {
+			if (result.status === 'fulfilled') closers.push(result.value.close);
+			continue;
+		}
 		if (result.status === 'rejected') {
 			// Not signed in to an OAuth server is a normal state for a user, not a fault.
 			if (result.reason instanceof McpSignInRequiredError) continue;
