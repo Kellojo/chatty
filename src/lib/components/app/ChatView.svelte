@@ -785,7 +785,7 @@
 	// started on T3). Streams this tab started itself are already attached.
 	$effect(() => {
 		const id = conversation.id;
-		return onServerEvent((event) => {
+		const offEvent = onServerEvent((event) => {
 			if (event.type !== 'chat.stream.started' || event.conversationId !== id) return;
 			if (remoteGenerating) return;
 			// Usually this view's own reply; but the server may already have sent
@@ -793,6 +793,31 @@
 			if (localBusy()) startedWhileBusy = true;
 			else void followRemoteStream(id);
 		});
+		// The start (or finish) may have been missed while disconnected, e.g. a
+		// phone that slept while a coding task resumed on its own: the view would
+		// show the reply as "Still generating…" with nothing attached to it.
+		// (A reply already followed is settled by its own resync handler.) iOS can
+		// resume a backgrounded app with the event stream still looking open, so
+		// check on becoming visible too.
+		const catchUp = () => {
+			if (remoteGenerating || localBusy()) return;
+			void (async () => {
+				const generating = await isGeneratingRemotely(id);
+				if (conversation.id !== id || remoteGenerating || localBusy()) return;
+				if (generating === true) await followRemoteStream(id);
+				else if (generating === false && showsUnsettledReply()) await reloadLatest(id);
+			})().catch(() => {});
+		};
+		const onVisible = () => {
+			if (document.visibilityState === 'visible') catchUp();
+		};
+		const offResync = onServerEventResync(catchUp);
+		document.addEventListener('visibilitychange', onVisible);
+		return () => {
+			offEvent();
+			offResync();
+			document.removeEventListener('visibilitychange', onVisible);
+		};
 	});
 
 	let startedWhileBusy = false;
