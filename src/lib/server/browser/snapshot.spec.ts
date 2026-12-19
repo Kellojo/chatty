@@ -3,6 +3,7 @@ import {
 	checkWebUrl,
 	describeBrowserError,
 	findInSnapshot,
+	isBotCheck,
 	MASK,
 	redactSecrets,
 	trimSnapshot
@@ -96,5 +97,29 @@ describe('redactSecrets', () => {
 
 	it('changes nothing without secrets', () => {
 		expect(redactSecrets(page, [])).toBe(page);
+	});
+});
+
+describe('isBotCheck', () => {
+	it("spots Cloudflare's verification page", () => {
+		const page = [
+			'Page: Just a moment... — https://auth.uber.com/v2',
+			'',
+			'- heading "Performing security verification" [level=2] [ref=e6]'
+		].join('\n');
+		expect(isBotCheck(page)).toBe(true);
+	});
+
+	it('spots CAPTCHAs', () => {
+		expect(isBotCheck('- checkbox "I\'m not a robot" [ref=e3]')).toBe(true);
+		expect(
+			isBotCheck('- iframe "Widget containing a Cloudflare security challenge" [ref=e9]')
+		).toBe(true);
+		expect(isBotCheck('- generic: Verify you are human')).toBe(true);
+	});
+
+	it('leaves ordinary pages alone', () => {
+		const page = ['Page: Sign in — https://example.com/login', '', '- textbox "Email" [ref=e2]'];
+		expect(isBotCheck(page.join('\n'))).toBe(false);
 	});
 });

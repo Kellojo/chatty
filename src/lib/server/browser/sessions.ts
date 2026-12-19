@@ -452,7 +452,8 @@ export async function withSession<T>(
 			throw new BrowserUnavailableError('the browser was closed; open the page again');
 		if (session.controller) {
 			throw new BrowserUnavailableError(
-				'the user has taken control of the browser in the preview; wait until they hand it back'
+				'the user has taken control of the browser in the preview. Do not wait or retry: end ' +
+					'your turn and continue when the user tells you they handed control back'
 			);
 		}
 		session.agentCalls++;

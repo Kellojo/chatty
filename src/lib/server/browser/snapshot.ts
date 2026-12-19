@@ -23,6 +23,36 @@ export function trimSnapshot(snapshot: string, maxChars: number): string {
 	);
 }
 
+// Pages that only a person may get past: Cloudflare's verification, CAPTCHAs,
+// "press and hold" checks. Matched on the page header (title) and snapshot text.
+const BOT_CHECK = [
+	/Page: Just a moment\.\.\./i,
+	/Attention Required! \| Cloudflare/i,
+	/Performing security verification/i,
+	/Verify(ing)? you are (a )?human/i,
+	/Checking (if the site connection is secure|your browser)/i,
+	/challenges\.cloudflare\.com/i,
+	/Cloudflare security challenge/i,
+	/I'm not a robot/i,
+	/\b(re|h)captcha\b/i,
+	/Press (&|and) Hold/i
+];
+
+/** True when the page is a bot check (Cloudflare verification, CAPTCHA). */
+export function isBotCheck(page: string): boolean {
+	return BOT_CHECK.some((re) => re.test(page));
+}
+
+/**
+ * Added to the page when it's a bot check. Getting past one is the user's job:
+ * the model shouldn't try, and waiting doesn't help a headless browser.
+ */
+export const BOT_CHECK_NOTE =
+	'[This page is a bot check (CAPTCHA or security verification). Do not try to solve or get ' +
+	'around it, and do not keep waiting for it. End your turn and ask the user to press "Take ' +
+	'control" in the browser preview, complete the check there (and log in, if needed), then ' +
+	'hand control back and tell you to continue.]';
+
 export const MASK = '••••••••';
 
 /**

@@ -30,9 +30,11 @@ import {
 } from '../../browser/sessions.js';
 import {
 	ACTION_SNAPSHOT_MAX_CHARS,
+	BOT_CHECK_NOTE,
 	checkWebUrl,
 	describeBrowserError,
 	findInSnapshot,
+	isBotCheck,
 	SNAPSHOT_MAX_CHARS,
 	trimSnapshot
 } from '../../browser/snapshot.js';
@@ -67,6 +69,12 @@ async function snapshotOf(
 	return trimSnapshot(await pageSnapshot(tab.page, { ref, depth }), maxChars);
 }
 
+/** Header and snapshot as the model sees them, with a note when the page is a bot check. */
+function pageText(header: string, snap: string): string {
+	const page = `${header}\n\n${snap}`;
+	return isBotCheck(page) ? `${page}\n\n${BOT_CHECK_NOTE}` : page;
+}
+
 /** The page as the model sees it after a call: where it is, plus a snapshot. */
 async function pageResult(
 	session: BrowserSession,
@@ -79,7 +87,7 @@ async function pageResult(
 		(e) => `[No snapshot: ${describeBrowserError(e)}]`
 	);
 	return {
-		content: [{ type: 'text', text: `${lead}\n${header}\n\n${snap}` }],
+		content: [{ type: 'text', text: `${lead}\n${pageText(header, snap)}` }],
 		structuredContent: { tabId: tab.id, url: tab.page.url() }
 	};
 }
@@ -117,7 +125,10 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			description:
 				'Open a web page in a real browser (runs JavaScript, keeps cookies for this chat) and get ' +
 				'an accessibility snapshot with element refs for browser_click and browser_type. Use ' +
-				'fetch instead when you only need to read a page. The user can watch the browser live.',
+				'fetch instead when you only need to read a page. The user can watch the browser live ' +
+				'and take control of it: logins, 2FA and bot checks (CAPTCHA, Cloudflare) are theirs to ' +
+				'do. Ask them to press "Take control" in the browser preview, finish there and hand ' +
+				'control back; never ask for passwords in the chat.',
 			inputSchema: { url: z.string().min(1).max(4096).describe('http(s) URL') }
 		},
 		async ({ url }, extra) => {
@@ -152,7 +163,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				const header = await pageHeader(session, tab);
 				const snap = await snapshotOf(tab, SNAPSHOT_MAX_CHARS, target, depth);
 				return {
-					content: [{ type: 'text', text: `${header}\n\n${snap}` }],
+					content: [{ type: 'text', text: pageText(header, snap) }],
 					structuredContent: { tabId: tab.id }
 				};
 			})
