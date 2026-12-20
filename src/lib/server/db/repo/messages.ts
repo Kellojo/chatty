@@ -6,6 +6,7 @@ import { recordWidgetUsage } from './widget-usage.js';
 export interface PromptCharBreakdown {
 	system: number;
 	skills: number;
+	memory?: number;
 	tools: number;
 	messages: number;
 }

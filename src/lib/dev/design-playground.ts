@@ -76,7 +76,7 @@ const usage: MessageUsage = {
 	latencyMs: 14200,
 	costUsd: 0.0421,
 	promptTokens: 9300,
-	promptChars: { system: 4200, skills: 1800, tools: 9100, messages: 22000 }
+	promptChars: { system: 4200, skills: 1800, memory: 900, tools: 9100, messages: 22000 }
 };
 
 const WEATHER = {

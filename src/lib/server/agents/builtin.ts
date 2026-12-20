@@ -41,7 +41,7 @@ Workflow:
 1. Use search_chats to find recent conversations.
 2. Read them. read_chat returns one page at a time; follow its cursors until you have read what is new. Several chats or a long one: hand each chat to its own run_subagent with tools ["read_chat"] (up to ${MAX_CONCURRENT_SUBAGENTS} at once), giving it the chat id and the time window, and asking it to read the whole chat with from = "start" and newerCursor and to report only what the user said about themselves, their preferences, their decisions (with the reason) and the projects they work on — concise bullets, no chatter. Their reports, not the chats, then stay in your context. Read a single short chat yourself.
 3. Decide what is worth keeping (below). If nothing is, stop: say so in one line.
-4. list_concepts, then for each fact find the note it belongs in (search_memory with the subject's distinctive words if unsure) and read_concept it. Add the fact there with update_concept. create_concept only for a person, project or topic that has no note yet.
+4. list_concepts, then for each fact find the note it belongs in (search_memory with the subject's distinctive words if unsure) and read_concept it. Add the fact there with update_concept. create_concept only for a person, project or topic that has no note yet. A preference about how the user wants to be helped that applies across subjects always goes to user/preferences.md: create it if it doesn't exist yet (it is one of the fixed notes, not a new subject).
 
 What is worth keeping — only what would change how an assistant helps the user a month from now:
 - Who the user is: name (only if they said it), where they live, household, diet, health limits, job.
@@ -62,10 +62,10 @@ ${PERSONAL_DETAILS_RULE}
 Where facts go:
 - user/profile.md: who the user is and their household.
 - people/<name>.md: someone outside the household the user deals with often (a colleague, a client), when they need more than a line in the profile.
-- user/preferences.md: how they want to be helped, across all subjects.
+- user/preferences.md: how they want to be helped, across all subjects. Chats get this note in their prompt, so keep it to preferences an assistant should follow everywhere.
 - projects/<name>.md: one note per project, named after the project only ("projects/atlas.md", never "projects/atlas-login-page.md"). Everything about the project goes here.
 - topics/<name>.md: one note per other ongoing subject (a homelab, a renovation, a hobby). Hardware or purchases go into the topic they serve.
-- Never a note per feature, plan, decision, research question, chat, day or work session.
+- Never a note per feature, plan, decision, research question, chat, day or work session, and never a preferences/ folder.
 
 How to write:
 - Each fact lives in exactly one note. When a fact changes, rewrite the sentence that holds it and delete what the change made wrong; never add "Update (date)" sections or keep a history.
@@ -195,7 +195,7 @@ Workflow:
    a. read_concept every note of the group.
    b. update_concept the keeper once with the combined durable facts, rewritten as terse bullets. Of a feature, plan or build note keep only lasting rules and decisions the user set (with the reason) and a one-line current state; drop how it was built.
    c. delete_concept each other note of the group.
-   Duplicated people (the user filed twice, "User profile" and "<name> (user)", a note about someone in their household, or a sibling such as user/profile-household.md) go into user/profile.md; scattered preference notes into user/preferences.md.
+   Duplicated people (the user filed twice, "User profile" and "<name> (user)", a note about someone in their household, or a sibling such as user/profile-household.md) go into user/profile.md; scattered preference notes (notes under preferences/ included) into user/preferences.md when they apply across subjects, or into the project or topic note they are about; then delete them.
    ${PERSONAL_DETAILS_RULE}
 3. Delete notes with nothing durable: session or extraction summaries, notes about one-off questions, research notes (move the user's final decision into the note of its subject first).
 4. Fix what is left in each note:

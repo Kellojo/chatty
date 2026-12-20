@@ -10,7 +10,7 @@ import { createAgent, setAgentOverride } from '../db/repo/agents.js';
 import { createAgentRun, finishAgentRun } from '../db/repo/agent-runs.js';
 import { createConversation } from '../db/repo/conversations.js';
 import { CLEANUP_EVENT_INSTRUCTIONS } from './builtin.js';
-import { emitAgentEvent, handleServerEvent } from './events.js';
+import { emitAgentEvent, handleServerEvent, requestMemoryCleanup } from './events.js';
 import { trackMemoryRun } from './memory-runs.js';
 
 let db: Db;
@@ -698,5 +698,73 @@ describe('private conversations', () => {
 			const payload = JSON.parse(instructions.match(/Payload: (\{.*?\})\./)![1]);
 			expect(Object.keys(payload)).toEqual(['conversationId']);
 		}
+	});
+});
+
+describe('requestMemoryCleanup', () => {
+	function seedCleanup(every = 5) {
+		const extraction = createAgent(db, null, {
+			name: 'memory-extraction',
+			systemPrompt: 'x',
+			triggerType: 'event',
+			triggerConfig: { event: 'chat.created' }
+		});
+		const cleanup = createAgent(db, null, {
+			name: 'memory-cleanup',
+			systemPrompt: 'x',
+			triggerType: 'event',
+			triggerConfig: { event: 'memory.changed', every }
+		});
+		return { extraction, cleanup };
+	}
+
+	it('starts the cleanup right away, outside its every-Nth trigger', () => {
+		const { cleanup } = seedCleanup(5);
+		const runFn = vi.fn().mockResolvedValue(undefined);
+		expect(requestMemoryCleanup(db, 'u1', 'test', runFn)).toBe(true);
+		expect(runFn).toHaveBeenCalledWith(cleanup.id, 'u1', CLEANUP_EVENT_INSTRUCTIONS);
+	});
+
+	it('does nothing when the cleanup agent is missing or disabled for the user', () => {
+		const runFn = vi.fn().mockResolvedValue(undefined);
+		expect(requestMemoryCleanup(db, 'u1', 'test', runFn)).toBe(false);
+		const { cleanup } = seedCleanup();
+		setAgentOverride(db, 'u1', cleanup.id, false);
+		expect(requestMemoryCleanup(db, 'u1', 'test', runFn)).toBe(false);
+		expect(runFn).not.toHaveBeenCalled();
+	});
+
+	it("queues behind the user's extraction and starts once it ends", () => {
+		const { extraction, cleanup } = seedCleanup();
+		const run = createAgentRun(db, { agentId: extraction.id, userId: 'u1', trigger: 'manual' });
+		const runFn = vi.fn().mockResolvedValue(undefined);
+		expect(requestMemoryCleanup(db, 'u1', 'test', runFn)).toBe(true);
+		expect(runFn).not.toHaveBeenCalled();
+
+		finishAgentRun(db, run.id, 'success');
+		handleServerEvent(
+			'u1',
+			{ type: 'agent.run.finished', agentId: extraction.id, runId: run.id, status: 'success' },
+			db,
+			runFn
+		);
+		expect(runFn).toHaveBeenCalledWith(cleanup.id, 'u1', CLEANUP_EVENT_INSTRUCTIONS);
+	});
+
+	it('drops a queued request when the agent is disabled before it drains', () => {
+		const { extraction, cleanup } = seedCleanup();
+		const run = createAgentRun(db, { agentId: extraction.id, userId: 'u1', trigger: 'manual' });
+		const runFn = vi.fn().mockResolvedValue(undefined);
+		expect(requestMemoryCleanup(db, 'u1', 'test', runFn)).toBe(true);
+		setAgentOverride(db, 'u1', cleanup.id, false);
+
+		finishAgentRun(db, run.id, 'success');
+		handleServerEvent(
+			'u1',
+			{ type: 'agent.run.finished', agentId: extraction.id, runId: run.id, status: 'success' },
+			db,
+			runFn
+		);
+		expect(runFn).not.toHaveBeenCalled();
 	});
 });

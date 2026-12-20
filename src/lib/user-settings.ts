@@ -95,6 +95,11 @@ export interface UserSettings {
 	 */
 	strictMemoryPrivacy: boolean;
 	/**
+	 * Chats get the learned preferences note from memory (user/preferences.md)
+	 * in their system prompt, when memory is on for them.
+	 */
+	learnedPreferencesInPrompt: boolean;
+	/**
 	 * New chats start private (only while private data is on and a provider
 	 * is trusted with it). Coding tasks are never private.
 	 */
@@ -118,6 +123,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
 	pushTriggers: DEFAULT_NOTIFICATION_TRIGGERS,
 	speechVolume: 1,
 	strictMemoryPrivacy: false,
+	learnedPreferencesInPrompt: true,
 	privateByDefault: false,
 	trustedImageHosts: []
 };

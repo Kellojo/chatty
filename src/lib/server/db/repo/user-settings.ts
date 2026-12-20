@@ -82,6 +82,10 @@ function parseStrictMemoryPrivacy(value: unknown): boolean {
 	return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.strictMemoryPrivacy;
 }
 
+function parseLearnedPreferencesInPrompt(value: unknown): boolean {
+	return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.learnedPreferencesInPrompt;
+}
+
 function parsePrivateByDefault(value: unknown): boolean {
 	return typeof value === 'boolean' ? value : DEFAULT_USER_SETTINGS.privateByDefault;
 }
@@ -141,6 +145,13 @@ export function getFavoriteModels(db: Db, userId: string): string[] {
  */
 export function getStrictMemoryPrivacy(db: Db, userId: string): boolean {
 	return parseStrictMemoryPrivacy(getUserSetting<unknown>(db, userId, 'strictMemoryPrivacy'));
+}
+
+/** Chats get the learned preferences note in their system prompt. */
+export function getLearnedPreferencesInPrompt(db: Db, userId: string): boolean {
+	return parseLearnedPreferencesInPrompt(
+		getUserSetting<unknown>(db, userId, 'learnedPreferencesInPrompt')
+	);
 }
 
 /** New chats start private (the caller checks that private data is on and available). */
@@ -217,9 +228,44 @@ export function getUserSettings(db: Db, userId: string): UserSettings {
 		pushTriggers: readTriggers(stored.get('pushTriggers'), notificationTriggers),
 		speechVolume: parseSpeechVolume(stored.get('speechVolume')),
 		strictMemoryPrivacy: parseStrictMemoryPrivacy(stored.get('strictMemoryPrivacy')),
+		learnedPreferencesInPrompt: parseLearnedPreferencesInPrompt(
+			stored.get('learnedPreferencesInPrompt')
+		),
 		privateByDefault: parsePrivateByDefault(stored.get('privateByDefault')),
 		trustedImageHosts: parseTrustedImageHosts(stored.get('trustedImageHosts'))
 	};
+}
+
+// ── Legacy preferences cleanup ─────────────────────────────────────────────
+// Server-only bookkeeping for folding the older `preferences/` memory folder
+// into user/preferences.md (memory/legacyPreferences.ts). Kept out of
+// `UserSettings` and the generic settings PUT.
+
+const LEGACY_PREFERENCES_KEY = 'legacyPreferencesCleanup';
+
+export interface LegacyPreferencesCleanupState {
+	/** When the first cleanup was requested; successful runs from then on count as attempts. */
+	firstRequestedAt: number;
+	lastRequestedAt: number;
+}
+
+export function getLegacyPreferencesCleanup(
+	db: Db,
+	userId: string
+): LegacyPreferencesCleanupState | null {
+	const value = getUserSetting<unknown>(db, userId, LEGACY_PREFERENCES_KEY);
+	if (!value || typeof value !== 'object') return null;
+	const { firstRequestedAt, lastRequestedAt } = value as Record<string, unknown>;
+	if (typeof firstRequestedAt !== 'number' || typeof lastRequestedAt !== 'number') return null;
+	return { firstRequestedAt, lastRequestedAt };
+}
+
+export function setLegacyPreferencesCleanup(
+	db: Db,
+	userId: string,
+	state: LegacyPreferencesCleanupState
+): void {
+	setUserSetting(db, userId, LEGACY_PREFERENCES_KEY, state);
 }
 
 // ── Onboarding ──────────────────────────────────────────────────────────────

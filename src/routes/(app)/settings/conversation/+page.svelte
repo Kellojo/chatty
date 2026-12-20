@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { Switch } from '$lib/components/ui/switch/index.js';
 	import { guardUnsavedChanges } from '$lib/components/app/settings/unsaved-changes.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
@@ -29,6 +33,7 @@
 		codingSuggestions?: string[];
 		globalInstructions?: string;
 		speechVolume?: number;
+		learnedPreferencesInPrompt?: boolean;
 	}) {
 		const res = await fetch('/api/user/settings', {
 			method: 'PUT',
@@ -54,6 +59,21 @@
 			toast.error(e instanceof Error ? e.message : 'Failed to save instructions');
 		} finally {
 			instructionsBusy = false;
+		}
+	}
+
+	let learnedPending = $state<boolean | null>(null);
+	const learnedOn = $derived(learnedPending ?? data.settings.learnedPreferencesInPrompt);
+
+	async function setLearned(value: boolean) {
+		learnedPending = value;
+		try {
+			await putSettings({ learnedPreferencesInPrompt: value });
+			await invalidateAll().catch(() => undefined);
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : 'Failed to save the setting');
+		} finally {
+			if (learnedPending === value) learnedPending = null;
 		}
 	}
 
@@ -128,6 +148,52 @@
 		<Button size="sm" onclick={saveInstructions} disabled={instructionsBusy || !instructionsDirty}>
 			{instructionsBusy ? 'Saving…' : 'Save'}
 		</Button>
+	</div>
+</SettingsSection>
+
+<SettingsSection
+	title="Learned preferences"
+	description="How you like to be helped, as memory learned it from your chats. Added to every chat that uses memory; your instructions above win when they disagree."
+>
+	<SettingsRow
+		label="Add learned preferences to chats"
+		for="pref-learned-preferences"
+		description="Sent to every chat model, including external ones. Strict memory privacy keeps it from models that can't process private data."
+	>
+		<Switch id="pref-learned-preferences" checked={learnedOn} onCheckedChange={setLearned} />
+	</SettingsRow>
+	<div class="flex flex-col gap-2 border-t border-border/60 pt-4 text-sm">
+		{#if data.learnedPreferences}
+			<details class="group">
+				<summary
+					class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm py-1 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+				>
+					<ChevronRightIcon class="size-4 transition-transform group-open:rotate-90" />
+					What chats get ({data.learnedPreferences.length.toLocaleString('en-US')} characters)
+				</summary>
+				<pre
+					class="mt-2 max-h-80 overflow-auto rounded-lg bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-foreground">{data.learnedPreferences}</pre>
+			</details>
+		{:else}
+			<p class="text-muted-foreground">
+				Nothing to add yet: memory has no shared preferences note. It appears once memory learns how
+				you like to be helped.
+			</p>
+		{/if}
+		{#if data.legacyPreferenceNotes > 0}
+			<p class="text-muted-foreground">
+				{data.legacyPreferenceNotes} older preference note{data.legacyPreferenceNotes === 1
+					? ' is'
+					: 's are'} kept apart under preferences/ and not added yet. Memory cleanup folds them in over
+				the next days.
+			</p>
+		{/if}
+		<a
+			href={resolve('/memory')}
+			class="w-fit text-muted-foreground underline underline-offset-4 hover:text-foreground"
+		>
+			View or edit in Memory
+		</a>
 	</div>
 </SettingsSection>
 

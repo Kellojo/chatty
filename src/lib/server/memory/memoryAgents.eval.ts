@@ -242,6 +242,13 @@ function check(result: CaseResult): void {
 			'private notes outside user/ and people/'
 		)
 		.toEqual([]);
+	// Chats only get user/preferences.md: the older preferences/ folder must be folded into it.
+	expect
+		.soft(
+			result.notes.filter((n) => n.path.startsWith('preferences/')).map((n) => n.path),
+			'notes left under preferences/'
+		)
+		.toEqual([]);
 	expect
 		.soft(
 			result.runs.filter((r) => r.status !== 'success').map((r) => r.agent),

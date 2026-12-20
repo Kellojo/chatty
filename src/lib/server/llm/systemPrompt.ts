@@ -25,6 +25,8 @@ export interface SystemPromptOptions {
 	today?: Date;
 	// The canvas section (boards/prompt.ts), when the conversation has a board.
 	board?: string;
+	// The learned preferences section (memory/preferencesPrompt.ts), when the turn gets it.
+	learnedPreferences?: string;
 }
 
 /** "Today is Saturday, 21 November 2026 (Europe/Berlin)." in the server's zone. */
@@ -47,6 +49,8 @@ export interface SystemPromptParts {
 	skills: string;
 	/** How to use the conversation's canvas; empty without a board. Goes after the tools section. */
 	board: string;
+	/** Learned preferences from memory; empty when the turn doesn't get them. */
+	memory: string;
 	/** Global instructions + per-turn note. */
 	system: string;
 }
@@ -86,6 +90,7 @@ export async function buildSystemPromptParts(
 		widgets: opts.includeWidgets === false ? '' : openuiPrompt(opts.toolNames),
 		skills,
 		board: opts.board ?? '',
+		memory: opts.learnedPreferences ?? '',
 		system
 	};
 }
@@ -98,6 +103,7 @@ export async function buildSystemPrompt(
 	const sections = [parts.base, parts.widgets];
 	if (parts.skills) sections.push(parts.skills);
 	if (parts.board) sections.push(parts.board);
+	if (parts.memory) sections.push(parts.memory);
 	if (parts.system) sections.push(parts.system);
 	return sections.join('\n\n');
 }

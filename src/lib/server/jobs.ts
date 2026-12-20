@@ -25,6 +25,7 @@ import {
 } from './db/repo/conversations.js';
 import { publishServerEvent } from './events/bus.js';
 import { createLogger } from './logger.js';
+import { requestLegacyPreferencesCleanups } from './memory/legacyPreferences.js';
 import { queueThreadStatePush } from './t3/thread-state.js';
 import {
 	attachmentFileMtime,
@@ -155,6 +156,8 @@ export function pruneAgentRunChats(
 }
 
 export async function runDailyJobs(db: Db = getDb()): Promise<void> {
+	// First and self-contained (it never throws): the steps below aren't guarded.
+	await requestLegacyPreferencesCleanups(db);
 	expireAgentQuestions(db);
 	pruneAgentRunChats(db);
 	purgeExpiredOAuth(db);

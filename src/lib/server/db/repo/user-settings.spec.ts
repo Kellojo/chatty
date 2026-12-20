@@ -46,6 +46,7 @@ describe('user-settings repo', () => {
 			},
 			speechVolume: 1,
 			strictMemoryPrivacy: false,
+			learnedPreferencesInPrompt: true,
 			privateByDefault: false,
 			trustedImageHosts: []
 		});
@@ -68,6 +69,7 @@ describe('user-settings repo', () => {
 		repo.setUserSetting(db, 'u1', 'speechVolume', 0.4);
 		repo.setUserSetting(db, 'u1', 'strictMemoryPrivacy', true);
 		repo.setUserSetting(db, 'u1', 'privateByDefault', true);
+		repo.setUserSetting(db, 'u1', 'learnedPreferencesInPrompt', false);
 		seedUser(db, 'u2');
 		repo.setUserSetting(db, 'u2', 'theme', 'light');
 
@@ -84,11 +86,13 @@ describe('user-settings repo', () => {
 			pushTriggers: repo.getPushTriggers(db, 'u1'),
 			speechVolume: 0.4,
 			strictMemoryPrivacy: repo.getStrictMemoryPrivacy(db, 'u1'),
+			learnedPreferencesInPrompt: repo.getLearnedPreferencesInPrompt(db, 'u1'),
 			privateByDefault: repo.getPrivateByDefault(db, 'u1'),
 			trustedImageHosts: repo.getTrustedImageHosts(db, 'u1')
 		});
 		expect(settings.strictMemoryPrivacy).toBe(true);
 		expect(settings.privateByDefault).toBe(true);
+		expect(settings.learnedPreferencesInPrompt).toBe(false);
 		expect(settings).toMatchObject({
 			theme: 'dark',
 			suggestions: ['a'],

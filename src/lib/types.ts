@@ -566,6 +566,8 @@ export interface PromptCharBreakdown {
 	system: number;
 	/** Bound skill bodies + the available-skills index. */
 	skills: number;
+	/** Learned preferences from memory. Absent on older rows. */
+	memory?: number;
 	/** Serialized tool definitions (MCP + builtin). */
 	tools: number;
 	/** Conversation history (messages, tool results, attachments). */

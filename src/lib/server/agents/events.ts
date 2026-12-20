@@ -193,7 +193,7 @@ function isBuiltinCleanup(agent: Pick<AgentRow, 'user_id' | 'name'>): boolean {
 	return agent.user_id === null && agent.name === MEMORY_CLEANUP_AGENT;
 }
 
-function builtinAgentId(db: Db, name: string): string | undefined {
+export function builtinAgentId(db: Db, name: string): string | undefined {
 	const row = db.prepare('SELECT id FROM agents WHERE name = ? AND user_id IS NULL').get(name) as
 		{ id: string } | undefined;
 	return row?.id;
@@ -401,6 +401,50 @@ export async function emitAgentEvent(
 			event,
 			error: e instanceof Error ? e.message : String(e)
 		});
+	}
+}
+
+/**
+ * Asks the built-in memory cleanup to review one user's bundle now, outside
+ * its "every Nth memory change" trigger (e.g. to tidy a legacy layout). It
+ * goes through the same queue as event runs, so it waits for extraction and
+ * never overlaps another memory run for the user. False when nothing was
+ * started or queued: the agent is missing, disabled for the user, or over its
+ * trigger limit.
+ */
+export function requestMemoryCleanup(
+	db: Db,
+	userId: string,
+	reason: string,
+	run: RunFn = defaultRun
+): boolean {
+	try {
+		const agentId = builtinAgentId(db, MEMORY_CLEANUP_AGENT);
+		const agent = agentId ? getAgent(db, agentId) : undefined;
+		if (!agent || agent.trigger_type !== 'event' || !enabledFor(db, agent, userId)) return false;
+		// Last: it records a trigger, so nothing refused above spends one.
+		if (overTriggerLimit(agent.id, userId)) return false;
+		// Not counted toward `every`: the request stands on its own.
+		const occurrence: Occurrence = {
+			event: 'memory.changed',
+			count: 0,
+			payloadJson: JSON.stringify({ reason }),
+			private: false
+		};
+		const queued = pending.get(agent.id)?.get(userId);
+		if (isBusy(db, agent.id) || queued || waitingOnOther(db, agent, userId)) {
+			enqueue(agent.id, userId, occurrence);
+			drainAgent(agent.id, db, run);
+			return true;
+		}
+		dispatch(db, agent.id, userId, instructionsFor(agent, [occurrence]), run);
+		return true;
+	} catch (e) {
+		log.error('Failed to request a memory cleanup', {
+			userId,
+			error: e instanceof Error ? e.message : String(e)
+		});
+		return false;
 	}
 }
 

@@ -143,7 +143,7 @@
 		<SettingsRow
 			label="Strict memory privacy"
 			for="pref-strict-memory"
-			description="Models that can't process private data get nothing from memory or past chats, not even a count of hidden items."
+			description="Models that can't process private data get nothing from memory or past chats (learned preferences included), not even a count of hidden items."
 		>
 			<Switch id="pref-strict-memory" checked={strict} onCheckedChange={setStrict} />
 		</SettingsRow>

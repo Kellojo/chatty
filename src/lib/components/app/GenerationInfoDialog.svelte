@@ -29,13 +29,16 @@
 	const shares = $derived.by((): PromptShare[] | null => {
 		const chars = usage.promptChars;
 		if (!chars) return null;
-		const total = chars.system + chars.skills + chars.tools + chars.messages;
+		// Older rows have no memory share.
+		const memory = chars.memory ?? 0;
+		const total = chars.system + chars.skills + memory + chars.tools + chars.messages;
 		if (total <= 0) return null;
 		const list = [
 			{ label: 'Messages', color: 'bg-chart-1', fraction: chars.messages / total },
 			{ label: 'Tools', color: 'bg-chart-2', fraction: chars.tools / total },
 			{ label: 'Skills', color: 'bg-chart-3', fraction: chars.skills / total },
-			{ label: 'System', color: 'bg-chart-4', fraction: chars.system / total }
+			{ label: 'System', color: 'bg-chart-4', fraction: chars.system / total },
+			{ label: 'Memory', color: 'bg-chart-5', fraction: memory / total }
 		]
 			.filter((s) => s.fraction > 0)
 			.sort((a, b) => b.fraction - a.fraction);

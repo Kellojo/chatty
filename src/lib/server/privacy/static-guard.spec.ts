@@ -133,6 +133,8 @@ const PRIVACY_FLAG_READERS: Record<string, string> = {
 	'lib/server/db/repo/conversations.ts':
 		'public searches leave out chats whose check is running (inFlightChatChecks)',
 	'lib/server/agents/builtin.ts': 'which memory pass ran last; a late flip only moves the window',
+	'lib/server/memory/legacyPreferences.ts':
+		'counts finished cleanup runs, whose pass chats are private from creation',
 	'lib/server/t3/thread-state.ts': 'coding chats only, which are never checked',
 	'lib/server/chat/export.ts': "the user's own download"
 };

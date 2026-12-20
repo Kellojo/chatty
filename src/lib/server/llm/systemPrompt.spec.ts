@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationRow } from '../db/repo/conversations.js';
-import { BASE_PROMPT, buildSystemPrompt, todayLine } from './systemPrompt.js';
+import {
+	BASE_PROMPT,
+	buildSystemPrompt,
+	buildSystemPromptParts,
+	todayLine
+} from './systemPrompt.js';
 import { openuiPrompt } from './openui.js';
 
 // Without tool names only the always-on widgets are listed.
@@ -89,6 +94,30 @@ describe('todayLine', () => {
 	it('teaches only the core interactive UI', () => {
 		expect(basePrompt).toContain(openuiPrompt());
 		expect(basePrompt).not.toContain('@GroupBy(');
+	});
+});
+
+describe('learned preferences section', () => {
+	it('goes after the board and before the global instructions, only when given', async () => {
+		const conv = makeConv();
+		const prompt = await buildSystemPrompt(conv, {
+			globalInstructions: 'Be brief.',
+			board: '## Canvas',
+			learnedPreferences: '## Learned preferences'
+		});
+		expect(prompt).toBe(`${basePrompt}\n\n## Canvas\n\n## Learned preferences\n\nBe brief.`);
+		expect(await buildSystemPrompt(conv, { globalInstructions: 'Be brief.' })).toBe(
+			`${basePrompt}\n\nBe brief.`
+		);
+	});
+
+	it('is its own part, not counted in the system part', async () => {
+		const parts = await buildSystemPromptParts(makeConv(), {
+			globalInstructions: 'Be brief.',
+			learnedPreferences: '## Learned preferences'
+		});
+		expect(parts.memory).toBe('## Learned preferences');
+		expect(parts.system).toBe('Be brief.');
 	});
 });
 

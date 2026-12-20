@@ -103,13 +103,22 @@ import { getProvider } from '../db/repo/providers.js';
 import { createProxyRequest, finalizeProxyRequest } from '../db/repo/proxy-requests.js';
 import { addTiming, NO_TIMING, stepTiming, type InferenceTiming } from '../llm/inferenceTiming.js';
 import { cacheTokens, computeUsageCostUsd } from '../proxy/pricing.js';
-import { getGlobalInstructions } from '../db/repo/user-settings.js';
+import {
+	getGlobalInstructions,
+	getLearnedPreferencesInPrompt,
+	getStrictMemoryPrivacy
+} from '../db/repo/user-settings.js';
 import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
 import { recordSkillInvocation } from '../db/repo/skill-invocations.js';
 import { resolveModel, ModelUnavailableError } from '../llm/registry.js';
 import { isRetryableModelError, resolveRefTargets } from '../llm/mapped.js';
 import { buildSystemPromptParts } from '../llm/systemPrompt.js';
+import {
+	learnedPreferencesBody,
+	learnedPreferencesSection,
+	shouldInjectPreferences
+} from '../memory/preferencesPrompt.js';
 import { pruneBrowserSnapshots } from '../browser/history.js';
 import {
 	estimateMessagesChars,
@@ -1245,10 +1254,22 @@ export async function runChatTurn(
 				});
 			}
 		}
+		// Same gate as the instructions, so memory agents never distill their own
+		// note; the trust is the one the turn's tools got.
+		const learnedPreferences = shouldInjectPreferences({
+			visibleChat,
+			memoryEnabled: conversation.memory_enabled === 1,
+			settingEnabled: getLearnedPreferencesInPrompt(db, userId),
+			strictMemoryPrivacy: getStrictMemoryPrivacy(db, userId),
+			trust: turn.trust
+		})
+			? learnedPreferencesSection(await learnedPreferencesBody(userId))
+			: '';
 		promptParts = await buildSystemPromptParts(conversation, {
 			// Hidden agent runs get neither: nobody renders widgets there, and the
 			// user's instructions would leak into what memory agents distill.
 			globalInstructions: visibleChat ? getGlobalInstructions(db, userId) : '',
+			learnedPreferences,
 			includeWidgets: visibleChat,
 			userId,
 			boundSkillNames,
@@ -1267,6 +1288,7 @@ export async function runChatTurn(
 			promptParts.skills,
 			toolsSection,
 			promptParts.board,
+			promptParts.memory,
 			promptParts.system,
 			run?.header ?? ''
 		]
@@ -1597,6 +1619,7 @@ export async function runChatTurn(
 								promptParts.board.length +
 								promptParts.system.length,
 							skills: promptParts.skills.length,
+							memory: promptParts.memory.length,
 							tools: estimateToolChars(toolSearch.promptTools()) + toolsSection.length,
 							messages: estimateMessagesChars(history) + estimateStepsChars(earlierSteps)
 						}

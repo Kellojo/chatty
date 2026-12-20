@@ -53,6 +53,7 @@ const putSchema = z
 		pushTriggers: triggerPatch.optional(),
 		speechVolume: z.number().min(0).max(1).optional(),
 		privateByDefault: z.boolean().optional(),
+		learnedPreferencesInPrompt: z.boolean().optional(),
 		trustedImageHosts: z
 			.array(
 				z
@@ -76,6 +77,7 @@ const putSchema = z
 			data.pushTriggers !== undefined ||
 			data.speechVolume !== undefined ||
 			data.privateByDefault !== undefined ||
+			data.learnedPreferencesInPrompt !== undefined ||
 			data.trustedImageHosts !== undefined,
 		{ message: 'Nothing to update' }
 	);
@@ -106,6 +108,14 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	}
 	if (parsed.data.privateByDefault !== undefined) {
 		setUserSetting(db, user.id, 'privateByDefault', parsed.data.privateByDefault);
+	}
+	if (parsed.data.learnedPreferencesInPrompt !== undefined) {
+		setUserSetting(
+			db,
+			user.id,
+			'learnedPreferencesInPrompt',
+			parsed.data.learnedPreferencesInPrompt
+		);
 	}
 	if (parsed.data.trustedImageHosts !== undefined) {
 		const hosts = parsed.data.trustedImageHosts.map((h) => normalizeImageHost(h)!);
