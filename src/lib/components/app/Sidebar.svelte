@@ -1102,7 +1102,7 @@
 	function railClass(current: boolean) {
 		return `relative flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
 			current
-				? 'bg-accent font-semibold text-foreground dark:bg-foreground/10'
+				? 'bg-foreground/10 font-semibold text-foreground dark:bg-foreground/15'
 				: 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
 		}`;
 	}
@@ -1548,7 +1548,7 @@
 			class="mb-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			title="Chatty v{version} · GitHub repository"
 		>
-			{@render brandMark('size-7')}
+			{@render brandMark('size-6')}
 			<span class="sr-only">Chatty v{version} on GitHub</span>
 		</a>
 		<!-- All chats, the new one included: a new chat starts from the Inbox panel's header. -->
@@ -1631,6 +1631,8 @@
 			{/if}
 		</a>
 		<div class="flex-1"></div>
+		<!-- Keys and Settings are about the app, not places to work in. -->
+		<div class="mb-1 h-px w-8 bg-border" aria-hidden="true"></div>
 		<!-- Touch screens have no keyboard to use them with. -->
 		<button
 			type="button"
@@ -1654,7 +1656,7 @@
 				<UserAvatar
 					name={user.name}
 					image={user.image}
-					class="size-6 text-[10px] text-foreground ring-1 ring-border"
+					class="size-7 text-[11px] text-foreground ring-1 ring-border"
 				/>
 			</span>
 			Settings
@@ -1766,7 +1768,8 @@
 				{/if}
 			</Button>
 		</div>
-		{#if !searchResults}
+		<!-- Only once there's something to narrow to: a lone "All" chip filters nothing. -->
+		{#if !searchResults && (filter !== 'all' || filterCounts.unread > 0 || filterCounts.later > 0)}
 			<!-- Phones: each chip keeps a 44px tap target around its 36px pill. -->
 			<div
 				class="flex shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto px-3 pb-2 pointer-coarse:gap-1.5 pointer-coarse:pb-1"
@@ -1932,7 +1935,7 @@
 							: filter === 'later'
 								? 'Nothing snoozed. Snooze a chat from its menu to bring it back later.'
 								: settledCount > 0 || shownSnoozed.length > 0
-									? 'No active conversations.'
+									? 'All caught up.'
 									: 'No conversations yet.'}
 				</p>
 			{/each}

@@ -5,26 +5,18 @@
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import CalendarClockIcon from '@lucide/svelte/icons/calendar-clock';
-	import CodeXmlIcon from '@lucide/svelte/icons/code-xml';
 	import HandIcon from '@lucide/svelte/icons/hand';
-	import HistoryIcon from '@lucide/svelte/icons/history';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
 	import PlayIcon from '@lucide/svelte/icons/play';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import WebhookIcon from '@lucide/svelte/icons/webhook';
 	import ZapIcon from '@lucide/svelte/icons/zap';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import EnabledSwitch from '$lib/components/app/EnabledSwitch.svelte';
 	import { agentDisplayName } from '$lib/agent-labels.js';
-	import {
-		agentHue,
-		nextRunPhrase,
-		scheduleNamesTime,
-		triggerSentence
-	} from '$lib/agent-display.js';
+	import { nextRunPhrase, scheduleNamesTime, triggerSentence } from '$lib/agent-display.js';
 	import { formatDateTime } from '$lib/datetime.js';
 	import { cn } from '$lib/utils.js';
 	import type { TimeFormat } from '$lib/user-settings.js';
@@ -63,9 +55,6 @@
 	const display = $derived(agentDisplayName(agent.name));
 	const builtin = $derived(agent.userId === null);
 	const persona = $derived(agent.triggerType === 'persona');
-	const AvatarIcon = $derived(
-		agent.codingTarget ? CodeXmlIcon : persona ? MessageCircleIcon : BotIcon
-	);
 	const TriggerIcon = $derived(TRIGGER_ICONS[agent.triggerType] ?? HandIcon);
 	const facts = $derived({
 		triggerType: agent.triggerType,
@@ -115,10 +104,9 @@
 		{
 			key: 'setup',
 			label: 'Setup',
-			icon: SlidersHorizontalIcon,
 			href: resolve(`/agents/${agent.id}`)
 		},
-		{ key: 'runs', label: 'Runs', icon: HistoryIcon, href: resolve(`/agents/${agent.id}/runs`) }
+		{ key: 'runs', label: 'Runs', href: resolve(`/agents/${agent.id}/runs`) }
 	]);
 
 	async function runNow() {
@@ -153,17 +141,8 @@
 
 	<!-- Identity on the left; run and on/off on the right (under it on phones). -->
 	<div class="-mt-3 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-		<div class="flex min-w-0 items-start gap-4">
-			<div
-				class={cn(
-					'flex size-14 shrink-0 items-center justify-center rounded-2xl ring-1 ring-inset',
-					agentHue(agent.id),
-					!agent.enabled && !persona && 'opacity-60 grayscale'
-				)}
-				aria-hidden="true"
-			>
-				<AvatarIcon class="size-6" />
-			</div>
+		<!-- No icon tile, like the agent cards: the name leads. -->
+		<div class="flex min-w-0 items-start">
 			<div class="flex min-w-0 flex-col gap-1.5">
 				<div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
 					<h1 class="min-w-0 truncate text-xl leading-7 font-semibold" title={agent.name}>
@@ -264,7 +243,6 @@
 							: 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
 					)}
 				>
-					<tab.icon class="size-4" aria-hidden="true" />
 					{tab.label}
 				</a>
 				<!-- eslint-enable svelte/no-navigation-without-resolve -->

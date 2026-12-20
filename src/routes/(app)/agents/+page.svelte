@@ -228,7 +228,7 @@
 			{#if section.agents.length > 0 || section.title === 'Your agents'}
 				{@const headingId = `agents-${section.title.toLowerCase().replace(/\W+/g, '-')}`}
 				<section class="flex flex-col gap-3" aria-labelledby={headingId}>
-					<div class="flex flex-col gap-0.5 px-1">
+					<div class="flex flex-col gap-0.5">
 						<h2 id={headingId} class="flex items-center gap-2 text-base font-semibold">
 							{section.title}
 							{#if section.agents.length > 0}
@@ -242,7 +242,7 @@
 						{/if}
 					</div>
 					{#if section.agents.length === 0}
-						<div class="rounded-2xl border border-dashed border-border">
+						<div class="rounded-2xl border border-border/70 bg-card">
 							<EmptyState
 								compact
 								icon={BotIcon}
@@ -301,8 +301,7 @@
 						data-card-link
 						title={agent.name}
 						class={cn(
-							'truncate rounded-sm text-base leading-6 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[""]',
-							!agent.enabled && 'text-foreground/75'
+							'truncate rounded-sm text-base leading-6 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[""]'
 						)}>{display}</a
 					>
 					<div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -323,7 +322,9 @@
 			</div>
 
 			{#if blurb}
-				<p class="line-clamp-2 text-sm text-pretty text-muted-foreground" title={blurb}>{blurb}</p>
+				<p class="line-clamp-2 min-h-10 text-sm text-pretty text-muted-foreground" title={blurb}>
+					{blurb}
+				</p>
 			{/if}
 
 			{#if failure}
@@ -347,15 +348,10 @@
 						aria-hidden="true"
 					/>
 					<span class="min-w-0">
-						<span class={cn('font-medium', !agent.enabled && 'text-foreground/80')}
-							>{triggerSentence(triggerFacts(agent), data.timeFormat)}</span
-						>
+						<span class="font-medium">{triggerSentence(triggerFacts(agent), data.timeFormat)}</span>
 						{#if when}
 							<span
-								class={cn(
-									'block tabular-nums',
-									agent.enabled ? 'text-muted-foreground' : 'text-foreground/60'
-								)}
+								class={cn('block tabular-nums', 'text-muted-foreground')}
 								title={agent.enabled && agent.nextRunAt
 									? formatDateTime(agent.nextRunAt, data.timeFormat)
 									: undefined}>{when}</span

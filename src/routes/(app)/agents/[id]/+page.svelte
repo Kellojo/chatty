@@ -18,23 +18,13 @@
 		<div class="flex w-full max-w-4xl flex-col gap-6">
 			<AgentHeader agent={data.agent} active="setup" timeFormat={data.timeFormat} />
 			{#if builtin}
-				<div
-					class="flex items-start gap-3 rounded-2xl border border-border/70 bg-muted/40 px-4 py-3 text-sm"
+				<!-- The header's Built-in badge names it; this says what that means here. -->
+				<p
+					class="flex items-start gap-2.5 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-pretty text-muted-foreground"
 				>
-					<span
-						class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground ring-1 ring-border/70"
-						aria-hidden="true"
-					>
-						<LockIcon class="size-4" />
-					</span>
-					<div class="flex min-w-0 flex-col gap-0.5">
-						<p class="font-medium">Built-in agent</p>
-						<p class="text-pretty text-muted-foreground">
-							It ships with Chatty, so its setup is read-only. You can still switch it on or off and
-							run it.
-						</p>
-					</div>
-				</div>
+					<LockIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+					It ships with Chatty, so its setup is read-only. You can still switch it on or off and run it.
+				</p>
 			{/if}
 			<!-- Keyed so switching between agents starts the form over. -->
 			{#key `${data.agent.id}:${resets}`}

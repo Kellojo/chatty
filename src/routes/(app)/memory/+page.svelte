@@ -846,7 +846,6 @@
 						: 'border-transparent text-muted-foreground hover:text-foreground'}"
 					onclick={() => setTab(tab.value)}
 				>
-					{#if tab.value === 'map'}<NetworkIcon class="size-3.5" />{/if}
 					{tab.label}
 				</button>
 			{/each}

@@ -21,7 +21,6 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
-	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import SkillUsageDialog from '$lib/components/app/skills/SkillUsageDialog.svelte';
 	import SkillUsageStats from '$lib/components/app/skills/SkillUsageStats.svelte';
 	import { plural } from '$lib/components/app/skills/skill-usage.js';
@@ -389,23 +388,32 @@
 			{/snippet}
 		</PageHeader>
 
-		<Tabs.Root
-			value={activeTab}
-			onValueChange={(value) => navigate({ tab: value === 'statistics' ? 'statistics' : 'skills' })}
-			class="gap-6"
+		<!-- The same underlined tabs as Memory, Usage and an agent's page. -->
+		<div
+			class="-mx-4 -mb-2 flex gap-1 border-b px-4 md:mx-0 md:px-0"
+			role="group"
+			aria-label="Skills view"
 		>
-			<Tabs.List class="self-start">
-				<Tabs.Trigger value="skills"
-					><SparklesIcon class="size-4" aria-hidden="true" />Skills</Tabs.Trigger
+			{#each [{ value: 'skills', label: 'Skills' }, { value: 'statistics', label: 'Statistics' }] as const as tab (tab.value)}
+				{@const active = activeTab === tab.value}
+				<button
+					type="button"
+					aria-pressed={active}
+					class="flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors md:py-2 {active
+						? 'border-foreground font-medium text-foreground'
+						: 'border-transparent text-muted-foreground hover:text-foreground'}"
+					onclick={() => navigate({ tab: tab.value })}
 				>
-				<Tabs.Trigger value="statistics">
-					<ChartColumnIcon class="size-4" aria-hidden="true" />Statistics
-				</Tabs.Trigger>
-			</Tabs.List>
-			<Tabs.Content value="skills" class="flex flex-col gap-6">
+					{tab.label}
+				</button>
+			{/each}
+		</div>
+		{#if activeTab === 'skills'}
+			<div class="flex flex-col gap-6">
 				{@render skillList()}
-			</Tabs.Content>
-			<Tabs.Content value="statistics">
+			</div>
+		{:else}
+			<div>
 				<SkillUsageStats
 					stats={data.stats}
 					period={data.stats.period}
@@ -415,8 +423,8 @@
 					onPeriodChange={(period) => navigate({ period })}
 					onShowSkill={openUsage}
 				/>
-			</Tabs.Content>
-		</Tabs.Root>
+			</div>
+		{/if}
 	</div>
 </div>
 
@@ -439,6 +447,7 @@
 	<SettingsSection title="Your skills" flush>
 		{#if data.userSkills.length === 0}
 			<EmptyState
+				compact
 				icon={SparklesIcon}
 				title="No skills of your own yet"
 				description="Write one, import a repository of skills, or duplicate a shared skill to adapt it."
