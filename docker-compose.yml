@@ -43,6 +43,25 @@ services:
     tmpfs: ['/tmp']
     restart: unless-stopped
 
+  # Optional T3 Code server with Claude Code (built from docker/t3code), for
+  # coding sessions next to Chatty. Off unless the profile is enabled:
+  # `docker compose --profile t3code up -d`. Claude signs in with
+  # CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (your subscription).
+  # Get a sign-in link with `docker compose exec t3code t3 auth pairing create`.
+  # Published on localhost only: put HTTPS in front before exposing it further.
+  t3code:
+    build: ./docker/t3code
+    image: ghcr.io/kellojo/chatty-t3code:latest
+    profiles: [t3code]
+    hostname: t3code
+    ports:
+      - '127.0.0.1:3773:3773'
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+    volumes:
+      - t3code:/data
+    restart: unless-stopped
+
 networks:
   browser:
     internal: true
@@ -53,3 +72,4 @@ volumes:
   skills:
   documents:
   workspaces:
+  t3code:

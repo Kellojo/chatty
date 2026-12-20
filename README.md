@@ -65,6 +65,20 @@ services:
     read_only: true
     tmpfs: ['/tmp']
 
+  # Optional: T3 Code with Claude Code, for coding sessions in the browser.
+  # See "T3 Code with Claude Code" below for the token and signing in.
+  t3code:
+    image: ghcr.io/kellojo/chatty-t3code:latest
+    container_name: chatty-t3code
+    hostname: t3code
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3773:3773' # plain HTTP: put HTTPS in front to reach it from elsewhere
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+    volumes:
+      - ./t3code:/data
+
 networks:
   browser:
     internal: true # no route out: the browser only reaches the web through Chatty
@@ -228,6 +242,16 @@ Or with an API key instead of signing in:
 ```sh
 claude mcp add --scope user --transport http chatty <ORIGIN>/api/mcp --header "Authorization: Bearer aic_..."
 ```
+
+### T3 Code with Claude Code (optional)
+
+The `t3code` service runs a [T3 Code](https://github.com/pingdotgg/t3code) server with Claude Code next to Chatty, for coding sessions in the browser. It's built from `docker/t3code` (the pinned T3 Code release, checked against its checksums). Claude Code isn't in the image: it's installed with Anthropic's installer on first start into the `t3code` volume and keeps itself up to date there. That volume is the container user's home (`/data`): T3 Code's database, Claude's install and login, git credentials and the projects in `~/projects`. Run one container per volume.
+
+1. Make a sign-in token for your Claude subscription on a machine with a browser: `claude setup-token`. It's valid for a year and isn't saved anywhere, so copy it into `.env` as `CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-...`. Don't also set `ANTHROPIC_API_KEY` for this service, since it takes priority over the token. To sign in interactively instead, leave the token out and run `docker compose exec -it t3code claude` then `/login`; that login is kept in the volume.
+2. Add the `t3code` service from the [quick start](#quick-start-docker-compose) and run `docker compose up -d`. With this repository's `docker-compose.yml`, run `docker compose --profile t3code up -d` instead. The image is published as `ghcr.io/kellojo/chatty-t3code`. It runs as uid 1000, so with a bind mount, give that user the folder first: `mkdir t3code && sudo chown 1000:1000 t3code`.
+3. Get a sign-in link: `docker compose exec t3code t3 auth pairing create --base-url http://localhost:3773`. It works once and expires after 5 minutes. A browser that opened it stays signed in, until it goes 30 days unused. A fresh token is also printed to the log at every start. Revoke sessions with `t3 auth session revoke <id>` or in T3 Code under **Settings → Sharing & access**.
+
+The port is published on `127.0.0.1` only, since the server speaks plain HTTP. To reach it from elsewhere, put an HTTPS reverse proxy in front on its own (sub)domain, then use that address as `--base-url`. Claude runs in full-access mode inside the container, with the container as the boundary, and it can reach the internet (Anthropic's API, git remotes, package registries).
 
 ## Private data
 
