@@ -218,3 +218,21 @@ describe('ConversationMenu privacy items', () => {
 		expect(fetchMock.mock.calls.some(([url]) => url === '/api/memory/private')).toBe(false);
 	});
 });
+
+describe('ConversationMenu canvas item', () => {
+	it('offers Open canvas when given, and runs it', async () => {
+		const oncanvas = vi.fn();
+		render(ConversationMenu, { conversation: conv(), onupdated: () => {}, oncanvas });
+		await openMenu();
+		await page.getByRole('menuitem', { name: 'Open canvas' }).click();
+		expect(oncanvas).toHaveBeenCalledOnce();
+	});
+
+	it('leaves it out otherwise (a chat with a canvas has the header toggle)', async () => {
+		render(ConversationMenu, { conversation: conv({ hasBoard: true }), onupdated: () => {} });
+		await openMenu();
+		await expect
+			.element(page.getByRole('menuitem', { name: 'Open canvas' }))
+			.not.toBeInTheDocument();
+	});
+});

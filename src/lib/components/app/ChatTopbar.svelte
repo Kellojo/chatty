@@ -154,6 +154,14 @@
 
 	const displayTitle = $derived(conversation.title || (coding ? 'New task' : 'New chat'));
 
+	// The Chat | Canvas toggle only shows in a chat that uses a canvas: one it has (made by the user
+	// or the model), or the one open now. Any other chat opens one from the ⋯ menu or the palette.
+	let openedCanvas = $state(false);
+	$effect.pre(() => {
+		if (view === 'canvas') openedCanvas = true;
+	});
+	const showViewToggle = $derived(conversation.hasBoard || view === 'canvas' || openedCanvas);
+
 	function setView(next: 'chat' | 'canvas') {
 		if (next === view) return;
 		const url = new URL(page.url);
@@ -313,35 +321,37 @@
 		{/if}
 		<!-- A radio group (arrow keys move between views), pill-shaped and 32px tall like the
 		     header's other controls. When crowded only the selected view keeps its label. -->
-		<div
-			class="ml-1 flex shrink-0 rounded-full border border-border/60 p-0.5"
-			role="radiogroup"
-			aria-label="View"
-			tabindex="-1"
-			onkeydown={onViewKeydown}
-		>
-			{#each VIEWS as option (option.value)}
-				{@const selected = view === option.value}
-				<button
-					type="button"
-					role="radio"
-					aria-checked={selected}
-					tabindex={selected ? 0 : -1}
-					title="{option.label} view"
-					aria-label={option.label}
-					class="flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none pointer-coarse:h-9 pointer-coarse:min-w-10 pointer-coarse:justify-center {selected
-						? 'bg-accent text-foreground'
-						: 'text-muted-foreground hover:text-foreground'}"
-					onclick={() => setView(option.value)}
-				>
-					<option.icon class="size-3.5" aria-hidden="true" />
-					<!-- The selected view keeps its label (from sm); the other goes icon-only when crowded. -->
-					<span class={selected ? 'max-sm:sr-only' : coding ? 'max-xl:sr-only' : 'max-md:sr-only'}
-						>{option.label}</span
+		{#if showViewToggle}
+			<div
+				class="ml-1 flex shrink-0 rounded-full border border-border/60 p-0.5"
+				role="radiogroup"
+				aria-label="View"
+				tabindex="-1"
+				onkeydown={onViewKeydown}
+			>
+				{#each VIEWS as option (option.value)}
+					{@const selected = view === option.value}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={selected}
+						tabindex={selected ? 0 : -1}
+						title="{option.label} view"
+						aria-label={option.label}
+						class="flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none pointer-coarse:h-9 pointer-coarse:min-w-10 pointer-coarse:justify-center {selected
+							? 'bg-accent text-foreground'
+							: 'text-muted-foreground hover:text-foreground'}"
+						onclick={() => setView(option.value)}
 					>
-				</button>
-			{/each}
-		</div>
+						<option.icon class="size-3.5" aria-hidden="true" />
+						<!-- The selected view keeps its label (from sm); the other goes icon-only when crowded. -->
+						<span class={selected ? 'max-sm:sr-only' : coding ? 'max-xl:sr-only' : 'max-md:sr-only'}
+							>{option.label}</span
+						>
+					</button>
+				{/each}
+			</div>
+		{/if}
 		<!-- Pulled out by the icon's inset so the dots line up with the messages' right edge. -->
 		<div class="-mr-2 flex shrink-0">
 			<ConversationMenu
@@ -359,6 +369,7 @@
 					: hasChatBrowser
 						? () => (chatPreviewOpen = true)
 						: undefined}
+				oncanvas={showViewToggle ? undefined : () => setView('canvas')}
 			/>
 		</div>
 	</div>

@@ -41,6 +41,7 @@
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import GitPullRequestCreateIcon from '@lucide/svelte/icons/git-pull-request-create';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
+	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -65,7 +66,8 @@
 		onhandoff,
 		oncreatepr,
 		onsettings,
-		onpreview
+		onpreview,
+		oncanvas
 	}: {
 		conversation: Conversation;
 		coding?: CodingConversation | null;
@@ -83,6 +85,8 @@
 		onsettings?: () => void;
 		/** Phones: the header's browser preview button (coding tasks, or chats that used the browser). */
 		onpreview?: () => void;
+		/** A chat without a canvas: opens one (the header shows the Chat | Canvas toggle once it has one). */
+		oncanvas?: () => void;
 	} = $props();
 
 	const isPhone = new MediaQuery('(max-width: 639px)');
@@ -278,6 +282,8 @@
 				});
 			if (onpreview)
 				add({ id: 'chat:preview', label: 'Browser preview', icon: AppWindowIcon, run: onpreview });
+			if (oncanvas)
+				add({ id: 'chat:canvas', label: 'Open canvas', icon: LayoutDashboardIcon, run: oncanvas });
 			if (onhandoff)
 				add({
 					id: 'chat:handoff',
@@ -495,6 +501,13 @@
 
 		{#if coding}
 			<CodingTaskDetails {coding} {environmentName} />
+			<DropdownMenu.Separator />
+		{/if}
+		{#if oncanvas}
+			<DropdownMenu.Item onSelect={oncanvas}>
+				<LayoutDashboardIcon class="size-4" />
+				Open canvas
+			</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 		{/if}
 		{#if conversation.agentId}
