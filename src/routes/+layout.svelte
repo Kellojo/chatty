@@ -5,6 +5,7 @@
 	import { Toaster } from '$lib/components/ui/sonner/index.js';
 	import { onMount } from 'svelte';
 	import { registerServiceWorker } from '$lib/pwa-update.js';
+	import { trackVisualViewport } from '$lib/visual-viewport.js';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -13,6 +14,9 @@
 	onMount(() => {
 		if (import.meta.env.PROD) void registerServiceWorker();
 	});
+
+	// Keeps the app shell above the iOS keyboard (see visual-viewport.ts).
+	onMount(() => trackVisualViewport());
 </script>
 
 <svelte:head>

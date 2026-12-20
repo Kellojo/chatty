@@ -477,7 +477,8 @@
 <!-- --sidebar-inset lets columns centre on the viewport (center-in-viewport utility). -->
 <div
 	class={cn(
-		'flex h-screen overflow-hidden pt-(--titlebar-height) transition-[--sidebar-inset] duration-200',
+		// While the on-screen keyboard is up, only the area above it (visual-viewport.ts).
+		'flex h-screen overflow-hidden pt-(--titlebar-height) transition-[--sidebar-inset] duration-200 in-data-keyboard:h-(--app-height)',
 		sidebarOpen && 'md:[--sidebar-inset:288px]'
 	)}
 >
@@ -488,6 +489,8 @@
 		data-drawer-track
 		class={cn(
 			'fixed top-(--titlebar-height) bottom-0 left-0 flex w-[200%] md:contents',
+			// iOS keeps the layout viewport (and bottom: 0) behind the keyboard: follow the visible area.
+			'in-data-keyboard:top-[calc(var(--titlebar-height)+var(--app-offset))] in-data-keyboard:bottom-auto in-data-keyboard:h-[calc(var(--app-height)-var(--titlebar-height))]',
 			dragProgress === null && 'transition-transform duration-300 ease-out'
 		)}
 		style:transform={dragProgress !== null

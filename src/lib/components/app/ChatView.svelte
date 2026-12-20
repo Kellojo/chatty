@@ -1914,7 +1914,7 @@
 
 	<div
 		bind:clientHeight={composerHeight}
-		class="{composerRowClass} pb-[max(1rem,env(safe-area-inset-bottom))]"
+		class="{composerRowClass} pb-[max(1rem,env(safe-area-inset-bottom))] in-data-keyboard:pb-4"
 	>
 		{#if canvas && !drawerOpen && latestReply && latestReply.id !== replyDismissed && (latestReply.text || streaming)}
 			{@const reply = latestReply}
