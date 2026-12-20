@@ -186,6 +186,7 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	canvas_set_html: { label: 'Write canvas page', server: 'board', kind: 'edit', detail: 'title' },
 	canvas_delete_items: { label: 'Remove from canvas', server: 'board', kind: 'edit' },
 	canvas_arrange: { label: 'Arrange canvas', server: 'board', kind: 'edit', detail: 'layout' },
+	canvas_screenshot: { label: 'Canvas screenshot', server: 'board', kind: 'read', detail: 'id' },
 	...Object.fromEntries(
 		MATH_TOOLS.map(([name, label]) => [name, { label, server: 'math', kind: 'math' as const }])
 	),

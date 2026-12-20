@@ -21,11 +21,15 @@ const PRESET_LINES: Record<string, string[]> = {
 	]
 };
 
+/** When a canvas is worth using; the prompt section, coding turns and tool descriptions share it. */
+export const CANVAS_WHEN =
+	'Use it for visual work (interface designs, mockups, diagrams, visualizations) or when the user asks for it; answer everything else in the chat as usual.';
+
 /** The system-prompt section for a conversation that has a canvas. */
 export function boardPromptSection(preset: string): string {
 	const lines = [
 		'## Canvas',
-		'This conversation has a canvas: a board the user sees next to this chat. Use the canvas_* tools for it. Use whiteboard tools only when the user names their whiteboard app or a whiteboard board.',
+		`This conversation has a canvas: a board the user sees next to this chat. ${CANVAS_WHEN} Use the canvas_* tools for it, and whiteboard tools only when the user names their whiteboard app or a whiteboard board.`,
 		`Item types: ${ITEM_TYPES.join(', ')}. Frames group items; give an item a parent frame to put it inside.`,
 		'- Omit x, y, w and h unless the user asks for an exact spot: the server places items so they never overlap.',
 		'- Put variants side by side in one frame, one item per variant.',
@@ -71,12 +75,19 @@ export function selectionPromptBlock(items: readonly BoardItem[]): string {
 /**
  * What every coding turn's text gets. The coding agent reaches the chat's canvas through Chatty's
  * MCP gateway, so it is told the conversation id to pass (the gateway creates the board on first
- * use, so the user needn't open it first), and the selection by id:
- * `[Canvas selection: p1 "B · Social first" (html, v3), n7 "Keep it short" (note)]`.
+ * use, so the user needn't open it first), when a canvas is worth it, and the selection by id:
+ * `[Canvas selection: p1 "B · Social first" (html, v3), n7 "Keep it short" (note)]`. A chat
+ * without a canvas gets a shorter line, so turns that never need one carry little.
  */
-export function codingCanvasLines(conversationId: string, items: readonly BoardItem[]): string {
+export function codingCanvasLines(
+	conversationId: string,
+	items: readonly BoardItem[],
+	exists: boolean
+): string {
 	const lines = [
-		`[This chat has a canvas in Chatty (a board next to the chat, created on first use). To read or change it, use the canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}": put screens and mockups on it with canvas_set_html, notes and frames with canvas_add_items. Once it exists (any canvas_* call creates it), pages you show with html_render (path or html) also land on it, in the "${AGENT_OUTPUT_TITLE}" frame; rendering a page again under the same title adds a version.]`
+		exists
+			? `[This chat has a canvas in Chatty: a board next to the chat. ${CANVAS_WHEN} To read or change it, use the canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}": screens and mockups with canvas_set_html, notes, images and frames with canvas_add_items. Pages and images can be files in your workspace, given as path, so their contents stay out of your context. Pages you show with html_render (path or html) also land on it, in the "${AGENT_OUTPUT_TITLE}" frame; rendering a page again under the same title adds a version.]`
+			: `[This chat can get a canvas in Chatty: a board next to the chat, created by the first canvas_* call of the Chatty MCP server with conversation_id "${conversationId}". ${CANVAS_WHEN}]`
 	];
 	if (items.length > 0) {
 		const entries = items.map((item) => {

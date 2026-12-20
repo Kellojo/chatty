@@ -128,6 +128,44 @@ async function ensureBrowser(): Promise<Browser> {
 }
 
 // ---------------------------------------------------------------------------
+// One-off render pages (canvas screenshots): a fresh context per call, closed after it, apart
+// from the chats' sessions and their caps. Traffic still goes through the egress proxy.
+
+/** Runs `fn` on a new page in its own context, closed afterwards. */
+export async function withRenderPage<T>(
+	opts: { width: number; height: number; colorScheme: 'light' | 'dark' },
+	fn: (page: Page) => Promise<T>
+): Promise<T> {
+	const b = await ensureBrowser();
+	const context = await b.newContext({
+		viewport: { width: opts.width, height: opts.height },
+		colorScheme: opts.colorScheme,
+		deviceScaleFactor: 1,
+		proxy: { server: proxyServer(), bypass: '<-loopback>' },
+		acceptDownloads: false,
+		serviceWorkers: 'block'
+	});
+	context.setDefaultTimeout(ACTION_TIMEOUT_MS);
+	context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const page = await context.newPage();
+		return await Promise.race([
+			fn(page),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new BrowserUnavailableError('rendering took too long')),
+					CALL_DEADLINE_MS
+				);
+			})
+		]);
+	} finally {
+		clearTimeout(timer);
+		await context.close().catch(() => undefined);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Sessions and tabs.
 
 interface Tab {

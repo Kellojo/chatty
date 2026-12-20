@@ -8,7 +8,7 @@
 import type { CodingFileContents } from '$lib/coding-file-links.js';
 import type { Db } from '../db/index.js';
 import { getCodingConversationForUser } from '../db/repo/coding-conversations.js';
-import { getCodingEnvironment } from '../db/repo/coding-environments.js';
+import { getCodingEnvironment, type CodingEnvironmentRow } from '../db/repo/coding-environments.js';
 import { isReferenced } from './assets.js';
 import { T3ClientError } from './client.js';
 import { withT3Connection } from './pool.js';
@@ -66,12 +66,8 @@ function splitAbsolute(path: string): [string, string] | null {
 	return [/^[a-z]:$/i.test(dir) ? `${dir}${path[cut]}` : dir, path.slice(cut + 1)];
 }
 
-export async function readCodingFile(
-	db: Db,
-	userId: string,
-	conversationId: string,
-	path: string
-): Promise<CodingFileContents> {
+/** The task's environment and thread, or the error the file routes send. */
+function taskOnT3(db: Db, userId: string, conversationId: string) {
 	const coding = getCodingConversationForUser(db, userId, conversationId);
 	if (!coding) throw new CodingTaskError(404, 'Coding task not found');
 	if (!coding.environment_id || !coding.thread_id) {
@@ -80,9 +76,62 @@ export async function readCodingFile(
 	const env = getCodingEnvironment(db, userId, coding.environment_id);
 	if (!env || env.enabled !== 1)
 		throw new CodingTaskError(409, 'This coding environment is disabled');
+	return { coding, env, threadId: coding.thread_id };
+}
+
+/** Maps a failure talking to T3 to a CodingTaskError (others are rethrown as they are). */
+function toFileError(e: unknown): unknown {
+	if (e instanceof CodingTaskError) return e;
+	if (e instanceof T3ClientError) {
+		if (e.kind === 'unauthorized') {
+			return new CodingTaskError(
+				403,
+				/filesystem:read/.test(e.message)
+					? 'Re-pair this coding environment to open files from it (it needs file read access)'
+					: 'T3 rejected this coding environment’s access token (expired or revoked?). Pair it again to open files.'
+			);
+		}
+		return new CodingTaskError(e.kind === 'remote' ? 422 : 502, e.message);
+	}
+	return e;
+}
+
+/**
+ * A file inside the task's workspace (relative to it, or absolute under it) as an absolute path
+ * on the coding machine, with the environment and thread to read it through. Unlike
+ * readCodingFile, paths outside the workspace are always refused.
+ */
+export async function workspaceFile(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	path: string
+): Promise<{ env: CodingEnvironmentRow; threadId: string; absolutePath: string }> {
+	const { coding, env, threadId } = taskOnT3(db, userId, conversationId);
+	try {
+		const thread = await shellThread(env, threadId);
+		const workspace = await taskWorkingDirectory(env, thread, coding.project_id);
+		const inside = workspace ? workspaceRelativePath(workspace, path) : null;
+		if (!workspace || !inside) {
+			throw new CodingTaskError(404, `${path} is not inside the task's workspace`);
+		}
+		const absolutePath = isAbsolute(path) ? path : joinPath(workspace, inside);
+		return { env, threadId, absolutePath };
+	} catch (e) {
+		throw toFileError(e);
+	}
+}
+
+export async function readCodingFile(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	path: string
+): Promise<CodingFileContents> {
+	const { coding, env, threadId } = taskOnT3(db, userId, conversationId);
 
 	try {
-		const thread = await shellThread(env, coding.thread_id);
+		const thread = await shellThread(env, threadId);
 		const workspace = await taskWorkingDirectory(env, thread, coding.project_id);
 		const inside = workspace ? workspaceRelativePath(workspace, path) : null;
 
@@ -124,18 +173,6 @@ export async function readCodingFile(
 			truncated: result?.truncated === true
 		};
 	} catch (e) {
-		if (e instanceof CodingTaskError) throw e;
-		if (e instanceof T3ClientError) {
-			if (e.kind === 'unauthorized') {
-				throw new CodingTaskError(
-					403,
-					/filesystem:read/.test(e.message)
-						? 'Re-pair this coding environment to open files from it (it needs file read access)'
-						: 'T3 rejected this coding environment’s access token (expired or revoked?). Pair it again to open files.'
-				);
-			}
-			throw new CodingTaskError(e.kind === 'remote' ? 422 : 502, e.message);
-		}
-		throw e;
+		throw toFileError(e);
 	}
 }

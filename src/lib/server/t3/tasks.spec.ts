@@ -119,7 +119,7 @@ describe('startCodingTurn', () => {
 		expect(follower.launch).toHaveBeenCalledTimes(1);
 		expect(follower.sendMessage).toHaveBeenCalledWith({
 			id: 'm2',
-			text: expect.stringMatching(/^hello m2\n\n\[This chat has a canvas/),
+			text: expect.stringMatching(/^hello m2\n\n\[This chat can get a canvas/),
 			attachments: []
 		});
 	});
@@ -212,6 +212,7 @@ describe('startCodingTurn', () => {
 		const sent = (follower.sendMessage.mock.calls[0] as unknown[])[0] as { text: string };
 		const lines = sent.text.split('\n');
 		expect(lines[0]).toBe('hello m1');
+		expect(lines[2]).toMatch(/^\[This chat has a canvas/);
 		expect(lines[2]).toContain(
 			`canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}"`
 		);
@@ -227,7 +228,10 @@ describe('startCodingTurn', () => {
 		const sent = (follower.sendMessage.mock.calls[0] as unknown[])[0] as { text: string };
 		const lines = sent.text.split('\n');
 		expect(lines[0]).toBe('hello m1');
+		// The short line: the id, and that a canvas is only for visual work or when asked.
+		expect(lines[2]).toMatch(/^\[This chat can get a canvas/);
 		expect(lines[2]).toContain(`with conversation_id "${conversationId}"`);
+		expect(lines[2]).toContain('or when the user asks for it');
 		expect(lines).toHaveLength(3);
 	});
 });
@@ -779,7 +783,7 @@ describe('drafts', () => {
 				projectId: 'p1',
 				message: expect.objectContaining({
 					id: 'd1',
-					text: expect.stringMatching(/^Add a dark mode\n\n\[This chat has a canvas/)
+					text: expect.stringMatching(/^Add a dark mode\n\n\[This chat can get a canvas/)
 				})
 			})
 		);

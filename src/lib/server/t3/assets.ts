@@ -7,7 +7,7 @@ import { isLocalImagePath } from '$lib/coding-assets.js';
 import { decryptSecret } from '../crypto.js';
 import type { Db } from '../db/index.js';
 import { getCodingConversationForUser } from '../db/repo/coding-conversations.js';
-import { getCodingEnvironment } from '../db/repo/coding-environments.js';
+import { getCodingEnvironment, type CodingEnvironmentRow } from '../db/repo/coding-environments.js';
 import { t3FetchBinary, T3ClientError, type T3Connection } from './client.js';
 import { acquireT3Connection } from './pool.js';
 import { CodingTaskError } from './tasks.js';
@@ -86,7 +86,18 @@ export async function fetchCodingImage(
 	if (!isReferenced(db, conversationId, path)) throw new CodingTaskError(404, 'Image not found');
 	const env = getCodingEnvironment(db, userId, coding.environment_id);
 	if (!env || env.enabled !== 1) throw new CodingTaskError(404, 'Coding environment not found');
+	return fetchThreadImage(env, coding.thread_id, path);
+}
 
+/**
+ * A raster image on the thread's machine, through a URL T3 signs for it. The caller decides
+ * which paths may be read (see fetchCodingImage, and the canvas's workspace files).
+ */
+export async function fetchThreadImage(
+	env: CodingEnvironmentRow,
+	threadId: string,
+	path: string
+): Promise<CodingAsset> {
 	const token = decryptSecret(env.token_enc);
 	let relativeUrl: string | null;
 	const lease = acquireT3Connection(env);
@@ -99,7 +110,7 @@ export async function fetchCodingImage(
 		}
 		try {
 			const result = await conn.call<{ relativeUrl?: unknown }>('assets.createUrl', {
-				resource: { _tag: 'media-file', threadId: coding.thread_id, path }
+				resource: { _tag: 'media-file', threadId, path }
 			});
 			relativeUrl = typeof result?.relativeUrl === 'string' ? result.relativeUrl : null;
 		} catch (e) {

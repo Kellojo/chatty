@@ -5,6 +5,7 @@ import { ensureBoard } from './repo.js';
 import { applyOps } from './service.js';
 import {
 	boardPromptSection,
+	CANVAS_WHEN,
 	codingCanvasLines,
 	selectedBoardItems,
 	selectionPromptBlock,
@@ -16,9 +17,9 @@ vi.mock('../events/bus.js', () => ({ publishServerEvent: vi.fn() }));
 describe('boardPromptSection', () => {
 	it('names the canvas tools, the whiteboard rule and the layout rules', () => {
 		const section = boardPromptSection('blank');
-		expect(section).toContain('Use the canvas_* tools for it.');
+		expect(section).toContain(CANVAS_WHEN);
 		expect(section).toContain(
-			'Use whiteboard tools only when the user names their whiteboard app or a whiteboard board.'
+			'Use the canvas_* tools for it, and whiteboard tools only when the user names their whiteboard app or a whiteboard board.'
 		);
 		expect(section).toMatch(/Omit x, y, w and h/);
 		expect(section).toMatch(/side by side in one frame/);
@@ -85,7 +86,7 @@ describe('selection', () => {
 		expect(selectionPromptBlock(items)).toBe(
 			'Canvas selection: page3 (html) "B · Social first", html v2; n7 (note) "Keep it short"'
 		);
-		const coding = codingCanvasLines(conversationId, items).split('\n');
+		const coding = codingCanvasLines(conversationId, items, true).split('\n');
 		expect(coding[0]).toContain(`conversation_id "${conversationId}"`);
 		expect(coding[1]).toBe(
 			'[Canvas selection: page3 "B · Social first" (html, v2), n7 "Keep it short" (note)]'
@@ -96,9 +97,24 @@ describe('selection', () => {
 		});
 	});
 
+	it('tells a coding agent when a canvas is worth it, shorter before the chat has one', () => {
+		const exists = codingCanvasLines('c1', [], true);
+		const absent = codingCanvasLines('c1', [], false);
+		for (const line of [exists, absent]) {
+			expect(line).toContain(CANVAS_WHEN);
+			expect(line).toContain('conversation_id "c1"');
+		}
+		expect(exists).toMatch(/^\[This chat has a canvas/);
+		expect(exists).toContain('html_render');
+		expect(exists).toContain('given as path');
+		expect(absent).toMatch(/^\[This chat can get a canvas/);
+		expect(absent).not.toContain('html_render');
+		expect(absent.length).toBeLessThan(exists.length);
+	});
+
 	it('formats nothing for an empty selection', () => {
 		expect(selectionPromptBlock([])).toBe('');
-		expect(codingCanvasLines('c1', []).split('\n')).toHaveLength(1);
+		expect(codingCanvasLines('c1', [], true).split('\n')).toHaveLength(1);
 		expect(selectionSummary([])).toBeUndefined();
 	});
 });

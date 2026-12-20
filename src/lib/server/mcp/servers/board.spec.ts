@@ -1,6 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallerContext } from '../types.js';
 
+// Workspace files come from the coding machine through T3; here, from these stand-ins.
+const files = vi.hoisted(() => ({
+	readWorkspaceHtml: vi.fn(),
+	saveWorkspaceImage: vi.fn()
+}));
+vi.mock('../../t3/board-files.js', () => files);
+// The headless browser: whether it is set up, and the shot it would take.
+const shots = vi.hoisted(() => ({
+	browser: false,
+	screenshotBoard: vi.fn(),
+	Unavailable: class extends Error {}
+}));
+vi.mock('../../browser/sessions.js', () => ({
+	isBrowserConfigured: () => shots.browser,
+	BrowserUnavailableError: shots.Unavailable
+}));
+vi.mock('../../boards/screenshot.js', () => ({ screenshotBoard: shots.screenshotBoard }));
+
 vi.resetModules();
 process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
@@ -12,6 +30,8 @@ const { getDb, closeDb } = await import('../../db/index.js');
 const { createConversation } = await import('../../db/repo/conversations.js');
 const { ensureBoard, getItemHtml, hasBoard, listBoardItems } = await import('../../boards/repo.js');
 const { revertTurns } = await import('../../boards/service.js');
+const { CANVAS_WHEN } = await import('../../boards/prompt.js');
+const { CodingTaskError } = await import('../../t3/tasks.js');
 
 let ctx: CallerContext;
 let boardId: string;
@@ -248,5 +268,196 @@ describe('board MCP server through the gateway (coding agents)', () => {
 		await server.close();
 		for (const t of Object.values(tools))
 			expect(String(t.description)).toMatch(/^A Chatty chat's canvas, named by conversation_id:/);
+		// The tools that add to a canvas say when one is worth it.
+		for (const name of ['canvas_add_items', 'canvas_set_html'])
+			expect(String(tools[name].description)).toContain(CANVAS_WHEN);
+	});
+	describe('workspace files by path', () => {
+		beforeEach(() => {
+			files.readWorkspaceHtml.mockReset();
+			files.saveWorkspaceImage.mockReset();
+		});
+
+		it('creates a page, and a new version, from a file instead of its contents', async () => {
+			const conversationId = ctx.conversationId!;
+			files.readWorkspaceHtml.mockResolvedValueOnce('<h1>From disk</h1>');
+			const created = await call(
+				'canvas_set_html',
+				{ conversation_id: conversationId, path: 'mock/home.html', title: 'Home' },
+				gateway()
+			);
+			expect(created.isError).toBe(false);
+			expect(files.readWorkspaceHtml).toHaveBeenCalledWith(
+				expect.anything(),
+				'u1',
+				conversationId,
+				'mock/home.html'
+			);
+			const [page] = items();
+			expect(getItemHtml(getDb(), boardId, page.id)?.content).toBe('<h1>From disk</h1>');
+
+			files.readWorkspaceHtml.mockResolvedValueOnce('<h1>v2</h1>');
+			const next = await call(
+				'canvas_set_html',
+				{ conversation_id: conversationId, id: page.id, path: 'mock/home.html' },
+				gateway()
+			);
+			expect(next.isError).toBe(false);
+			expect(getItemHtml(getDb(), boardId, page.id)).toMatchObject({
+				n: 2,
+				content: '<h1>v2</h1>'
+			});
+		});
+
+		it('adds html and image items from files, the image titled by its file name', async () => {
+			const conversationId = ctx.conversationId!;
+			files.readWorkspaceHtml.mockResolvedValueOnce('<p>card</p>');
+			files.saveWorkspaceImage.mockResolvedValueOnce({ attachmentId: 'att-1', name: 'logo.png' });
+			const res = await call(
+				'canvas_add_items',
+				{
+					conversation_id: conversationId,
+					items: [
+						{ id: 'card', type: 'html', path: 'out/card.html' },
+						{ id: 'logo', type: 'image', path: 'assets/logo.png' }
+					]
+				},
+				gateway()
+			);
+			expect(res.isError).toBe(false);
+			expect(getItemHtml(getDb(), boardId, 'card')?.content).toBe('<p>card</p>');
+			expect(byId('logo')?.props).toMatchObject({ attachmentId: 'att-1', title: 'logo.png' });
+		});
+
+		it('changes nothing when a file cannot be read, and says why', async () => {
+			const conversationId = ctx.conversationId!;
+			files.saveWorkspaceImage.mockRejectedValueOnce(
+				new CodingTaskError(404, "../secret.png is not inside the task's workspace")
+			);
+			const res = await call(
+				'canvas_add_items',
+				{
+					conversation_id: conversationId,
+					items: [
+						{ type: 'note', text: 'kept back' },
+						{ id: 'img', type: 'image', path: '../secret.png' }
+					]
+				},
+				gateway()
+			);
+			expect(res.isError).toBe(true);
+			expect(res.text).toContain("img: ../secret.png is not inside the task's workspace");
+			expect(items()).toEqual([]);
+		});
+
+		it('refuses path with html, and on items that are not pages or images', async () => {
+			const conversationId = ctx.conversationId!;
+			const both = await call(
+				'canvas_set_html',
+				{ conversation_id: conversationId, path: 'a.html', html: '<p>x</p>' },
+				gateway()
+			);
+			expect(both.text).toContain('give html or path, not both');
+			const neither = await call('canvas_set_html', { conversation_id: conversationId }, gateway());
+			expect(neither.isError).toBe(true);
+			const note = await call(
+				'canvas_add_items',
+				{ conversation_id: conversationId, items: [{ type: 'note', path: 'a.md' }] },
+				gateway()
+			);
+			expect(note.text).toContain('path is only for html and image items');
+			expect(files.readWorkspaceHtml).not.toHaveBeenCalled();
+		});
+	});
+});
+
+describe('board MCP server in a chat turn', () => {
+	it('has no path field: a chat has no workspace', async () => {
+		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+		const server = createBoardServer(ctx);
+		await server.connect(serverTransport);
+		const client = await createMCPClient({ transport: clientTransport, maxRetries: 0 });
+		const defs = await client.listTools();
+		await client.close();
+		await server.close();
+		const setHtml = defs.tools.find((t) => t.name === 'canvas_set_html')!;
+		expect(Object.keys(setHtml.inputSchema.properties ?? {})).not.toContain('path');
+		expect(setHtml.inputSchema.required).toContain('html');
+	});
+});
+
+describe('canvas_screenshot', () => {
+	const gateway = (): CallerContext => ({ ...ctx, conversationId: null, messageId: null });
+
+	beforeEach(() => {
+		shots.browser = true;
+		shots.screenshotBoard.mockReset();
+	});
+
+	async function toolNames(context: CallerContext) {
+		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+		const server = createBoardServer(context);
+		await server.connect(serverTransport);
+		const client = await createMCPClient({ transport: clientTransport, maxRetries: 0 });
+		const defs = await client.listTools();
+		await client.close();
+		await server.close();
+		return defs.tools.map((t) => t.name);
+	}
+
+	it('is offered only when the browser is set up', async () => {
+		expect(await toolNames(ctx)).toContain('canvas_screenshot');
+		shots.browser = false;
+		expect(await toolNames(ctx)).not.toContain('canvas_screenshot');
+	});
+
+	it('returns the picture with a caption, passing what to shoot', async () => {
+		shots.screenshotBoard.mockResolvedValueOnce({
+			jpeg: Buffer.from('jpeg-bytes'),
+			width: 390,
+			height: 1200,
+			caption: 'p1 "Home" v2, 390×1200 px, dark'
+		});
+		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+		const server = createBoardServer(gateway());
+		await server.connect(serverTransport);
+		const client = await createMCPClient({ transport: clientTransport, maxRetries: 0 });
+		const tools = await client.tools();
+		const res = (await (
+			tools.canvas_screenshot as unknown as {
+				execute: (input: unknown, opts: unknown) => Promise<unknown>;
+			}
+		).execute(
+			{
+				conversation_id: ctx.conversationId,
+				id: 'p1',
+				version: 2,
+				full_page: true,
+				theme: 'dark'
+			},
+			{ toolCallId: 't1', messages: [] }
+		)) as { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }> };
+		await client.close();
+		await server.close();
+		expect(shots.screenshotBoard).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ id: boardId }),
+			{ target: 'p1', version: 2, fullPage: true, theme: 'dark' }
+		);
+		expect(res.content[0].text).toBe('Screenshot of p1 "Home" v2, 390×1200 px, dark.');
+		expect(res.content[1]).toEqual({
+			type: 'image',
+			data: Buffer.from('jpeg-bytes').toString('base64'),
+			mimeType: 'image/jpeg'
+		});
+	});
+
+	it('says why when there is no picture', async () => {
+		shots.screenshotBoard.mockRejectedValueOnce(
+			new shots.Unavailable('could not reach the browser')
+		);
+		const res = await call('canvas_screenshot', {});
+		expect(res.isError).toBe(true);
+		expect(res.text).toContain("can't take a screenshot: could not reach the browser");
 	});
 });

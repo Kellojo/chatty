@@ -22,6 +22,7 @@ import {
 import type { BoardContext } from '$lib/boards/context.js';
 import { autonomyFromRuntimeMode, CODING_RUNTIME_MODES } from '$lib/coding-task-details.js';
 import { codingCanvasLines, selectedBoardItems } from '../boards/prompt.js';
+import { hasBoard } from '../boards/repo.js';
 import { createStreamReplayResponse } from '../chat/replay.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
@@ -692,7 +693,7 @@ export async function launchCodingTask(
 		parts: [{ type: 'text', text: prompt }],
 		status: 'complete'
 	});
-	const text = `${prompt}\n\n${codingCanvasLines(created.conversation.id, [])}`;
+	const text = `${prompt}\n\n${codingCanvasLines(created.conversation.id, [], false)}`;
 	await sendCodingTurn(userId, created.coding, { id: messageId, text }, db);
 	return {
 		conversation: created.conversation,
@@ -724,7 +725,8 @@ export async function startCodingTurn(
 	if (!typed) throw new CodingTaskError(400, 'Message is empty');
 	const canvas = codingCanvasLines(
 		coding.conversation_id,
-		selectedBoardItems(db, coding.conversation_id, extra.board)
+		selectedBoardItems(db, coding.conversation_id, extra.board),
+		hasBoard(db, coding.conversation_id)
 	);
 	const text = `${typed}\n\n${canvas}`;
 	await sendCodingTurn(userId, coding, { id: message.id, text, files }, db);

@@ -22,7 +22,9 @@ Excalidraw/Figma import, presentation mode.
 ## 2. Key decisions
 
 1. **A canvas is a view of a conversation, not a separate object.** `boards.conversation_id` is
-   1:1 with a conversation. The topbar gets a **Chat | Canvas** toggle; "New canvas" in the
+   1:1 with a conversation. A conversation that has a canvas gets a **Chat | Canvas** toggle in
+   the topbar; any other chat opens one from its ⋯ menu ("Open canvas", also in the command
+   palette), so chats that never use a canvas don't carry the toggle. "New canvas" in the
    sidebar creates a conversation and opens it in canvas view. Everything a chat has (model
    picker, memory, attachments, branches, coding mode) just works, and the transcript is
    still there in Chat view or the canvas's chat drawer.
@@ -566,11 +568,30 @@ renders — open in chat" link card instead of flooding the board.
   over 512 KB; a page that still doesn't fit, and pages past the 20th of a turn, are counted on
   one grey note per turn. If the user deleted the "Agent output" frame, pages go on the board
   without it. Coding turns have no image parts, so only pages are projected.
+- *Screenshots.* `canvas_screenshot` (chat and gateway, offered when `BROWSER_WS_URL` is set)
+  returns a JPEG of the whole board, one frame with its contents, or one item, so an agent can
+  look at what it built, e.g. between iterations of a page. An html item is rendered on its own at
+  its size (`full_page`: its scroll height, up to 6000 px), any `version`; boards and frames are
+  laid out as static HTML by `boards/render.ts` (pages in sandboxed iframes, attachments inlined)
+  and scaled to fit 1600 px. Shots run in a throwaway context on the shared browser
+  (`withRenderPage`), through the egress proxy like the browser tools; `theme` picks light or dark.
+- *Workspace files by path.* Through the gateway, `canvas_set_html` and the html and image
+  items of `canvas_add_items` take `path` (a file inside the coding task's workspace) instead of
+  the page or picture itself. Chatty reads it from the coding machine through T3
+  (`t3/board-files.ts`: pages with `projects.readFile`, read whole, up to the 512 KB a version
+  holds; raster images through a signed asset URL, saved as a conversation attachment), so a
+  long page never passes through the agent's context. Paths outside the workspace are refused,
+  and nothing changes on the board when a file can't be read. Plain chats have no workspace, so
+  their tools have no `path`.
 - Canvas HTML items send Chatty's theme with T3's host protocol, as the chat's inline frames
   do, so projected pages look the same in both.
 - *Gateway tools* take `conversation_id` (not `board_id`). Every coding turn's text carries it,
   and a gateway call on one of the key owner's chats creates the board if it has none, so the
-  user never has to open the canvas first. The line also tells the agent about projection:
+  user never has to open the canvas first. The line says when a canvas is worth it (visual
+  work: interface designs, mockups, diagrams, visualizations, or when the user asks; everything
+  else stays in the chat), and the same rule is in the chat prompt section and the descriptions
+  of `canvas_add_items` / `canvas_set_html`. Before the chat has a canvas the line is short (id
+  and that rule); once it has one it also tells the agent about projection:
   writing a page to a file and calling `html_render` with its `path` is the cheap way to put it
   on the canvas (no 30 KB document inside a tool call).
 
@@ -726,8 +747,8 @@ Phase 2 ships projection; gateway tools in Phase 3.
   rules. Revisit if the user finds themselves wanting HTML in whiteboard or collaboration in Chatty.
 - **Prompt cost of `canvas_get_board`** on big boards: `describe.ts` caps to ~150 items and summarises
   frames beyond that.
-- **Open:** should a board be attachable to an *existing* chat (toggle on any conversation) or
-  only to "New canvas" ones? Plan assumes any chat can open Canvas view; the board row is created
-  lazily on first open.
+- **Decided:** any chat can get a board (⋯ → Open canvas, or the model's first canvas call in
+  coding chats); the board row is created lazily on first open, and only then does the topbar
+  show the Chat | Canvas toggle.
 - **Open:** share links — reuse the existing conversation sharing if/when it exists; out of
   scope here.

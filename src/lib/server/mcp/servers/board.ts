@@ -28,6 +28,11 @@ import { publishServerEvent } from '../../events/bus.js';
 import { applyOps, BoardOpError, type ApplyResult } from '../../boards/service.js';
 import { arrowGeometry, planAdds, specProps, type ItemSpec } from '../../boards/placement.js';
 import { describeBoard, describeItem, rectText } from '../../boards/describe.js';
+import { CANVAS_WHEN } from '../../boards/prompt.js';
+import { screenshotBoard } from '../../boards/screenshot.js';
+import { BrowserUnavailableError, isBrowserConfigured } from '../../browser/sessions.js';
+import { readWorkspaceHtml, saveWorkspaceImage } from '../../t3/board-files.js';
+import { CodingTaskError } from '../../t3/tasks.js';
 import type { CallerContext } from '../types.js';
 import { err, text } from './shared.js';
 
@@ -84,6 +89,15 @@ const patch = z.object({
 
 const opsSchema = z.array(boardOpSchema);
 
+/** Gateway calls only: a file on the coding agent's machine, read by Chatty instead of sent. */
+const pathField = z
+	.string()
+	.min(1)
+	.max(1024)
+	.describe(
+		"html or image: a file in your coding workspace (relative to it, or absolute under it). Chatty reads it from your machine, so its contents don't go through this call"
+	);
+
 function htmlTooBig(html: string): string | null {
 	const bytes = Buffer.byteLength(html, 'utf8');
 	if (bytes <= MAX_HTML_BYTES) return null;
@@ -126,6 +140,47 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				}
 			: {}
 	) as { conversation_id: z.ZodString };
+	// Coding agents can name a workspace file instead of sending a page or an image (board-files).
+	const fileField = (byConversation ? { path: pathField.optional() } : {}) as {
+		path: z.ZodOptional<z.ZodString>;
+	};
+	const addSpec = itemSpec.extend(fileField);
+
+	/**
+	 * Swaps each spec's workspace `path` for what it names: an html item's document, an image
+	 * item's attachment (titled with the file name unless given one). Before the board is touched,
+	 * so a missing file changes nothing.
+	 */
+	const readFiles = async (
+		conversationId: string,
+		specs: ReadonlyArray<z.infer<typeof addSpec>>
+	): Promise<ItemSpec[] | string> => {
+		const out: ItemSpec[] = [];
+		for (const { path, ...spec } of specs) {
+			if (path === undefined) {
+				out.push(spec as ItemSpec);
+				continue;
+			}
+			const label = spec.id ?? spec.title ?? path;
+			try {
+				if (spec.type === 'html') {
+					if (spec.html !== undefined) return `${label}: give html or path, not both`;
+					spec.html = await readWorkspaceHtml(getDb(), ctx.userId, conversationId, path);
+				} else if (spec.type === 'image') {
+					const image = await saveWorkspaceImage(getDb(), ctx.userId, conversationId, path);
+					spec.attachmentId = image.attachmentId;
+					spec.title ??= image.name;
+				} else {
+					return `${label}: path is only for html and image items`;
+				}
+			} catch (e) {
+				if (e instanceof CodingTaskError) return `${label}: ${e.message}`;
+				throw e;
+			}
+			out.push(spec as ItemSpec);
+		}
+		return out;
+	};
 
 	const board = (conversationId: string | undefined): BoardRow | undefined => {
 		const db = getDb();
@@ -218,13 +273,20 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 		'canvas_add_items',
 		{
 			description:
-				`${PREFIX} adds notes, text, images, html pages, frames and arrows. Leave out x/y (and usually w/h) ` +
+				`${PREFIX} adds notes, text, images, html pages, frames and arrows. ${CANVAS_WHEN} Leave out x/y (and usually w/h) ` +
 				'and the server places items without overlaps; give parent to put items on a grid inside a frame ' +
-				'(it grows to fit). Give ids to frames you fill in the same call. Returns ids and final rects.',
-			inputSchema: { ...target, items: z.array(itemSpec).min(1).max(MAX_OPS_PER_CALL) }
+				'(it grows to fit). Give ids to frames you fill in the same call. Returns ids and final rects.' +
+				(byConversation
+					? ' Html and image items can name a file in your workspace with path instead of carrying it.'
+					: ''),
+			inputSchema: { ...target, items: z.array(addSpec).min(1).max(MAX_OPS_PER_CALL) }
 		},
-		async ({ conversation_id, items }) =>
-			withBoard(conversation_id, (b) => {
+		async ({ conversation_id, items: specs }) => {
+			const items = byConversation
+				? await readFiles(conversation_id, specs)
+				: (specs as ItemSpec[]);
+			if (typeof items === 'string') return err(items);
+			return withBoard(conversation_id, (b) => {
 				for (const s of items) {
 					const tooBig = s.html !== undefined ? htmlTooBig(s.html) : null;
 					if (tooBig) return err(`${s.id ?? s.title ?? 'html item'}: ${tooBig}`);
@@ -238,7 +300,8 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				return text(
 					summarize(result, `added ${ids.length} item${ids.length === 1 ? '' : 's'}:`, ids)
 				);
-			})
+			});
+		}
 	);
 
 	server.registerTool(
@@ -279,14 +342,19 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 		'canvas_set_html',
 		{
 			description:
-				`${PREFIX} creates an HTML page item (no id) or adds a new version to one (id). Send a complete, ` +
-				'self-contained document under 30 KB: inline CSS, no base64 images. summary labels the version ' +
+				`${PREFIX} creates an HTML page item (no id) or adds a new version to one (id). ${CANVAS_WHEN} ` +
+				(byConversation
+					? 'Give path, a complete self-contained page in your workspace (up to 512 KB; Chatty reads it ' +
+						"from your machine, so it doesn't use your context), or send it as html (under 30 KB). "
+					: 'Send a complete, self-contained document under 30 KB. ') +
+				'Inline CSS, no base64 images. summary labels the version ' +
 				'("tighter header"). Earlier versions stay available to the user.',
 			inputSchema: {
 				...target,
+				...fileField,
 				id: itemIdSchema.optional().describe('An existing html item: adds a version'),
 				title: z.string().max(200).optional(),
-				html: z.string().min(1),
+				html: (byConversation ? z.string().min(1).optional() : z.string().min(1)) as z.ZodString,
 				summary: z.string().max(200).optional().describe('What changed in this version'),
 				parent: itemIdSchema.optional().describe('New pages: the frame to put it in'),
 				w: z
@@ -297,8 +365,19 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				h: z.number().positive().optional()
 			}
 		},
-		async ({ conversation_id, id, title, html, summary, parent, w, h }) =>
-			withBoard(conversation_id, (b) => {
+		async ({ conversation_id, path, id, title, html: sent, summary, parent, w, h }) => {
+			let html = sent;
+			if (path !== undefined) {
+				if (sent !== undefined) return err('give html or path, not both');
+				try {
+					html = await readWorkspaceHtml(getDb(), ctx.userId, conversation_id, path);
+				} catch (e) {
+					if (e instanceof CodingTaskError) return err(e.message);
+					throw e;
+				}
+			}
+			if (html === undefined) return err('give the page as html, or a workspace file as path');
+			return withBoard(conversation_id, (b) => {
 				const tooBig = htmlTooBig(html);
 				if (tooBig) return err(tooBig);
 				const items = listBoardItems(getDb(), b.id);
@@ -320,7 +399,8 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				if (Object.keys(change).length > 2) ops.push(change);
 				const result = apply(b, ops);
 				return text(summarize(result, `${id}: new version`, [id]));
-			})
+			});
+		}
 	);
 
 	server.registerTool(
@@ -420,6 +500,57 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				return text(lines.join('\n'));
 			})
 	);
+
+	// Pictures need the headless browser; without one the tool isn't offered.
+	if (isBrowserConfigured()) {
+		server.registerTool(
+			'canvas_screenshot',
+			{
+				description:
+					`${PREFIX} takes a picture of the whole board, one frame (with what is in it) or one item, ` +
+					'so you can see what you built, e.g. to check a page between iterations. An html item is ' +
+					'rendered at its own size (full_page: its whole scroll height), any version of it; frames and the board are drawn ' +
+					'scaled to fit. theme picks light or dark.',
+				inputSchema: {
+					...target,
+					id: itemIdSchema.optional().describe('An item or frame; leave out for the whole board'),
+					version: z
+						.number()
+						.int()
+						.positive()
+						.optional()
+						.describe('html items: this version instead of the current one'),
+					full_page: z
+						.boolean()
+						.optional()
+						.describe("html items: the page's whole scroll height, not just the item's box"),
+					theme: z.enum(['light', 'dark']).optional().describe('Default light')
+				}
+			},
+			async ({ conversation_id, id, version, full_page, theme }) =>
+				withBoard(conversation_id, async (b) => {
+					try {
+						const shot = await screenshotBoard(getDb(), b, {
+							target: id,
+							version,
+							fullPage: full_page,
+							theme: theme ?? 'light'
+						});
+						return {
+							content: [
+								{ type: 'text', text: `Screenshot of ${shot.caption}.` },
+								{ type: 'image', data: shot.jpeg.toString('base64'), mimeType: 'image/jpeg' }
+							]
+						};
+					} catch (e) {
+						if (e instanceof BrowserUnavailableError) {
+							return err(`can't take a screenshot: ${e.message}`);
+						}
+						throw e;
+					}
+				})
+		);
+	}
 
 	return server;
 }

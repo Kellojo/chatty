@@ -14,6 +14,11 @@ const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
 const LOCAL_PATH =
 	/^(?:[a-z]:[\\/]|\\\\|~[\\/]|\/(?:home|Users|tmp|var|private|mnt|opt|root|srv|Volumes)\/)/i;
 
+/** Whether a file name ends in one of the raster image extensions Chatty serves. */
+export function hasImageExtension(name: string): boolean {
+	return IMAGE_EXTENSION.test(name);
+}
+
 export function isLocalImagePath(src: string): boolean {
 	return LOCAL_PATH.test(src) && IMAGE_EXTENSION.test(src) && !src.includes('\0');
 }

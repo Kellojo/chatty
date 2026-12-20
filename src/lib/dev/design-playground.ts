@@ -684,7 +684,12 @@ BUILTIN_TOOL_EXAMPLES.board = [
 		'p1 is now on version 3. Canvas v15.'
 	),
 	mcp('canvas_delete_items', { ids: ['t9'] }, 'error: t9 does not exist', { isError: true }),
-	mcp('canvas_arrange', { frame: 'f1', layout: 'grid' }, 'Arranged 3 items in f1. Canvas v16.')
+	mcp('canvas_arrange', { frame: 'f1', layout: 'grid' }, 'Arranged 3 items in f1. Canvas v16.'),
+	mcp(
+		'canvas_screenshot',
+		{ id: 'p1', full_page: true, theme: 'dark' },
+		'Screenshot of p1 "Home" v3, 390×1480 px, dark.'
+	)
 ];
 
 BUILTIN_TOOL_EXAMPLES.speech = [
