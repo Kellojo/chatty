@@ -6,7 +6,7 @@
 </script>
 
 <span
-	class="inline-flex h-5 w-fit shrink-0 items-center rounded-3xl px-2 text-xs font-medium whitespace-nowrap {TONE_PILL[
+	class="inline-flex min-h-5 w-fit max-w-full shrink-0 items-center rounded-[0.625rem] px-2 py-0.5 text-xs leading-4 font-medium wrap-break-word {TONE_PILL[
 		tone(props.tone)
 	]}">{str(props.text) ?? ''}</span
 >

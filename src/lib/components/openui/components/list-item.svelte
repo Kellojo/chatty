@@ -14,12 +14,17 @@
 <!-- The trailing value sits on the title's baseline. -->
 <div class="flex min-w-0 items-baseline justify-between gap-3">
 	<div class="flex min-w-0 flex-col">
-		<span class="text-sm leading-6 font-medium text-foreground">{str(props.title) ?? ''}</span>
+		<span class="text-sm leading-6 font-medium wrap-break-word text-foreground"
+			>{str(props.title) ?? ''}</span
+		>
 		{#if description}
-			<span class="text-xs leading-5 text-muted-foreground">{description}</span>
+			<span class="text-xs leading-5 wrap-break-word text-muted-foreground">{description}</span>
 		{/if}
 	</div>
 	{#if trailing}
-		<span class="shrink-0 text-sm leading-6 text-muted-foreground tabular-nums">{trailing}</span>
+		<span
+			class="max-w-1/2 shrink-0 text-right text-sm leading-6 wrap-break-word text-muted-foreground tabular-nums"
+			>{trailing}</span
+		>
 	{/if}
 </div>

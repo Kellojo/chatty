@@ -6,6 +6,8 @@
 </script>
 
 <!-- A field or group label: a small muted eyebrow, so it never reads as a level-3 Title. -->
-<p class="text-xs leading-5 font-semibold tracking-wide text-muted-foreground uppercase">
+<p
+	class="text-xs leading-5 font-semibold tracking-wide wrap-break-word text-muted-foreground uppercase"
+>
 	{str(props.text) ?? ''}
 </p>
