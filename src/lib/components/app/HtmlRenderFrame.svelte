@@ -5,12 +5,12 @@
 	// and the links it wants opened, using T3 Code's host protocol.
 	import { mode } from 'mode-watcher';
 	import LinkSafetyModal from '$lib/components/ai/markdown/link-safety-modal.svelte';
+	import { currentHostContext } from './html-render-theme.js';
 	import {
 		HTML_RENDER_MAX_FIT_HEIGHT,
 		OPEN_LINK_METHOD,
 		SIZE_CHANGED_METHOD,
 		clampHtmlRenderHeight,
-		hostContextMessage,
 		htmlRenderHeightAt,
 		readHtmlRender
 	} from '$lib/html-render.js';
@@ -42,73 +42,11 @@
 
 	const height = $derived(reported ?? (ref ? htmlRenderHeightAt(ref, width) : 0));
 
-	// Chatty's tokens under the names T3 pages use (its `--accent` is a brand color).
-	const DIRECT = [
-		'background',
-		'foreground',
-		'muted',
-		'muted-foreground',
-		'card',
-		'card-foreground',
-		'popover',
-		'popover-foreground',
-		'secondary',
-		'secondary-foreground',
-		'border',
-		'input',
-		'ring',
-		'primary',
-		'primary-foreground',
-		'destructive',
-		'success',
-		'success-foreground',
-		'info',
-		'info-foreground',
-		'chart-1',
-		'chart-2',
-		'chart-3',
-		'chart-4',
-		'chart-5',
-		'radius'
-	];
-
-	function themeVariables(dark: boolean): Record<string, string> {
-		const root = getComputedStyle(document.documentElement);
-		const get = (name: string) => root.getPropertyValue(`--${name}`).trim();
-		const vars: Record<string, string> = {};
-		for (const name of DIRECT) {
-			const value = get(name);
-			if (value) vars[`--${name}`] = value;
-		}
-		const surface = (color: string) => `color-mix(in oklab, ${color} 14%, transparent)`;
-		const primary = get('primary');
-		const destructive = get('destructive');
-		const warning = '#f59e0b';
-		Object.assign(vars, {
-			'--accent': primary,
-			'--accent-foreground': get('primary-foreground'),
-			'--accent-surface': surface(primary),
-			'--accent-surface-foreground': get('foreground'),
-			'--destructive-foreground': destructive,
-			'--destructive-surface': surface(destructive),
-			'--warning': warning,
-			'--warning-foreground': dark ? '#fbbf24' : '#b45309',
-			'--warning-surface': surface(warning),
-			'--code-background': get('muted'),
-			'--code-foreground': get('foreground'),
-			'--chart-6': dark ? '#a3e635' : '#65a30d',
-			'--font-sans': getComputedStyle(document.body).fontFamily,
-			'--font-mono': get('font-mono') || 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-		});
-		return vars;
-	}
-
 	function sendTheme() {
 		const win = frame?.contentWindow;
 		if (!win) return;
-		const dark = mode.current === 'dark';
 		// The page has an opaque origin, so it can only be addressed as '*'.
-		win.postMessage(hostContextMessage(dark ? 'dark' : 'light', themeVariables(dark)), '*');
+		win.postMessage(currentHostContext(mode.current === 'dark'), '*');
 	}
 
 	// Re-theme when the mode changes, once the new theme's CSS applies.

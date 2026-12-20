@@ -50,6 +50,9 @@ import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
 import { t3HttpGet, T3ClientError, type T3Connection, type T3Stream } from './client.js';
 import { parseDiffStat } from './diff.js';
+import { projectRender, wantsProjection } from './board-projection.js';
+import type { StoredPart } from './html-render.js';
+import { readHtmlRender } from '$lib/html-render.js';
 import {
 	activeRun,
 	applyStreamItem,
@@ -203,6 +206,8 @@ export class CodingFollower {
 		}
 	>();
 	private readonly commandOutputs = new Map<string, string>();
+	/** html_render calls already offered to the canvas (see projectRenders). */
+	private readonly projectedRenders = new Set<string>();
 	/**
 	 * Replies whose stored outputs were looked at (see seedStoredOutputs): once
 	 * per reply and follower, on its first render here.
@@ -1065,6 +1070,7 @@ export class CodingFollower {
 		const entries = segment.entries;
 		const parts = entries.map((e) => e.part);
 		if (this.live?.messageId === messageId) this.emitDiff(this.live, entries);
+		this.projectRenders(run, segment, parts);
 
 		const finished = isRunFinished(run);
 		const status = !isLast
@@ -1163,6 +1169,39 @@ export class CodingFollower {
 			this.scheduleFlush(runId, wait);
 		}
 		return created;
+	}
+
+	/**
+	 * Hands the segment's finished html_render pages to the chat's canvas, once each
+	 * (PLAN.md §6.4). Loading a page can take a T3 round trip, so it runs in the background.
+	 */
+	private projectRenders(run: Rec, segment: RunSegment, parts: readonly unknown[]): void {
+		const remoteUser = segment.item === null ? run.userMessageId : segment.userMessageId;
+		const started = Date.parse(String(run.startedAt ?? run.requestedAt));
+		for (const raw of parts) {
+			const part = raw as StoredPart;
+			const id = part.toolCallId;
+			if (!id || this.projectedRenders.has(id)) continue;
+			if (!readHtmlRender({ ...part, type: part.type ?? '' })) continue;
+			const render = {
+				part: { ...part, toolCallId: id },
+				turnId: typeof remoteUser === 'string' ? this.localMessageId(remoteUser) : null,
+				runStartedAt: Number.isFinite(started) ? started : null,
+				runFinished: isRunFinished(run)
+			};
+			const verdict = wantsProjection(this.db, this.conversationId, render);
+			if (verdict === 'later') continue;
+			this.projectedRenders.add(id);
+			if (verdict === 'no') continue;
+			projectRender(this.db, this.userId, this.conversationId, render).catch((e: unknown) => {
+				// Allow another try on a later render pass.
+				this.projectedRenders.delete(id);
+				log.warn('Could not put an html_render page on the canvas', {
+					conversationId: this.conversationId,
+					error: e instanceof Error ? e.message : String(e)
+				});
+			});
+		}
 	}
 
 	private render(): void {

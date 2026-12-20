@@ -5,6 +5,7 @@ import { ITEM_TYPES, itemLabel, type BoardItem } from '$lib/boards/items.js';
 import type { BoardContext } from '$lib/boards/context.js';
 import type { MessageBoardSelection } from '$lib/types.js';
 import { getBoardByConversation, getBoardItems } from './repo.js';
+import { AGENT_OUTPUT_TITLE } from './projection.js';
 
 const PRESET_LINES: Record<string, string[]> = {
 	design: [
@@ -68,13 +69,14 @@ export function selectionPromptBlock(items: readonly BoardItem[]): string {
 }
 
 /**
- * What a coding turn's text gets when its chat has a canvas. The coding agent reaches the canvas
- * through Chatty's MCP gateway, so it is told the conversation id to pass, and the selection by id:
+ * What every coding turn's text gets. The coding agent reaches the chat's canvas through Chatty's
+ * MCP gateway, so it is told the conversation id to pass (the gateway creates the board on first
+ * use, so the user needn't open it first), and the selection by id:
  * `[Canvas selection: p1 "B · Social first" (html, v3), n7 "Keep it short" (note)]`.
  */
 export function codingCanvasLines(conversationId: string, items: readonly BoardItem[]): string {
 	const lines = [
-		`[This chat has a canvas in Chatty. To read or change it, use the canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}": put screens and mockups on it with canvas_set_html, notes and frames with canvas_add_items.]`
+		`[This chat has a canvas in Chatty (a board next to the chat, created on first use). To read or change it, use the canvas_* tools of the Chatty MCP server with conversation_id "${conversationId}": put screens and mockups on it with canvas_set_html, notes and frames with canvas_add_items. Once it exists (any canvas_* call creates it), pages you show with html_render (path or html) also land on it, in the "${AGENT_OUTPUT_TITLE}" frame; rendering a page again under the same title adds a version.]`
 	];
 	if (items.length > 0) {
 		const entries = items.map((item) => {

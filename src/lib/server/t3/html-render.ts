@@ -65,7 +65,7 @@ export interface HtmlRenderPage {
 	source: 't3' | 'local';
 }
 
-interface StoredPart {
+export interface StoredPart {
 	type?: string;
 	toolName?: string;
 	toolCallId?: string;
@@ -105,11 +105,25 @@ export async function fetchHtmlRenderPage(
 	conversationId: string,
 	toolCallId: string
 ): Promise<HtmlRenderPage> {
+	if (!getCodingConversationForUser(db, userId, conversationId)) {
+		throw new CodingTaskError(404, 'Coding task not found');
+	}
+	const part = findPart(db, conversationId, toolCallId);
+	if (!part) throw new CodingTaskError(404, 'Page not found');
+	return loadHtmlRenderPage(db, userId, conversationId, part);
+}
+
+/** The page of one html_render tool part: T3's stored copy, else the call's own HTML. */
+export async function loadHtmlRenderPage(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	part: StoredPart
+): Promise<HtmlRenderPage> {
 	const coding = getCodingConversationForUser(db, userId, conversationId);
 	if (!coding) throw new CodingTaskError(404, 'Coding task not found');
-	const part = findPart(db, conversationId, toolCallId);
-	const ref = part ? readHtmlRender({ ...part, type: part.type ?? '' }) : null;
-	if (!part || !ref) throw new CodingTaskError(404, 'Page not found');
+	const ref = readHtmlRender({ ...part, type: part.type ?? '' });
+	if (!ref) throw new CodingTaskError(404, 'Page not found');
 
 	if (ref.attachmentId && coding.environment_id) {
 		const env = getCodingEnvironment(db, userId, coding.environment_id);

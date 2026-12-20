@@ -1,8 +1,10 @@
 <script lang="ts">
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { mode } from 'mode-watcher';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
 	import type { BoardItem } from '$lib/boards/items.js';
+	import { currentHostContext } from '$lib/components/app/html-render-theme.js';
 	import AiBadge from './AiBadge.svelte';
 
 	let {
@@ -26,6 +28,22 @@
 	const src = $derived(
 		`/api/boards/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}/html?v=${n}`
 	);
+
+	let frame = $state<HTMLIFrameElement | null>(null);
+	let loaded = $state(false);
+
+	// Pages from a coding agent's html_render style themselves from the host's theme (T3's
+	// protocol); other pages ignore the message. Opaque origin, so addressed as '*'.
+	function sendTheme() {
+		frame?.contentWindow?.postMessage(currentHostContext(mode.current === 'dark'), '*');
+	}
+
+	$effect(() => {
+		void mode.current;
+		if (!loaded) return;
+		const id = requestAnimationFrame(sendTheme);
+		return () => cancelAnimationFrame(id);
+	});
 </script>
 
 {#if interacting}
@@ -80,8 +98,13 @@
 		{#if live || interacting}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<iframe
+				bind:this={frame}
 				{src}
 				{title}
+				onload={() => {
+					loaded = true;
+					sendTheme();
+				}}
 				class="block size-full border-0"
 				sandbox="allow-scripts allow-forms allow-downloads"
 				referrerpolicy="no-referrer"

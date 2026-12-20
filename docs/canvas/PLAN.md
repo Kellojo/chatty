@@ -555,6 +555,25 @@ Coding turns run on T3, so Chatty's in-process tools aren't available to the age
 (re-renders become versions, capped as in §4). Beyond that the turn gets a single "N more
 renders — open in chat" link card instead of flooding the board.
 
+**As built:**
+- *Projection* (`server/t3/board-projection.ts`, `server/boards/projection.ts`, migration 0103):
+  the follower offers each finished `html_render` call once. T3 tool calls have no render id
+  to re-render under, so **a page rendered again under the same title** (among projected pages
+  still on the board) becomes a new version; each call id is recorded in `board_projections`
+  so thread replays never add it twice. Only chats with a canvas get pages, and a finished run
+  that started before the canvas existed is skipped (no backfill of old pages). The page is
+  T3's stored copy, or the call's own HTML with the bootstrap when T3's copy is unavailable or
+  over 512 KB; a page that still doesn't fit, and pages past the 20th of a turn, are counted on
+  one grey note per turn. If the user deleted the "Agent output" frame, pages go on the board
+  without it. Coding turns have no image parts, so only pages are projected.
+- Canvas HTML items send Chatty's theme with T3's host protocol, as the chat's inline frames
+  do, so projected pages look the same in both.
+- *Gateway tools* take `conversation_id` (not `board_id`). Every coding turn's text carries it,
+  and a gateway call on one of the key owner's chats creates the board if it has none, so the
+  user never has to open the canvas first. The line also tells the agent about projection:
+  writing a page to a file and calling `html_render` with its `path` is the cheap way to put it
+  on the canvas (no 30 KB document inside a tool call).
+
 Phase 2 ships projection; gateway tools in Phase 3.
 
 ### 6.5 Live updates & undo
