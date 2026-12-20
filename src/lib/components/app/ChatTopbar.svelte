@@ -109,15 +109,9 @@
 	// column: 2.5rem on phones, 3rem on desktop (+ the column's 1rem padding) when the
 	// column touches the left edge, shrinking to nothing once the margin beside the
 	// column clears the button (and a gap after it).
-	// Breakpoint classes rather than a JS media query, which renders as mobile on the
-	// server and jumps on desktop. On desktop the button only shows with the sidebar closed.
-	const sidebarOffset = $derived(
-		sidebar === undefined
-			? ''
-			: sidebar.open
-				? 'max-md:pl-[min(2.5rem,max(0px,calc(3.5rem_-_(100%_-_48rem)/2)))]'
-				: 'pl-[min(2.5rem,max(0px,calc(3.5rem_-_(100%_-_48rem)/2)))] md:pl-[min(3rem,max(0px,calc(4.5rem_-_(100%_-_48rem)/2)))]'
-	);
+	// Phones only: desktop always has the rail, so the button never floats there.
+	const sidebarOffset =
+		sidebar === undefined ? '' : 'max-md:pl-[min(2.5rem,max(0px,calc(3.5rem_-_(100%_-_48rem)/2)))]';
 
 	const defaultModelValue = $derived(defaultModel ? encodeModelRef(defaultModel) : '');
 	const currentModelValue = $derived(

@@ -102,7 +102,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
+	<div class="page-column flex flex-col gap-6">
 		<PageHeader
 			title="Usage"
 			icon={GaugeIcon}
@@ -110,7 +110,7 @@
 		/>
 		<!-- Tabs, with the time control right of them on one baseline; phones get a select
 		     under the tabs instead. -->
-		<div class="-mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-3">
+		<div class="-mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-3">
 			<!-- Tabs sit on the line instead of overlapping it, so the scroller never overflows
 				     vertically (which showed a stray scrollbar). -->
 			<nav
@@ -155,7 +155,7 @@
 				</div>
 				<!-- From sm up: the segmented control. -->
 				<div
-					class="col-start-2 row-start-1 hidden min-w-0 items-end justify-end self-stretch border-b pb-1.5 pl-3 sm:flex"
+					class="col-start-2 row-start-1 hidden min-w-0 items-end justify-end self-stretch border-b pb-1 pl-3 sm:flex"
 				>
 					<div
 						class="flex max-w-full overflow-x-auto rounded-lg border p-0.5"

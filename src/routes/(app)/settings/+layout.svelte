@@ -32,12 +32,13 @@
 </script>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:gap-6 md:p-6">
-		<PageHeader
-			title="Settings"
-			icon={SettingsIcon}
-			description="Your preferences, the models Chatty can use, and connected services."
-		/>
+	<div class="page-column flex flex-col gap-4 md:gap-6">
+		<!-- Phones: the page title over the tabs. Wider: the title heads the section list,
+		     so the open section's own heading is the only one above its content. -->
+		<div class="md:hidden">
+			<!-- No description: the open section's own one follows right under the tabs. -->
+			<PageHeader title="Settings" icon={SettingsIcon} />
+		</div>
 
 		<!-- Phones and tablets: one scrollable row of tabs, like the Usage page. -->
 		<nav
@@ -69,6 +70,11 @@
 				class="sticky top-6 -ml-3 hidden w-52 shrink-0 flex-col gap-4 self-start md:flex"
 				aria-label="Settings sections"
 			>
+				<!-- Lifted onto the app's top row, like every page title (PageHeader). -->
+				<h1 class="-mt-3.5 flex min-h-9 items-center gap-2 px-3 text-xl font-semibold">
+					<SettingsIcon class="size-5 shrink-0" />
+					Settings
+				</h1>
 				{#each visibleGroups as group (group.name)}
 					<div class="flex flex-col gap-0.5">
 						<h2 class="px-3 pb-1 text-xs font-medium text-muted-foreground">{group.name}</h2>
@@ -89,7 +95,8 @@
 					</div>
 				{/each}
 			</nav>
-			<main class="flex min-w-0 flex-1 flex-col gap-6">
+			<!-- Desktop: the section heading centres on the Settings title's row. -->
+			<main class="flex min-w-0 flex-1 flex-col gap-6 md:-mt-2.5">
 				{@render children()}
 			</main>
 		</div>

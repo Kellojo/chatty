@@ -145,6 +145,28 @@ export function formatAge(ms: number): string {
 	return `${Math.floor(days / 365)}y`;
 }
 
+/**
+ * When a list row last changed, as a mail app shows it: the time today
+ * (`7:02`, or `7:02 AM` where clocks have 12 hours), the weekday within the last week (`Thu`), else the date (`Dec 3`,
+ * with the year once it's another year's).
+ */
+export function formatListTime(at: number, now = Date.now()): string {
+	const date = new Date(at);
+	const today = new Date(now);
+	const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+	if (at >= startOfToday) {
+		return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+	}
+	if (at >= startOfToday - 6 * 86_400_000) {
+		return date.toLocaleDateString(undefined, { weekday: 'short' });
+	}
+	return date.toLocaleDateString(undefined, {
+		month: 'short',
+		day: 'numeric',
+		...(date.getFullYear() !== today.getFullYear() && { year: 'numeric' })
+	});
+}
+
 /** File size: 512 B, 48 KB, 3.2 MB. */
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;

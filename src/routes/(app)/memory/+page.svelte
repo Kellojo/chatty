@@ -802,7 +802,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
+	<div class="page-column flex flex-col gap-6">
 		<PageHeader
 			title="Memory"
 			icon={BrainIcon}
@@ -846,7 +846,6 @@
 						: 'border-transparent text-muted-foreground hover:text-foreground'}"
 					onclick={() => setTab(tab.value)}
 				>
-					{#if tab.value === 'map'}<NetworkIcon class="size-3.5" />{/if}
 					{tab.label}
 				</button>
 			{/each}

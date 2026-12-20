@@ -13,13 +13,13 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BrainIcon from '@lucide/svelte/icons/brain';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import InboxIcon from '@lucide/svelte/icons/inbox';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CircleDotDashedIcon from '@lucide/svelte/icons/circle-dot-dashed';
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
-	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import MailOpenIcon from '@lucide/svelte/icons/mail-open';
 	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
@@ -29,6 +29,8 @@
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SquarePenIcon from '@lucide/svelte/icons/square-pen';
+	import { isChatContext } from './sidebar-state.svelte.js';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
@@ -41,7 +43,6 @@
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import { signOutToLogin } from '$lib/auth-client.js';
 	import { syncAnimation } from '$lib/sync-animation.js';
 	import UserAvatar from './UserAvatar.svelte';
 	import { activeChats } from '$lib/state/active-chats.svelte.js';
@@ -50,7 +51,7 @@
 	import { invalidateWhenIdle, scheduleInvalidate } from '$lib/state/invalidate-when-idle.js';
 	import { CONVERSATIONS_KEY } from '$lib/load-keys.js';
 	import { shortcutLabel } from '$lib/state/shortcuts.js';
-	import { formatAge } from '$lib/formats.js';
+	import { formatAge, formatListTime } from '$lib/formats.js';
 	import { version } from '$lib/version.js';
 	import type { Conversation } from '$lib/types.js';
 	import type { CodingTaskStatus } from '$lib/coding-environments.js';
@@ -76,6 +77,8 @@
 		snoozed = [],
 		settledCount,
 		autoSettleDays,
+		panel = true,
+		oninbox,
 		onclose,
 		onshowshortcuts,
 		onopenresult,
@@ -88,10 +91,14 @@
 		unreadIds: string[];
 		/** Unread chats whose newest reply failed: shown as "Failed", not "New reply". */
 		failedUnreadIds?: string[];
-		/** Snoozed chats, soonest to wake first; listed in their own group below the dated ones. */
+		/** Snoozed chats, soonest to wake first; listed under the Later filter. */
 		snoozed?: Conversation[];
 		settledCount: number;
 		autoSettleDays: number;
+		/** Desktop: whether the Inbox panel shows beside the rail (only on chat pages). */
+		panel?: boolean;
+		/** Desktop: the rail's Inbox while the panel is hidden; shows it (and a chat). */
+		oninbox?: () => void;
 		onclose: () => void;
 		/** Opens the keyboard shortcuts dialog. */
 		onshowshortcuts: () => void;
@@ -172,8 +179,9 @@
 		if (selecting && selected.has(id)) {
 			return 'bg-primary/10 text-foreground shadow-[inset_2px_0_0_var(--primary)] dark:bg-primary/20';
 		}
+		// The open chat: a firmer tint, visible in both themes.
 		return !selecting && id === currentId
-			? 'bg-accent text-accent-foreground'
+			? 'bg-accent text-accent-foreground dark:bg-foreground/10'
 			: 'hover:bg-accent/50';
 	}
 
@@ -445,16 +453,15 @@
 		}
 	}
 
-	// Snoozed chats come with the layout data, so their shelf only remembers whether it's open.
-	const SNOOZED_OPEN_KEY = 'chatty.sidebar.snoozedOpen';
-	let snoozedOpen = $state(false);
-
-	function toggleSnoozedShelf() {
-		snoozedOpen = !snoozedOpen;
+	// The whole list's Working group folds away (remembered); its header keeps the count.
+	const WORKING_OPEN_KEY = 'chatty.sidebar.workingOpen';
+	let workingOpen = $state(true);
+	function toggleWorking() {
+		workingOpen = !workingOpen;
 		try {
-			localStorage.setItem(SNOOZED_OPEN_KEY, snoozedOpen ? '1' : '0');
+			localStorage.setItem(WORKING_OPEN_KEY, workingOpen ? '1' : '0');
 		} catch {
-			// storage unavailable; the shelf just won't remember its state
+			// storage unavailable; the group just won't remember its state
 		}
 	}
 
@@ -568,9 +575,9 @@
 		}
 		if (settledOpen) void loadSettled(true);
 		try {
-			snoozedOpen = localStorage.getItem(SNOOZED_OPEN_KEY) === '1';
+			workingOpen = localStorage.getItem(WORKING_OPEN_KEY) !== '0';
 		} catch {
-			snoozedOpen = false;
+			workingOpen = true;
 		}
 		refreshAgentStats();
 		refreshMemoryCount();
@@ -655,28 +662,59 @@
 
 	const currentId = $derived(page.params.id ?? '');
 
-	type Group = { label: string; items: Conversation[] };
+	/** A snooze ending counts as activity: the chat comes back at the top. */
+	const activityAt = (c: Conversation) => Math.max(c.updatedAt, c.wokeAt ?? 0);
 
-	function groupByDate(items: Conversation[]): Group[] {
-		const now = new Date();
-		const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-		const day = 24 * 60 * 60 * 1000;
-		const groups: Group[] = [
-			{ label: 'Pinned', items: [] },
-			{ label: 'Today', items: [] },
-			{ label: 'Yesterday', items: [] },
-			{ label: 'This week', items: [] },
-			{ label: 'Older', items: [] }
-		];
+	/** A row that waits on you: a question or approval, or a failure you haven't seen. */
+	const needsYou = (state: RowState) => state === 'needs-you' || state === 'failed';
+	/** A row with something you haven't seen: a reply, a finished task or a failure. */
+	const isUnread = (state: RowState) => state === 'unread' || state === 'failed';
+
+	/**
+	 * The chips above the list; each but All narrows it to one kind of row. What needs
+	 * you already leads the list (and the rail's Inbox counts it), so it has no chip.
+	 */
+	type Filter = 'all' | 'unread' | 'later';
+	const FILTERS: { id: Filter; label: string }[] = [
+		{ id: 'all', label: 'All' },
+		{ id: 'unread', label: 'Unread' },
+		{ id: 'later', label: 'Later' }
+	];
+	let filter = $state<Filter>('all');
+
+	/** `collapsible`: the Working group at the end of the whole list (see toggleWorking). */
+	type Group = { label: string; items: Conversation[]; collapsible?: boolean };
+
+	/**
+	 * The inbox: what waits on you, then what's still running, then pinned
+	 * chats, then everything else, newest activity first.
+	 */
+	const isWorking = (state: RowState) => state === 'working' || state === 'waiting';
+	const byActivity = (a: Conversation, b: Conversation) => activityAt(b) - activityAt(a);
+
+	/**
+	 * `workingLast`: the whole list puts chats that are working at its end (above the
+	 * Settled shelf), out of the way of the ones to read or answer; they rejoin their
+	 * group once they finish. Narrowed lists keep them second, where they're found.
+	 */
+	function groupByState(items: Conversation[], workingLast = false): Group[] {
+		const needs: Group = { label: 'Needs you', items: [] };
+		const working: Group = { label: 'Working', items: [], collapsible: workingLast };
+		const pinned: Group = { label: 'Pinned', items: [] };
+		const recent: Group = { label: 'Recent', items: [] };
 		for (const c of items) {
-			// A snooze ending counts as activity: the chat comes back at the top.
-			const at = Math.max(c.updatedAt, c.wokeAt ?? 0);
-			if (c.pinned) groups[0].items.push(c);
-			else if (at >= startOfDay) groups[1].items.push(c);
-			else if (at >= startOfDay - day) groups[2].items.push(c);
-			else if (at >= startOfDay - 7 * day) groups[3].items.push(c);
-			else groups[4].items.push(c);
+			const state = rowState(c);
+			if (needsYou(state)) needs.items.push(c);
+			else if (isWorking(state)) working.items.push(c);
+			else if (c.pinned) pinned.items.push(c);
+			else recent.items.push(c);
 		}
+		// The server lists pinned chats first; the state groups go by activity alone.
+		needs.items.sort(byActivity);
+		working.items.sort(byActivity);
+		const groups = workingLast
+			? [needs, pinned, recent, working]
+			: [needs, working, pinned, recent];
 		return groups.filter((g) => g.items.length > 0);
 	}
 
@@ -685,17 +723,54 @@
 		const active = new Set(allConversations.map((c) => c.id));
 		return snoozed.filter((c) => !active.has(c.id));
 	});
-	const visibleGroups = $derived(groupByDate(searchResults ?? allConversations));
+	const needsYouCount = $derived(allConversations.filter((c) => needsYou(rowState(c))).length);
+	const filterCounts = $derived.by(() => {
+		const states = allConversations.map(rowState);
+		return {
+			all: 0,
+			unread: states.filter(isUnread).length,
+			later: shownSnoozed.length
+		} satisfies Record<Filter, number>;
+	});
+	/** Snoozed chats are one run of rows, soonest to wake first. */
+	const visibleGroups = $derived.by((): Group[] => {
+		if (searchResults) return groupByState(searchResults);
+		switch (filter) {
+			case 'all':
+				return groupByState(allConversations, true);
+			case 'later':
+				return [{ label: '', items: shownSnoozed }];
+			case 'unread':
+				// Grouped like the whole list, so a row keeps its place when you narrow it.
+				return groupByState(allConversations.filter((c) => isUnread(rowState(c))));
+		}
+	});
+
+	// Read live by the Working header: its list slot only changes with the keys.
+	const workingCount = $derived(visibleGroups.find((g) => g.collapsible)?.items.length ?? 0);
 
 	// Flattened into one keyed list (group headers + rows) so `animate:flip`
 	// can animate rows moving between groups, not just within one.
 	type ListEntry =
-		| { kind: 'header'; key: string; label: string }
+		| { kind: 'header'; key: string; label: string; collapsible?: boolean }
 		| { kind: 'row'; key: string; conversation: Conversation };
 	const visibleEntries = $derived(
 		visibleGroups.flatMap((g): ListEntry[] => [
-			{ kind: 'header', key: `group:${g.label}`, label: g.label },
-			...g.items.map((c): ListEntry => ({ kind: 'row', key: c.id, conversation: c }))
+			...(g.label
+				? [
+						{
+							kind: 'header',
+							key: `group:${g.label}${g.collapsible ? ':collapsible' : ''}`,
+							label: g.label,
+							collapsible: g.collapsible
+						} satisfies ListEntry
+					]
+				: []),
+			...(g.collapsible && !workingOpen ? [] : g.items).map((c): ListEntry => ({
+				kind: 'row',
+				key: c.id,
+				conversation: c
+			}))
 		])
 	);
 
@@ -755,7 +830,7 @@
 	// ↑/↓ move through the search results and Enter opens the highlighted one
 	// (or the first), while focus stays in the search box (`activeResultId`, above).
 	// The highlight is only a ring, so screen readers hear which result it moved to.
-	// Results in the order they're shown (grouped by date, pinned first).
+	// Results in the order they're shown (grouped like the list).
 	const shownResults = $derived(
 		searchResults ? visibleEntries.flatMap((e) => (e.kind === 'row' ? [e.conversation] : [])) : []
 	);
@@ -765,8 +840,7 @@
 			? shownResults
 			: [
 					...visibleEntries.flatMap((e) => (e.kind === 'row' ? [e.conversation] : [])),
-					...(snoozedOpen ? shownSnoozed : []),
-					...(settledOpen ? (settledItems ?? []) : [])
+					...(filter === 'all' && settledOpen ? (settledItems ?? []) : [])
 				]
 	);
 	const allShownSelected = $derived(
@@ -888,13 +962,14 @@
 		return `${title}\nAuto-settled${after} of inactivity · ${ago}`;
 	}
 
-	type RowStatus = { label: string; tone: string };
+	/** A row's status pill: its words, their colour and the pill's tint. */
+	type RowStatus = { label: string; tone: string; tint: string };
 
 	/** What a seen (idle) coding task last ended in; a plain finished task says nothing. */
 	const IDLE_CODING_STATUS: Partial<Record<CodingTaskStatus, RowStatus>> = {
-		draft: { label: 'Draft · not sent', tone: 'text-muted-foreground' },
-		failed: { label: 'Failed', tone: 'text-destructive' },
-		interrupted: { label: 'Stopped', tone: 'text-muted-foreground' }
+		draft: { label: 'Draft', tone: 'text-muted-foreground', tint: 'bg-muted' },
+		failed: { label: 'Failed', tone: 'text-destructive', tint: 'bg-destructive/10' },
+		interrupted: { label: 'Stopped', tone: 'text-muted-foreground', tint: 'bg-muted' }
 	};
 
 	/**
@@ -903,19 +978,23 @@
 	 */
 	type RowState = 'working' | 'waiting' | 'needs-you' | 'failed' | 'unread' | 'idle';
 
-	/** The status words on a row's second line, in the same tone as its mark. */
+	/** The status pill at the end of a row's second line, in the same tone as its mark. */
 	function rowStatus(c: Conversation, state: RowState): RowStatus | null {
 		switch (state) {
 			case 'working':
-				return { label: 'Working', tone: 'text-info-foreground' };
+				return { label: 'Working', tone: 'text-info-foreground', tint: 'bg-info/10' };
 			case 'waiting':
-				return { label: 'Waiting', tone: 'text-muted-foreground' };
+				return { label: 'Waiting', tone: 'text-muted-foreground', tint: 'bg-muted' };
 			case 'needs-you':
-				return { label: 'Needs you', tone: 'text-warning-foreground' };
+				return { label: 'Needs you', tone: 'text-warning-foreground', tint: 'bg-warning/15' };
 			case 'failed':
-				return { label: 'Failed', tone: 'text-destructive' };
+				return { label: 'Failed', tone: 'text-destructive', tint: 'bg-destructive/10' };
 			case 'unread':
-				return { label: c.coding ? 'Done' : 'New reply', tone: 'text-success-foreground' };
+				return {
+					label: c.coding ? 'Done' : 'New reply',
+					tone: 'text-success-foreground',
+					tint: 'bg-success/10'
+				};
 			case 'idle':
 				return c.coding ? (IDLE_CODING_STATUS[c.coding.status] ?? null) : null;
 		}
@@ -1019,6 +1098,26 @@
 
 	// A Workspace link: a row on desktop, a 4-up tile on phones.
 	const isCurrent = (path: string) => page.url.pathname.startsWith(path);
+	/** A destination in the desktop rail: icon over a short label. */
+	function railClass(current: boolean) {
+		return `relative flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+			current
+				? 'bg-foreground/10 font-semibold text-foreground dark:bg-foreground/15'
+				: 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
+		}`;
+	}
+
+	/** The rail's Inbox: back to the whole list, from the top. */
+	function showInbox() {
+		if (!panel) {
+			oninbox?.();
+			return;
+		}
+		clearSearch();
+		filter = 'all';
+		listEl?.scrollTo({ top: 0, behavior: reducedMotion.current ? 'auto' : 'smooth' });
+	}
+
 	function tileClass(path: string) {
 		return `mb-0.5 flex items-center gap-2 rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:mb-0 max-md:flex-col max-md:gap-1 max-md:text-xs pointer-coarse:py-2.5 ${
 			isCurrent(path)
@@ -1027,6 +1126,26 @@
 		}`;
 	}
 </script>
+
+{#snippet brandMark(size: string)}
+	<svg
+		viewBox="0 0 24 24"
+		class="brand-icon {size} shrink-0 rounded-md bg-foreground text-background"
+		aria-hidden="true"
+	>
+		<g
+			transform="translate(3.5 3.5) scale(0.7083)"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.4"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<path d="M5.5 6.5l5 5.5-5 5.5" />
+			<path class="brand-cursor" d="M12.5 18h6" />
+		</g>
+	</svg>
+{/snippet}
 
 {#snippet privateMark()}
 	<span class="inline-flex shrink-0 text-muted-foreground" title="Private chat">
@@ -1045,6 +1164,8 @@
 	{@const status = rowStatus(c, state)}
 	{@const leads = state === 'working' || state === 'waiting' || attention}
 	{@const source = c.coding ? c.coding.projectTitle : chatSource(c)}
+	<!-- The newest message says what the row is about; without one, where it runs. -->
+	{@const summary = c.preview || source}
 	<!-- The type icon takes the title's emphasis: full strength on rows that need you. -->
 	{@const iconTone =
 		attention || c.id === currentId
@@ -1059,10 +1180,12 @@
 				? c.coding.runStartedAt
 				: (serverActiveChats.get(c.id) ?? null)}
 	<div
-		class="group mb-0.5 flex w-full items-start rounded-md text-sm {rowHighlight(c.id)} {settled &&
-		c.id !== currentId
-			? 'text-muted-foreground'
-			: ''} {searchResults && c.id === activeResultId ? 'ring-2 ring-ring/50' : ''}"
+		class="group relative mb-1 flex w-full items-start rounded-md text-sm {rowHighlight(
+			c.id
+		)} {settled && c.id !== currentId ? 'text-muted-foreground' : ''} {searchResults &&
+		c.id === activeResultId
+			? 'ring-2 ring-ring/50'
+			: ''}"
 	>
 		{#if selecting}
 			{@render selectBox(c, 'mt-1.5')}
@@ -1070,7 +1193,7 @@
 		<a
 			href={resolve(`/chat/${c.id}`)}
 			data-conversation-id={c.id}
-			class="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			class="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			title={rowTitle(c, state)}
 			onclick={(e) => onRowClick(e, c)}
 		>
@@ -1088,28 +1211,32 @@
 				<MessageCircleIcon class="mt-[3px] size-3.5 shrink-0 {iconTone}" aria-hidden="true" />
 				<span class="sr-only">Chat:</span>
 			{/if}
-			<!-- Chats and coding tasks share one layout: the title, then where it runs
-			     (project or model) and the PR. While something is happening or new, its
-			     status leads the second line with a mark; settled facts trail it quietly. -->
+			<!-- Chats and coding tasks share one layout, as a mail inbox does: the title and
+			     when it last changed, then the newest message (or where it runs: project or
+			     model) with its status as a pill at the end. -->
 			<span class="flex min-w-0 flex-1 flex-col">
 				<span class="flex min-w-0 items-center gap-1">
 					<span
 						class="min-w-0 truncate leading-5 {attention
 							? 'font-semibold'
 							: state === 'idle' && !settled && c.id !== currentId && !selected.has(c.id)
-								? 'text-foreground/70 group-focus-within:text-foreground group-hover:text-foreground dark:text-foreground/60'
+								? 'text-foreground/85 group-focus-within:text-foreground group-hover:text-foreground dark:text-foreground/80'
 								: ''}">{displayTitle(c)}</span
 					>
 					{#if showPrivate && c.private}
 						{@render privateMark()}
 					{/if}
-				</span>
-				<!-- Nothing to say (a chat with no model on record and no status): one line. -->
-				{#if source || status || snoozedUntil || c.coding?.pullRequest}
-					<span class="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">
-						<span class="sr-only">,</span>
-						{#if status && leads}
-							<span class="inline-flex shrink-0 items-center gap-1 {status.tone}">
+					<span class="sr-only">,</span>
+					{#if status}
+						<!-- While something is going on, its status takes the time's place, so the preview
+					     below keeps the row's full width. Settled and snoozed rows are put away:
+					     their words stay, without the colour. -->
+						<span
+							class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] leading-[18px] font-medium max-md:text-xs {settled
+								? 'bg-muted text-muted-foreground'
+								: `${status.tint} ${status.tone}`}"
+						>
+							{#if leads && !settled}
 								<span class="flex size-3 items-center justify-center" aria-hidden="true">
 									{#if state === 'working'}
 										<!-- Synced so every working row's spinner turns together. -->
@@ -1128,18 +1255,30 @@
 									{:else if state === 'failed'}
 										<TriangleAlertIcon class="size-3" strokeWidth={2.5} />
 									{:else}
-										<span class="size-2 rounded-full bg-success"></span>
+										<span class="size-1.5 rounded-full bg-current"></span>
 									{/if}
 								</span>
-								{status.label}
-								{#if runStartedAt}
-									<span aria-hidden="true">
-										<CodingRunTimer startedAt={runStartedAt} dot={false} coarse />
-									</span>
-								{/if}
-							</span>
-							{#if source}<span class="shrink-0" aria-hidden="true">·</span>{/if}
-						{/if}
+							{/if}
+							{status.label}
+							{#if runStartedAt}
+								<span aria-hidden="true">
+									<CodingRunTimer startedAt={runStartedAt} dot={false} coarse />
+								</span>
+							{/if}
+						</span>
+					{:else}
+						<time
+							class="ml-auto shrink-0 pl-2 text-xs text-muted-foreground tabular-nums"
+							datetime={new Date(activityAt(c)).toISOString()}>{formatListTime(activityAt(c))}</time
+						>
+					{/if}
+				</span>
+				<!-- Nothing to say (no message, model or status on record): one line. -->
+				{#if summary || status || snoozedUntil || c.coding?.pullRequest}
+					<span
+						class="mt-1 flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+					>
+						<span class="sr-only">,</span>
 						{#if snoozedUntil}
 							<!-- When it comes back leads: that's what a snoozed row is about. -->
 							<span class="inline-flex shrink-0 items-center gap-1">
@@ -1147,23 +1286,22 @@
 								<span class="sr-only">Snoozed until</span>
 								{formatSnoozeTime(snoozedUntil)}
 							</span>
-							{#if source}<span class="shrink-0" aria-hidden="true">·</span>{/if}
+							{#if summary}<span class="shrink-0" aria-hidden="true">·</span>{/if}
 						{/if}
-						{#if source}<span class="truncate">{source}</span>{/if}
-						{#if status && !leads}
-							{#if source}<span class="shrink-0" aria-hidden="true">·</span>{/if}
-							<!-- Settled rows are put away: their words stay, without the colour. -->
-							<span class="shrink-0 {settled ? '' : status.tone}">{status.label}</span>
-						{/if}
+						{#if summary}<span class="min-w-0 truncate">{summary}</span>{/if}
 						{#if c.coding?.pullRequest}
-							{@const prState = c.coding.pullRequest.state}
-							{@const prLabel = prState
-								? `Pull request ${CODING_PR_STATE_STYLE[prState].label.toLowerCase()}`
-								: 'Has a pull request'}
-							<span class="ml-auto inline-flex shrink-0 items-center pl-2" title={prLabel}>
-								<!-- Muted so it never reads as a second status mark; its shape still tells the state. -->
-								<PullRequestIcon state={prState} class="size-3 text-muted-foreground!" />
-								<span class="sr-only">, {prLabel}</span>
+							<span class="ml-auto flex shrink-0 items-center pl-2">
+								{#if c.coding?.pullRequest}
+									{@const prState = c.coding.pullRequest.state}
+									{@const prLabel = prState
+										? `Pull request ${CODING_PR_STATE_STYLE[prState].label.toLowerCase()}`
+										: 'Has a pull request'}
+									<span class="inline-flex items-center" title={prLabel}>
+										<!-- Muted so it never reads as a second status mark; its shape still tells the state. -->
+										<PullRequestIcon state={prState} class="size-3 text-muted-foreground!" />
+										<span class="sr-only">{prLabel},</span>
+									</span>
+								{/if}
 							</span>
 						{/if}
 					</span>
@@ -1264,7 +1402,7 @@
 	/>
 {/snippet}
 
-<!-- A shelf below the dated groups: a hairline, then a header that reads like theirs. -->
+<!-- A shelf below the groups: a hairline, then a header that reads like theirs. -->
 {#snippet shelfHeader(
 	label: string,
 	count: number,
@@ -1395,492 +1533,627 @@
 			cancelSelecting();
 		}
 	}}
-	class="flex h-full w-72 shrink-0 flex-col border-r bg-muted/30 max-md:overflow-hidden max-md:bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))]"
+	class="flex h-full w-72 shrink-0 border-r bg-muted/30 max-md:overflow-hidden max-md:bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))] md:w-100"
 >
-	<div
-		class="flex items-center justify-between gap-2 p-3 pt-[calc(0.75rem+var(--safe-top))] max-md:pt-[calc(0.25rem+var(--safe-top))]"
-	>
-		<div class="flex min-w-0 items-center gap-2">
-			<svg
-				viewBox="0 0 24 24"
-				class="brand-icon size-5 shrink-0 rounded-md bg-foreground text-background"
-				aria-hidden="true"
-			>
-				<g
-					transform="translate(3.5 3.5) scale(0.7083)"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.4"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M5.5 6.5l5 5.5-5 5.5" />
-					<path class="brand-cursor" d="M12.5 18h6" />
-				</g>
-			</svg>
-			<a
-				href="https://github.com/Kellojo/chatty"
-				target="_blank"
-				rel="noopener noreferrer"
-				class="px-1 text-sm font-semibold hover:underline"
-				title="GitHub repository"
-			>
-				Chatty
-			</a>
-			<span class="text-xs text-muted-foreground">v{version}</span>
-		</div>
-		<!-- Desktop: the same panel icon as the floating "open sidebar" button, so the pair reads
-		     as one toggle. Phones: the full-screen drawer closes with an X. -->
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			bind:ref={closeButton}
-			onclick={() => onclose()}
-			aria-label="Close sidebar"
-			title="Close sidebar ({shortcutLabel('toggle-sidebar')})"
-		>
-			<XIcon class="size-[18px] md:hidden" strokeWidth={1.75} />
-			<PanelLeftIcon class="size-4 max-md:hidden" strokeWidth={1.75} />
-		</Button>
-	</div>
-
-	<div class="flex items-center gap-1 px-3 pb-2">
-		<div class="relative min-w-0 flex-1">
-			<Input
-				bind:ref={searchInput}
-				placeholder="Search conversations…"
-				title="Search conversations"
-				bind:value={query}
-				oninput={search}
-				onkeydown={onSearchKeydown}
-				onblur={() => (activeResultId = null)}
-				aria-describedby="search-hint"
-				class="h-8 pr-8 text-sm pointer-coarse:h-10 pointer-coarse:pr-11"
-			/>
-			<span id="search-hint" class="sr-only"
-				>Up and down arrows move through the results; Enter opens one.</span
-			>
-			<span class="sr-only" aria-live="polite">{activeResultAnnouncement}</span>
-			<button
-				type="button"
-				class="absolute top-1/2 right-1 -translate-y-1/2 rounded-full bg-primary p-1 text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:p-2"
-				onclick={() => {
-					newChat();
-					handleNavigate();
-				}}
-				title="New chat ({shortcutLabel('new-chat')})"
-				aria-label="New chat"
-			>
-				<PlusIcon class="size-4" />
-			</button>
-		</div>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-10"
-			disabled={creatingCanvas}
-			onclick={() => {
-				void newCanvas();
-				handleNavigate();
-			}}
-			title="New canvas"
-			aria-label="New canvas"
-		>
-			{#if creatingCanvas}
-				<LoaderCircleIcon class="size-4 animate-spin" />
-			{:else}
-				<LayoutDashboardIcon class="size-4" />
-			{/if}
-		</Button>
-	</div>
-	{#if selecting}
-		<div
-			class="mx-3 mb-1 flex items-center gap-0.5 rounded-md border bg-background py-1 pr-1 pl-[3px] text-sm"
-			role="toolbar"
-			aria-label="Selected chats"
-		>
-			<!-- Lines up with the rows' checkboxes below. -->
-			<input
-				type="checkbox"
-				class="mr-2 size-4 shrink-0 accent-primary"
-				aria-label={allShownSelected ? 'Deselect all' : 'Select all shown'}
-				title={allShownSelected ? 'Deselect all' : 'Select all shown'}
-				checked={allShownSelected}
-				indeterminate={selected.size > 0 && !allShownSelected}
-				onchange={toggleSelectAll}
-			/>
-			<span
-				class="min-w-0 flex-1 truncate text-[13px] whitespace-nowrap tabular-nums"
-				aria-live="polite"
-			>
-				{selected.size === 0 ? 'Select chats' : `${selected.size} selected`}
-			</span>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="size-7 text-foreground"
-				title={selected.size > 0 && unreadSelected.length === 0
-					? 'Nothing unread selected'
-					: 'Mark as read'}
-				aria-label="Mark selected as read"
-				disabled={unreadSelected.length === 0 || bulkBusy}
-				onclick={() => void bulkMarkRead()}
-			>
-				<MailOpenIcon />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="size-7 text-foreground"
-				title="Settle"
-				aria-label="Settle selected"
-				disabled={unsettled.length === 0 || bulkBusy}
-				onclick={() => void bulkSettle()}
-			>
-				<ArchiveIcon />
-			</Button>
-			{#if canMakePrivate}
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class="size-7 text-foreground"
-					title={selected.size > 0 && privatable.length === 0
-						? 'Coding tasks and chats that are already private are skipped'
-						: privatable.length < selected.size
-							? `Make ${privatable.length} of ${selected.size} private… (coding tasks and private chats are skipped)`
-							: 'Make private…'}
-					aria-label="Make selected private"
-					disabled={privatable.length === 0 || bulkBusy}
-					onclick={() => (makePrivateTargets = privatable)}
-				>
-					<LockIcon />
-				</Button>
-			{/if}
-			<!-- Set apart from the safe actions: a hairline, then the destructive one. -->
-			<span class="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true"></span>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
-				title="Delete…"
-				aria-label="Delete selected"
-				disabled={selected.size === 0 || bulkBusy}
-				onclick={() => (bulkDeleting = true)}
-			>
-				<Trash2Icon />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="ml-1 size-7 text-foreground"
-				title="Cancel (Esc)"
-				aria-label="Cancel selection"
-				onclick={cancelSelecting}
-			>
-				<XIcon />
-			</Button>
-		</div>
-	{/if}
+	<!-- Desktop: a rail of destinations beside the inbox. Phones keep the 4-up tiles below
+	     the list instead, so the drawer's width goes to conversations. -->
 	<nav
-		bind:this={listEl}
-		class="flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-2 pb-2"
+		class="flex w-14 shrink-0 flex-col items-center gap-2 border-r pt-3.5 pb-3 max-md:hidden"
+		aria-label="Workspace"
 	>
-		{#each listSlots as entry (entry.key)}
-			{@const conversation = entry.kind === 'row' ? entryRows.get(entry.key) : undefined}
-			<div
-				animate:flip={{ duration: flipDuration, easing: cubicOut }}
-				transition:fade={{ duration: fadeDuration }}
-			>
-				{#if entry.kind === 'header'}
-					<p class="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{entry.label}</p>
-				{:else if conversation}
-					{@render row(conversation)}
-				{/if}
-			</div>
-		{:else}
-			<p class="px-2 pt-4 text-sm text-muted-foreground">
-				{searchResults
-					? 'No matches.'
-					: settledCount > 0 || shownSnoozed.length > 0
-						? 'No active conversations.'
-						: 'No conversations yet.'}
-			</p>
-		{/each}
-		{#if !searchResults && hasMorePages}
-			<div {@attach observeSentinel} class="flex justify-center py-2">
-				{#if loadingMore}
-					<LoaderCircleIcon class="size-4 animate-spin text-muted-foreground" />
-				{/if}
-			</div>
-		{/if}
-		{#if !searchResults && shownSnoozed.length > 0}
-			{@render shelfHeader(
-				'Snoozed',
-				shownSnoozed.length,
-				snoozedOpen,
-				'snoozed-shelf',
-				toggleSnoozedShelf
-			)}
-			<div id="snoozed-shelf">
-				{#if snoozedOpen}
-					{#each shownSnoozed as c (c.id)}
-						<div
-							animate:flip={{ duration: flipDuration, easing: cubicOut }}
-							transition:fade={{ duration: fadeDuration }}
-						>
-							{@render row(c)}
-						</div>
-					{/each}
-				{/if}
-			</div>
-		{/if}
-		{#if !searchResults && (settledCount > 0 || (settledItems?.length ?? 0) > 0)}
-			{@render shelfHeader(
-				'Settled',
-				settledCount,
-				settledOpen,
-				'settled-shelf',
-				toggleSettledShelf
-			)}
-			<!-- Announces what the spinner and error line show. -->
-			<p class="sr-only" aria-live="polite">
-				{settledAnnouncement}
-			</p>
-			<div id="settled-shelf">
-				{#if settledOpen}
-					{#each settledItems ?? [] as c (c.id)}
-						<div
-							animate:flip={{ duration: flipDuration, easing: cubicOut }}
-							transition:fade={{ duration: fadeDuration }}
-						>
-							{@render settledRow(c)}
-						</div>
-					{:else}
-						{#if settledLoading}
-							<div class="flex justify-center py-2">
-								<LoaderCircleIcon class="size-4 animate-spin text-muted-foreground" />
-							</div>
-						{:else if settledItems && !settledError}
-							<p class="px-2 py-1 text-xs text-muted-foreground">Nothing settled.</p>
-						{/if}
-					{/each}
-					{#if settledError}
-						<p class="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-							<CircleAlertIcon class="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
-							<span class="truncate">Couldn't load the settled list.</span>
-							<button
-								type="button"
-								class="shrink-0 rounded font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:px-1 pointer-coarse:py-2"
-								onclick={() => loadSettled(settledItems === null || settledItems.length === 0)}
-							>
-								Retry
-							</button>
-						</p>
-					{:else if settledHasMore}
-						{@const remaining = settledCount - (settledItems?.length ?? 0)}
-						<!-- Lines up with the row titles above it. -->
-						<button
-							type="button"
-							class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:py-2.5"
-							disabled={settledLoading}
-							onclick={() => loadSettled(false)}
-						>
-							<span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-								{#if settledLoading}
-									<LoaderCircleIcon class="size-3.5 animate-spin" />
-								{:else}
-									<EllipsisIcon class="size-3.5 opacity-60" />
-								{/if}
-							</span>
-							{remaining > 0 ? `Show ${remaining} more` : 'Show more'}
-						</button>
-					{/if}
-				{/if}
-			</div>
-		{/if}
-	</nav>
-
-	<!-- Phones: a compact 4-up row, so the drawer's room goes to conversations. -->
-	<div
-		class="px-2 pt-2 pb-2 max-md:grid max-md:grid-cols-[repeat(4,minmax(0,1fr))_auto] max-md:gap-1 max-md:border-t max-md:px-3 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
-	>
-		<p class="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground max-md:hidden">Workspace</p>
+		<a
+			href="https://github.com/Kellojo/chatty"
+			target="_blank"
+			rel="noopener noreferrer"
+			class="mb-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			title="Chatty v{version} · GitHub repository"
+		>
+			{@render brandMark('size-5')}
+			<span class="sr-only">Chatty v{version} on GitHub</span>
+		</a>
+		<!-- All chats, the new one included: a new chat starts from the Inbox panel's header. -->
+		<button
+			type="button"
+			class={railClass(isChatContext(page.url.pathname))}
+			onclick={showInbox}
+			data-rail-inbox
+			aria-expanded={panel}
+			title="Inbox"
+		>
+			<InboxIcon class="size-4" aria-hidden="true" />
+			Inbox
+			{#if needsYouCount > 0}
+				<span
+					class="absolute -top-0.5 right-0 min-w-4 rounded-full bg-foreground px-1 text-[10px] leading-4 font-semibold text-background tabular-nums"
+					><span class="sr-only">,</span>
+					{needsYouCount}<span class="sr-only">need you</span></span
+				>
+			{/if}
+		</button>
 		<a
 			href={resolve('/agents')}
-			class={tileClass('/agents')}
+			class={railClass(isCurrent('/agents'))}
 			aria-current={isCurrent('/agents') ? 'page' : undefined}
+			title={agentStats && agentStats.running > 0
+				? `Agents · ${agentStats.running} running`
+				: 'Agents'}
 			onclick={handleNavigate}
 		>
-			<BotIcon class="size-4" />
-			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
-			<span class="flex items-baseline gap-1 md:contents">
-				Agents
-				{#if agentStats && agentStats.running > 0}
-					{@const runningLabel = `${agentStats.running} ${agentStats.running === 1 ? 'agent' : 'agents'} running`}
-					<!-- Only activity earns a badge: a bare total of built-ins read as "you have agents"
-						next to an empty Agents page. -->
-					<span
-						class="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums {tileBadge}"
-						title={runningLabel}
-					>
-						<span class="sr-only">{runningLabel}</span>
-						<span
-							class="size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none"
-							aria-hidden="true"
-						></span>
-						<span aria-hidden="true"
-							><AnimatedNumber value={agentStats.running} /><span class="ml-1 max-md:hidden"
-								>running</span
-							></span
-						>
-					</span>
-				{/if}
-			</span>
+			<BotIcon class="size-4" aria-hidden="true" />
+			Agents
+			{#if agentStats && agentStats.running > 0}
+				<span
+					class="absolute top-1.5 right-2.5 size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none"
+				></span>
+				<span class="sr-only">, {agentStats.running} running</span>
+			{/if}
 		</a>
 		<a
 			href={resolve('/memory')}
-			class={tileClass('/memory')}
+			class={railClass(isCurrent('/memory'))}
 			aria-current={isCurrent('/memory') ? 'page' : undefined}
+			title={memoryCount ? `Memory · ${memoryCount}` : 'Memory'}
 			onclick={handleNavigate}
 		>
-			<BrainIcon class="size-4" />
-			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
-			<span class="flex items-baseline gap-1 md:contents">
-				Memory
-				<!-- A zero is noise; the Memory page says it's empty. -->
-				{#if memoryCount}
-					<span
-						class="ml-auto text-xs text-muted-foreground tabular-nums {tileBadge}"
-						title="{memoryCount} {memoryCount === 1 ? 'memory' : 'memories'}"
-						><AnimatedNumber value={memoryCount} /><span class="sr-only">
-							{memoryCount === 1 ? 'memory' : 'memories'}</span
-						></span
-					>
-				{/if}
-			</span>
+			<BrainIcon class="size-4" aria-hidden="true" />
+			Memory
 		</a>
 		<a
 			href={resolve('/skills')}
-			class={tileClass('/skills')}
+			class={railClass(isCurrent('/skills'))}
 			aria-current={isCurrent('/skills') ? 'page' : undefined}
+			title={skillCount ? `Skills · ${skillCount}` : 'Skills'}
 			onclick={handleNavigate}
 		>
-			<SparklesIcon class="size-4" />
-			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
-			<span class="flex items-baseline gap-1 md:contents">
-				Skills
-				{#if skillCount !== null}
-					<span
-						class="ml-auto text-xs text-muted-foreground tabular-nums {tileBadge} {skillCount === 0
-							? 'max-md:hidden'
-							: ''}"
-						title="{skillCount} {skillCount === 1 ? 'skill' : 'skills'}"
-						><AnimatedNumber value={skillCount} /><span class="sr-only">
-							{skillCount === 1 ? 'skill' : 'skills'}</span
-						></span
-					>
-				{/if}
-			</span>
+			<SparklesIcon class="size-4" aria-hidden="true" />
+			Skills
 		</a>
 		<a
 			href={resolve('/usage')}
-			class="{tileClass('/usage')} {usageAlert && !isCurrent('/usage')
-				? usageAlert === 'critical'
-					? 'md:bg-destructive/8 md:shadow-[inset_2px_0_0_var(--destructive)]'
-					: 'md:bg-amber-500/8 md:shadow-[inset_2px_0_0_var(--color-amber-500)]'
-				: ''}"
+			class={railClass(isCurrent('/usage'))}
 			aria-current={isCurrent('/usage') ? 'page' : undefined}
+			title={usageAlert === 'critical'
+				? 'Usage · a limit is nearly used up'
+				: usageAlert === 'warning'
+					? 'Usage · a limit is running low'
+					: 'Usage'}
 			onclick={handleNavigate}
 		>
-			<GaugeIcon class="size-4 shrink-0" />
-			<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
-			<span class="flex items-baseline gap-1 md:contents">
-				Usage
-				{#if user.role === 'admin' && requestStats && requestStats.running > 0}
-					<span
-						class="size-1.5 shrink-0 animate-pulse self-center rounded-full bg-info motion-reduce:animate-none"
-						title="{requestStats.running} {requestStats.running === 1
-							? 'request'
-							: 'requests'} running"
-					></span>
-				{/if}
-				<span class="ml-auto inline-flex items-center {tileBadge}">
-					<!-- The tightest plan as one quiet value, or a chip naming a limit running low. -->
-					<SidebarPlanLimits
-						admin={user.role === 'admin'}
-						requests={user.role === 'admin' ? requestStats : null}
-						bind:alert={usageAlert}
-					/>
-				</span>
-			</span>
+			<GaugeIcon class="size-4" aria-hidden="true" />
+			Usage
+			{#if usageAlert && !isCurrent('/usage')}
+				<span
+					class="absolute top-1.5 right-2.5 size-1.5 rounded-full {usageAlert === 'critical'
+						? 'bg-destructive'
+						: 'bg-amber-500'}"
+				></span>
+				<span class="sr-only">, a limit is running low</span>
+			{/if}
 		</a>
-		<!-- Phones: the account row folds into this tile; Sign out lives in Settings → Account. -->
+		<div class="flex-1"></div>
+		<!-- Keys and Settings are about the app, not places to work in. -->
+		<div class="mb-1 h-px w-8 bg-border" aria-hidden="true"></div>
+		<!-- Touch screens have no keyboard to use them with. -->
+		<button
+			type="button"
+			class="{railClass(false)} pointer-coarse:hidden"
+			onclick={onshowshortcuts}
+			title="Keyboard shortcuts ({shortcutLabel('show-shortcuts')})"
+		>
+			<KeyboardIcon class="size-4" aria-hidden="true" />
+			Keys
+		</button>
+		<!-- Sign out lives in Settings → Account, as on phones. -->
 		<a
 			href={resolve('/settings/account')}
-			class="{tileClass('/settings')} justify-center md:hidden"
-			aria-label="Settings and account ({user.name})"
-			title="Settings"
+			class={railClass(isCurrent('/settings'))}
 			aria-current={isCurrent('/settings') ? 'page' : undefined}
+			aria-label="Settings and account ({user.name})"
+			title="Settings · {user.email}"
 			onclick={handleNavigate}
 		>
-			<!-- The gear says where it leads; the avatar alone reads as a profile badge. -->
 			<span class="relative">
 				<UserAvatar
 					name={user.name}
 					image={user.image}
-					class="size-7 text-foreground ring-1 ring-border {isCurrent('/settings')
-						? 'bg-background'
-						: 'bg-muted'}"
-				/>
-				<SettingsIcon
-					class="absolute -right-1.5 -bottom-1 size-[18px] rounded-full bg-background p-[3px] text-foreground/80 ring-1 ring-border"
-					aria-hidden="true"
+					class="size-7 text-[11px] text-foreground ring-1 ring-border"
 				/>
 			</span>
+			Settings
 		</a>
-	</div>
-
+	</nav>
+	<!-- Desktop: hidden away from chats, where the page takes its room (the layout narrows
+	     the sidebar to the rail); invisible only once that slide has finished. -->
 	<div
-		class="flex items-center justify-between gap-2 border-t p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-md:hidden"
+		data-inbox-panel
+		class={[
+			'flex min-w-0 flex-1 flex-col',
+			!panel && 'transition-[visibility] duration-200 md:invisible'
+		]}
 	>
-		<div class="flex min-w-0 items-center gap-2">
-			<UserAvatar name={user.name} image={user.image} />
-			<span class="min-w-0 truncate text-sm" title={user.email}>{user.name}</span>
-		</div>
-		<div class="flex shrink-0 gap-1">
+		<div
+			class="flex items-center justify-between gap-2 p-3 pt-[calc(0.75rem+var(--safe-top))] max-md:pt-[calc(0.25rem+var(--safe-top))]"
+		>
+			<h2 class="px-1 text-sm font-semibold max-md:hidden">Inbox</h2>
+			<!-- Phones start a chat from the + in the search box instead. -->
 			<Button
 				variant="ghost"
-				size="icon"
-				href={resolve('/settings')}
-				aria-label="Settings"
-				aria-current={isCurrent('/settings') ? 'page' : undefined}
-				title="Settings"
-				class="pointer-coarse:size-11 {isCurrent('/settings') ? 'bg-accent text-foreground' : ''}"
+				size="icon-sm"
+				class="ml-auto max-md:hidden"
+				onclick={() => {
+					newChat();
+					handleNavigate();
+				}}
+				aria-label="New chat"
+				title="New chat ({shortcutLabel('new-chat')})"
+			>
+				<SquarePenIcon class="size-4" strokeWidth={1.75} />
+			</Button>
+			<div class="flex min-w-0 items-center gap-2 md:hidden">
+				{@render brandMark('size-5')}
+				<a
+					href="https://github.com/Kellojo/chatty"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="px-1 text-sm font-semibold hover:underline"
+					title="GitHub repository"
+				>
+					Chatty
+				</a>
+				<span class="text-xs text-muted-foreground">v{version}</span>
+			</div>
+			<!-- Desktop: the same panel icon as the floating "open sidebar" button, so the pair reads
+		     as one toggle. Phones: the full-screen drawer closes with an X. -->
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				bind:ref={closeButton}
+				onclick={() => onclose()}
+				aria-label={isMobile.current ? 'Close sidebar' : 'Hide inbox'}
+				title="{isMobile.current ? 'Close sidebar' : 'Hide inbox'} ({shortcutLabel(
+					'toggle-sidebar'
+				)})"
+			>
+				<XIcon class="size-[18px] md:hidden" strokeWidth={1.75} />
+				<PanelLeftIcon class="size-4 max-md:hidden" strokeWidth={1.75} />
+			</Button>
+		</div>
+
+		<div class="flex items-center gap-1 px-3 pb-2">
+			<div class="relative min-w-0 flex-1">
+				<Input
+					bind:ref={searchInput}
+					placeholder="Search conversations…"
+					title="Search conversations"
+					bind:value={query}
+					oninput={search}
+					onkeydown={onSearchKeydown}
+					onblur={() => (activeResultId = null)}
+					aria-describedby="search-hint"
+					class="h-8 pr-8 text-sm md:pr-3 pointer-coarse:h-10 pointer-coarse:pr-11"
+				/>
+				<span id="search-hint" class="sr-only"
+					>Up and down arrows move through the results; Enter opens one.</span
+				>
+				<span class="sr-only" aria-live="polite">{activeResultAnnouncement}</span>
+				<button
+					type="button"
+					class="absolute top-1/2 right-1 -translate-y-1/2 rounded-full bg-primary p-1 text-primary-foreground transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden pointer-coarse:p-2"
+					onclick={() => {
+						newChat();
+						handleNavigate();
+					}}
+					title="New chat ({shortcutLabel('new-chat')})"
+					aria-label="New chat"
+				>
+					<PlusIcon class="size-4" />
+				</button>
+			</div>
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-10"
+				disabled={creatingCanvas}
+				onclick={() => {
+					void newCanvas();
+					handleNavigate();
+				}}
+				title="New canvas"
+				aria-label="New canvas"
+			>
+				{#if creatingCanvas}
+					<LoaderCircleIcon class="size-4 animate-spin" />
+				{:else}
+					<LayoutDashboardIcon class="size-4" />
+				{/if}
+			</Button>
+		</div>
+		<!-- Only once there's something to narrow to: a lone "All" chip filters nothing. -->
+		{#if !searchResults && (filter !== 'all' || filterCounts.unread > 0 || filterCounts.later > 0)}
+			<!-- Phones: each chip keeps a 44px tap target around its 36px pill. -->
+			<div
+				class="flex shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto px-3 pb-2 pointer-coarse:gap-1.5 pointer-coarse:pb-1"
+				role="group"
+				aria-label="Show"
+			>
+				{#each FILTERS.filter((f) => f.id === 'all' || f.id === filter || filterCounts[f.id] > 0) as f (f.id)}
+					{@const count = filterCounts[f.id]}
+					{@const on = filter === f.id}
+					<button
+						type="button"
+						class="group/chip shrink-0 outline-none max-md:py-1"
+						aria-pressed={on}
+						onclick={() => (filter = f.id)}
+					>
+						<span
+							class="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors group-focus-visible/chip:ring-2 group-focus-visible/chip:ring-ring motion-reduce:transition-none max-md:h-9 max-md:px-3.5 max-md:text-[13px] {on
+								? 'bg-foreground text-background'
+								: 'text-muted-foreground ring-1 ring-border ring-inset group-hover/chip:bg-accent/50 group-hover/chip:text-foreground'}"
+						>
+							{#if f.id === 'later'}
+								<AlarmClockIcon class="size-3" strokeWidth={2.25} aria-hidden="true" />
+							{/if}
+							{f.label}
+							{#if count > 0}
+								<span class="font-normal tabular-nums {on ? 'opacity-70' : 'text-muted-foreground'}"
+									>{count}</span
+								>
+							{/if}
+						</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
+		{#if selecting}
+			<div
+				class="mx-3 mb-1 flex items-center gap-0.5 rounded-md border bg-background py-1 pr-1 pl-[3px] text-sm"
+				role="toolbar"
+				aria-label="Selected chats"
+			>
+				<!-- Lines up with the rows' checkboxes below. -->
+				<input
+					type="checkbox"
+					class="mr-2 size-4 shrink-0 accent-primary"
+					aria-label={allShownSelected ? 'Deselect all' : 'Select all shown'}
+					title={allShownSelected ? 'Deselect all' : 'Select all shown'}
+					checked={allShownSelected}
+					indeterminate={selected.size > 0 && !allShownSelected}
+					onchange={toggleSelectAll}
+				/>
+				<span
+					class="min-w-0 flex-1 truncate text-[13px] whitespace-nowrap tabular-nums"
+					aria-live="polite"
+				>
+					{selected.size === 0 ? 'Select chats' : `${selected.size} selected`}
+				</span>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="size-7 text-foreground"
+					title={selected.size > 0 && unreadSelected.length === 0
+						? 'Nothing unread selected'
+						: 'Mark as read'}
+					aria-label="Mark selected as read"
+					disabled={unreadSelected.length === 0 || bulkBusy}
+					onclick={() => void bulkMarkRead()}
+				>
+					<MailOpenIcon />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="size-7 text-foreground"
+					title="Settle"
+					aria-label="Settle selected"
+					disabled={unsettled.length === 0 || bulkBusy}
+					onclick={() => void bulkSettle()}
+				>
+					<ArchiveIcon />
+				</Button>
+				{#if canMakePrivate}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="size-7 text-foreground"
+						title={selected.size > 0 && privatable.length === 0
+							? 'Coding tasks and chats that are already private are skipped'
+							: privatable.length < selected.size
+								? `Make ${privatable.length} of ${selected.size} private… (coding tasks and private chats are skipped)`
+								: 'Make private…'}
+						aria-label="Make selected private"
+						disabled={privatable.length === 0 || bulkBusy}
+						onclick={() => (makePrivateTargets = privatable)}
+					>
+						<LockIcon />
+					</Button>
+				{/if}
+				<!-- Set apart from the safe actions: a hairline, then the destructive one. -->
+				<span class="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true"></span>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+					title="Delete…"
+					aria-label="Delete selected"
+					disabled={selected.size === 0 || bulkBusy}
+					onclick={() => (bulkDeleting = true)}
+				>
+					<Trash2Icon />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="ml-1 size-7 text-foreground"
+					title="Cancel (Esc)"
+					aria-label="Cancel selection"
+					onclick={cancelSelecting}
+				>
+					<XIcon />
+				</Button>
+			</div>
+		{/if}
+		<nav
+			bind:this={listEl}
+			class="flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-2 pb-6"
+		>
+			{#each listSlots as entry (entry.key)}
+				{@const conversation = entry.kind === 'row' ? entryRows.get(entry.key) : undefined}
+				<div
+					animate:flip={{ duration: flipDuration, easing: cubicOut }}
+					transition:fade={{ duration: fadeDuration }}
+				>
+					{#if entry.kind === 'header' && entry.collapsible}
+						<button
+							type="button"
+							class="group/working mt-2.5 flex w-full items-center gap-1.5 rounded-md px-2 pt-1.5 pb-1.5 text-xs font-semibold text-foreground/55 outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
+							data-group-toggle
+							aria-expanded={workingOpen}
+							onclick={toggleWorking}
+						>
+							{entry.label}
+							<span class="font-medium text-muted-foreground tabular-nums">{workingCount}</span>
+							<span class="sr-only">conversations</span>
+							<ChevronRightIcon
+								class="ml-auto size-3.5 opacity-60 transition-transform group-hover/working:opacity-100 motion-reduce:transition-none {workingOpen
+									? 'rotate-90'
+									: ''}"
+								aria-hidden="true"
+							/>
+						</button>
+					{:else if entry.kind === 'header'}
+						<p class="px-2 pt-4 pb-1.5 text-xs font-semibold text-foreground/55">{entry.label}</p>
+					{:else if conversation}
+						{@render row(conversation)}
+					{/if}
+				</div>
+			{:else}
+				<p class="px-2 pt-4 text-sm text-muted-foreground">
+					{searchResults
+						? 'No matches.'
+						: filter === 'unread'
+							? 'Nothing unread.'
+							: filter === 'later'
+								? 'Nothing snoozed. Snooze a chat from its menu to bring it back later.'
+								: settledCount > 0 || shownSnoozed.length > 0
+									? 'All caught up.'
+									: 'No conversations yet.'}
+				</p>
+			{/each}
+			{#if !searchResults && filter === 'all' && hasMorePages}
+				<div {@attach observeSentinel} class="flex justify-center py-2">
+					{#if loadingMore}
+						<LoaderCircleIcon class="size-4 animate-spin text-muted-foreground" />
+					{/if}
+				</div>
+			{/if}
+			{#if !searchResults && filter === 'all' && (settledCount > 0 || (settledItems?.length ?? 0) > 0)}
+				{@render shelfHeader(
+					'Settled',
+					settledCount,
+					settledOpen,
+					'settled-shelf',
+					toggleSettledShelf
+				)}
+				<!-- Announces what the spinner and error line show. -->
+				<p class="sr-only" aria-live="polite">
+					{settledAnnouncement}
+				</p>
+				<div id="settled-shelf">
+					{#if settledOpen}
+						{#each settledItems ?? [] as c (c.id)}
+							<div
+								animate:flip={{ duration: flipDuration, easing: cubicOut }}
+								transition:fade={{ duration: fadeDuration }}
+							>
+								{@render settledRow(c)}
+							</div>
+						{:else}
+							{#if settledLoading}
+								<div class="flex justify-center py-2">
+									<LoaderCircleIcon class="size-4 animate-spin text-muted-foreground" />
+								</div>
+							{:else if settledItems && !settledError}
+								<p class="px-2 py-1 text-xs text-muted-foreground">Nothing settled.</p>
+							{/if}
+						{/each}
+						{#if settledError}
+							<p class="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+								<CircleAlertIcon class="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+								<span class="truncate">Couldn't load the settled list.</span>
+								<button
+									type="button"
+									class="shrink-0 rounded font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:px-1 pointer-coarse:py-2"
+									onclick={() => loadSettled(settledItems === null || settledItems.length === 0)}
+								>
+									Retry
+								</button>
+							</p>
+						{:else if settledHasMore}
+							{@const remaining = settledCount - (settledItems?.length ?? 0)}
+							<!-- Lines up with the row titles above it. -->
+							<button
+								type="button"
+								class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:py-2.5"
+								disabled={settledLoading}
+								onclick={() => loadSettled(false)}
+							>
+								<span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+									{#if settledLoading}
+										<LoaderCircleIcon class="size-3.5 animate-spin" />
+									{:else}
+										<EllipsisIcon class="size-3.5 opacity-60" />
+									{/if}
+								</span>
+								{remaining > 0 ? `Show ${remaining} more` : 'Show more'}
+							</button>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+		</nav>
+
+		<!-- Phones: a compact 4-up row, so the drawer's room goes to conversations. Desktop has
+	     the rail instead; the tiles stay mounted there, hidden, for the usage alert they bind. -->
+		<div
+			class="px-2 pt-2 pb-2 max-md:grid max-md:grid-cols-[repeat(4,minmax(0,1fr))_auto] max-md:gap-1 max-md:border-t max-md:px-3 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden"
+		>
+			<p class="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground max-md:hidden">
+				Workspace
+			</p>
+			<a
+				href={resolve('/agents')}
+				class={tileClass('/agents')}
+				aria-current={isCurrent('/agents') ? 'page' : undefined}
 				onclick={handleNavigate}
 			>
-				<SettingsIcon class="size-4" />
-			</Button>
-			<!-- Touch screens have no keyboard to use them with. -->
-			<Button
-				variant="ghost"
-				size="icon"
-				class="pointer-coarse:hidden"
-				onclick={onshowshortcuts}
-				aria-label="Keyboard shortcuts"
-				title="Keyboard shortcuts ({shortcutLabel('show-shortcuts')})"
+				<BotIcon class="size-4" />
+				<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
+				<span class="flex items-baseline gap-1 md:contents">
+					Agents
+					{#if agentStats && agentStats.running > 0}
+						{@const runningLabel = `${agentStats.running} ${agentStats.running === 1 ? 'agent' : 'agents'} running`}
+						<!-- Only activity earns a badge: a bare total of built-ins read as "you have agents"
+						next to an empty Agents page. -->
+						<span
+							class="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums {tileBadge}"
+							title={runningLabel}
+						>
+							<span class="sr-only">{runningLabel}</span>
+							<span
+								class="size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none"
+								aria-hidden="true"
+							></span>
+							<span aria-hidden="true"
+								><AnimatedNumber value={agentStats.running} /><span class="ml-1 max-md:hidden"
+									>running</span
+								></span
+							>
+						</span>
+					{/if}
+				</span>
+			</a>
+			<a
+				href={resolve('/memory')}
+				class={tileClass('/memory')}
+				aria-current={isCurrent('/memory') ? 'page' : undefined}
+				onclick={handleNavigate}
 			>
-				<KeyboardIcon class="size-4" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="pointer-coarse:size-11"
-				onclick={signOutToLogin}
-				aria-label="Sign out"
-				title="Sign out"
+				<BrainIcon class="size-4" />
+				<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
+				<span class="flex items-baseline gap-1 md:contents">
+					Memory
+					<!-- A zero is noise; the Memory page says it's empty. -->
+					{#if memoryCount}
+						<span
+							class="ml-auto text-xs text-muted-foreground tabular-nums {tileBadge}"
+							title="{memoryCount} {memoryCount === 1 ? 'memory' : 'memories'}"
+							><AnimatedNumber value={memoryCount} /><span class="sr-only">
+								{memoryCount === 1 ? 'memory' : 'memories'}</span
+							></span
+						>
+					{/if}
+				</span>
+			</a>
+			<a
+				href={resolve('/skills')}
+				class={tileClass('/skills')}
+				aria-current={isCurrent('/skills') ? 'page' : undefined}
+				onclick={handleNavigate}
 			>
-				<LogOutIcon class="size-4" />
-			</Button>
+				<SparklesIcon class="size-4" />
+				<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
+				<span class="flex items-baseline gap-1 md:contents">
+					Skills
+					{#if skillCount !== null}
+						<span
+							class="ml-auto text-xs text-muted-foreground tabular-nums {tileBadge} {skillCount ===
+							0
+								? 'max-md:hidden'
+								: ''}"
+							title="{skillCount} {skillCount === 1 ? 'skill' : 'skills'}"
+							><AnimatedNumber value={skillCount} /><span class="sr-only">
+								{skillCount === 1 ? 'skill' : 'skills'}</span
+							></span
+						>
+					{/if}
+				</span>
+			</a>
+			<a
+				href={resolve('/usage')}
+				class="{tileClass('/usage')} {usageAlert && !isCurrent('/usage')
+					? usageAlert === 'critical'
+						? 'md:bg-destructive/8 md:shadow-[inset_2px_0_0_var(--destructive)]'
+						: 'md:bg-amber-500/8 md:shadow-[inset_2px_0_0_var(--color-amber-500)]'
+					: ''}"
+				aria-current={isCurrent('/usage') ? 'page' : undefined}
+				onclick={handleNavigate}
+			>
+				<GaugeIcon class="size-4 shrink-0" />
+				<!-- Desktop: `contents` lets the count keep its right-aligned slot in the row. -->
+				<span class="flex items-baseline gap-1 md:contents">
+					Usage
+					{#if user.role === 'admin' && requestStats && requestStats.running > 0}
+						<span
+							class="size-1.5 shrink-0 animate-pulse self-center rounded-full bg-info motion-reduce:animate-none"
+							title="{requestStats.running} {requestStats.running === 1
+								? 'request'
+								: 'requests'} running"
+						></span>
+					{/if}
+					<span class="ml-auto inline-flex items-center {tileBadge}">
+						<!-- The tightest plan as one quiet value, or a chip naming a limit running low. -->
+						<SidebarPlanLimits
+							admin={user.role === 'admin'}
+							requests={user.role === 'admin' ? requestStats : null}
+							bind:alert={usageAlert}
+						/>
+					</span>
+				</span>
+			</a>
+			<!-- Phones: the account row folds into this tile; Sign out lives in Settings → Account. -->
+			<a
+				href={resolve('/settings/account')}
+				class="{tileClass('/settings')} justify-center md:hidden"
+				aria-label="Settings and account ({user.name})"
+				title="Settings"
+				aria-current={isCurrent('/settings') ? 'page' : undefined}
+				onclick={handleNavigate}
+			>
+				<!-- The gear says where it leads; the avatar alone reads as a profile badge. -->
+				<span class="relative">
+					<UserAvatar
+						name={user.name}
+						image={user.image}
+						class="size-7 text-foreground ring-1 ring-border {isCurrent('/settings')
+							? 'bg-background'
+							: 'bg-muted'}"
+					/>
+					<SettingsIcon
+						class="absolute -right-1.5 -bottom-1 size-[18px] rounded-full bg-background p-[3px] text-foreground/80 ring-1 ring-border"
+						aria-hidden="true"
+					/>
+				</span>
+			</a>
 		</div>
 	</div>
 </aside>

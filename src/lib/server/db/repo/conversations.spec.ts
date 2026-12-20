@@ -69,6 +69,28 @@ describe('conversations repo', () => {
 		expect(listFailedUnreadChatIds(db, 'u2')).toEqual([]);
 	});
 
+	it('gives list rows a one-line preview of the newest message with text', () => {
+		const chat = createConversation(db, 'u1', { title: 'trip' });
+		const empty = createConversation(db, 'u1', { title: 'empty' });
+		const say = (role: 'user' | 'assistant', text: string, createdAt: number) =>
+			createMessage(db, {
+				conversationId: chat.id,
+				role,
+				parts: text ? [{ type: 'text', text }] : [],
+				createdAt
+			});
+		say('user', 'Plan a trip', 10);
+		say('assistant', '## Day 1\n\nSee **[Belém](https://example.com)** and `tram 28`', 20);
+		// A reply still streaming has no text yet: the one before it shows.
+		say('assistant', '', 30);
+		const previews = Object.fromEntries(
+			listConversations(db, 'u1').map((row) => [row.id, toPublic(row).preview])
+		);
+		expect(previews).toEqual({ [chat.id]: 'Day 1 See Belém and tram 28', [empty.id]: null });
+		// Rows read outside the sidebar's lists carry no preview at all.
+		expect(toPublic(getConversation(db, 'u1', chat.id)!)).not.toHaveProperty('preview');
+	});
+
 	it('marks conversations that have a canvas in the list, sidebar and search rows', () => {
 		const plain = createConversation(db, 'u1', { title: 'plain trip' });
 		const canvas = createConversation(db, 'u1', { title: 'canvas trip' });

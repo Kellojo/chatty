@@ -32,7 +32,6 @@
 	import RowMenu, { type RowMenuItem } from '$lib/components/app/settings/RowMenu.svelte';
 	import { agentDisplayName, formatRunError, isStoppedRun } from '$lib/agent-labels.js';
 	import {
-		agentHue,
 		nextRunPhrase,
 		RUN_KINDS,
 		runKind,
@@ -211,7 +210,7 @@
 <svelte:head><title>Agents · Chatty</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl center-in-viewport flex-col gap-8 p-4 md:p-6">
+	<div class="page-column flex flex-col gap-8">
 		<PageHeader
 			title="Agents"
 			icon={BotIcon}
@@ -229,7 +228,7 @@
 			{#if section.agents.length > 0 || section.title === 'Your agents'}
 				{@const headingId = `agents-${section.title.toLowerCase().replace(/\W+/g, '-')}`}
 				<section class="flex flex-col gap-3" aria-labelledby={headingId}>
-					<div class="flex flex-col gap-0.5 px-1">
+					<div class="flex flex-col gap-0.5">
 						<h2 id={headingId} class="flex items-center gap-2 text-base font-semibold">
 							{section.title}
 							{#if section.agents.length > 0}
@@ -243,7 +242,7 @@
 						{/if}
 					</div>
 					{#if section.agents.length === 0}
-						<div class="rounded-2xl border border-dashed border-border">
+						<div class="rounded-2xl border border-border/70 bg-card">
 							<EmptyState
 								compact
 								icon={BotIcon}
@@ -273,7 +272,6 @@
 	{@const last = data.recentRuns[agent.id]?.[0]}
 	{@const display = agentDisplayName(agent.name)}
 	{@const persona = agent.triggerType === 'persona'}
-	{@const AvatarIcon = agent.codingTarget ? CodeXmlIcon : persona ? MessageCircleIcon : BotIcon}
 	{@const TriggerIcon = TRIGGER_ICONS[agent.triggerType] ?? MousePointerClickIcon}
 	{@const blurb = agent.description.replace(/\s*\(built-in\)(?=\.?$)/i, '')}
 	{@const needsReply = !running && last?.status === 'awaiting_input' && !!last.conversationId}
@@ -295,26 +293,15 @@
 		)}
 	>
 		<div class="flex min-w-0 flex-1 flex-col gap-3 p-4">
-			<!-- Identity: the agent's own colour, name and state. -->
+			<!-- Identity: name and state. -->
 			<div class="flex min-w-0 items-start gap-3">
-				<div
-					class={cn(
-						'flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset',
-						agentHue(agent.id),
-						!agent.enabled && 'opacity-60 grayscale'
-					)}
-					aria-hidden="true"
-				>
-					<AvatarIcon class="size-5" />
-				</div>
-				<div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+				<div class="flex min-w-0 flex-1 flex-col gap-1">
 					<a
 						href={resolve(`/agents/${agent.id}`)}
 						data-card-link
 						title={agent.name}
 						class={cn(
-							'truncate rounded-sm text-base leading-6 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[""]',
-							!agent.enabled && 'text-foreground/75'
+							'truncate rounded-sm text-base leading-6 font-semibold outline-none after:absolute after:inset-0 after:rounded-2xl after:content-[""]'
 						)}>{display}</a
 					>
 					<div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -335,7 +322,9 @@
 			</div>
 
 			{#if blurb}
-				<p class="line-clamp-2 text-sm text-pretty text-muted-foreground" title={blurb}>{blurb}</p>
+				<p class="line-clamp-2 min-h-10 text-sm text-pretty text-muted-foreground" title={blurb}>
+					{blurb}
+				</p>
 			{/if}
 
 			{#if failure}
@@ -359,15 +348,10 @@
 						aria-hidden="true"
 					/>
 					<span class="min-w-0">
-						<span class={cn('font-medium', !agent.enabled && 'text-foreground/80')}
-							>{triggerSentence(triggerFacts(agent), data.timeFormat)}</span
-						>
+						<span class="font-medium">{triggerSentence(triggerFacts(agent), data.timeFormat)}</span>
 						{#if when}
 							<span
-								class={cn(
-									'block tabular-nums',
-									agent.enabled ? 'text-muted-foreground' : 'text-foreground/60'
-								)}
+								class={cn('block tabular-nums', 'text-muted-foreground')}
 								title={agent.enabled && agent.nextRunAt
 									? formatDateTime(agent.nextRunAt, data.timeFormat)
 									: undefined}>{when}</span
