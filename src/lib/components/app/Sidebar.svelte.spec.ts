@@ -62,7 +62,9 @@ function conv(id: string, title: string, patch: Partial<Conversation> = {}): Con
 }
 
 const conversations: Conversation[] = [
-	conv('working-chat', 'Plan the Q3 roadmap'),
+	conv('working-chat', 'Plan the Q3 roadmap', {
+		preview: 'Start from the three bets we agreed on last week'
+	}),
 	conv('working-task', 'Sidebar status polish', {
 		coding: coding({ status: 'running', runStartedAt: now - 97_000 })
 	}),
@@ -75,12 +77,17 @@ const conversations: Conversation[] = [
 		agentRun: { id: 'run-1', status: 'awaiting_input' }
 	}),
 	conv('failed', 'Fix flaky e2e suite', { coding: coding({ status: 'failed' }) }),
-	conv('unread-chat', 'Recipe ideas for the weekend'),
+	conv('unread-chat', 'Recipe ideas for the weekend', {
+		preview: 'Here are five dishes you can prep on Friday evening'
+	}),
 	conv('unread-task', 'Add dark mode toggle', {
 		coding: coding({ pullRequest: { state: 'open' } })
 	}),
 	conv('current', 'The chat I have open'),
-	conv('read-chat', 'Explain vector clocks'),
+	conv('read-chat', 'Explain vector clocks', {
+		pinned: true,
+		preview: 'Each node keeps a counter per node it has heard from'
+	}),
 	conv('read-task', 'Refactor scheduler', {
 		coding: coding({ pullRequest: { state: 'merged' } })
 	}),
@@ -190,6 +197,102 @@ describe('Sidebar row states', () => {
 			});
 		}
 	}
+});
+
+describe('Sidebar inbox', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	const snoozedChat = conv('snoozed', 'Renew passport', { snoozedUntil: now + 86_400_000 });
+	function renderInbox() {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{}', { status: 404 }))
+		);
+		return render(Sidebar, {
+			user: { name: 'Ada Lovelace', email: 'ada@example.com', image: null, role: 'user' },
+			conversations,
+			hasMore: false,
+			unreadIds,
+			snoozed: [snoozedChat],
+			settledCount: 0,
+			autoSettleDays: 14,
+			onclose: () => {},
+			onshowshortcuts: () => {}
+		});
+	}
+	/** The list as group headers and row ids, in order. */
+	function listed(container: HTMLElement): string[] {
+		return [
+			...container.querySelectorAll('nav p, nav [data-group-toggle], nav a[data-conversation-id]')
+		].map((el) =>
+			el.tagName === 'A'
+				? el.getAttribute('data-conversation-id')!
+				: `# ${el.textContent!.replace(/\s+/g, ' ').trim()}`
+		);
+	}
+
+	it('groups what needs you, pinned chats and the rest, and puts working ones last', async () => {
+		serverActiveChats.set('working-chat', now - 12_000);
+		const screen = renderInbox();
+		expect(listed(screen.container)).toEqual([
+			'# Needs you',
+			'needs-you',
+			'agent-asks',
+			'failed',
+			'# Pinned',
+			'read-chat',
+			'# Recent',
+			'unread-chat',
+			'unread-task',
+			'current',
+			'read-task',
+			'stopped',
+			'read-old',
+			'# Working 2 conversations',
+			'working-chat',
+			'working-task'
+		]);
+		// The newest message stands in for the model on the second line.
+		const row = screen.container.querySelector('[data-conversation-id="unread-chat"]');
+		expect(row?.textContent).toContain('Here are five dishes');
+		expect(row?.textContent).not.toContain('claude-opus-5-5');
+		serverActiveChats.clear();
+	});
+
+	it('narrows the list with the filter chips', async () => {
+		const screen = renderInbox();
+		// Rows leaving fade out first, so the list is read until it settles.
+		const chip = (name: RegExp) => screen.getByRole('button', { name });
+		// What needs you leads the list already, so it has no chip of its own.
+		await expect.element(chip(/^Needs you/)).not.toBeInTheDocument();
+		await chip(/^Unread/).click();
+		await expect.element(chip(/^Unread 3$/)).toHaveAttribute('aria-pressed', 'true');
+		await expect
+			.poll(() => listed(screen.container))
+			.toEqual(['# Needs you', 'failed', '# Recent', 'unread-chat', 'unread-task']);
+		await chip(/^Later/).click();
+		await expect.poll(() => listed(screen.container)).toEqual(['snoozed']);
+		await chip(/^All$/).click();
+		await expect.poll(() => listed(screen.container)).toContain('# Recent');
+	});
+
+	it('folds the Working group away, keeping its count', async () => {
+		localStorage.removeItem('chatty.sidebar.workingOpen');
+		serverActiveChats.set('working-chat', now - 12_000);
+		const screen = renderInbox();
+		const header = screen.getByRole('button', { name: /^Working 2 conversations/ });
+		await expect.element(header).toHaveAttribute('aria-expanded', 'true');
+		await header.click();
+		await expect.element(header).toHaveAttribute('aria-expanded', 'false');
+		await expect
+			.poll(() => listed(screen.container).slice(-2))
+			.toEqual(['read-old', '# Working 2 conversations']);
+		expect(localStorage.getItem('chatty.sidebar.workingOpen')).toBe('0');
+		await header.click();
+		await expect.poll(() => listed(screen.container).at(-1)).toBe('working-task');
+		localStorage.removeItem('chatty.sidebar.workingOpen');
+		serverActiveChats.clear();
+	});
 });
 
 describe('Sidebar paging', () => {

@@ -29,7 +29,7 @@
 	import { cn } from '$lib/utils.js';
 	import type { TimeFormat } from '$lib/user-settings.js';
 	import type { Agent, AgentTriggerType } from '$lib/types.js';
-	import { buttonRowClasses, getSidebarState } from './sidebar-state.svelte.js';
+	import { buttonRowClasses } from './sidebar-state.svelte.js';
 
 	let {
 		agent,
@@ -83,12 +83,9 @@
 				: null
 	);
 
-	const sidebar = getSidebarState();
-	const row = $derived(buttonRowClasses(sidebar));
+	const row = buttonRowClasses();
 	// The back link clears the floating "open sidebar" button, like PageHeader's.
-	const backClear = $derived(
-		!sidebar || sidebar.open ? 'ml-9 md:-ml-1 md:h-9' : 'ml-9 md:h-9 md:max-xl:ml-8 xl:-ml-1'
-	);
+	const backClear = 'ml-9 md:-ml-1 md:h-9';
 
 	let runBusy = $state(false);
 	let toggleBusy = $state(false);

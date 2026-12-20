@@ -32,7 +32,6 @@
 	import RowMenu, { type RowMenuItem } from '$lib/components/app/settings/RowMenu.svelte';
 	import { agentDisplayName, formatRunError, isStoppedRun } from '$lib/agent-labels.js';
 	import {
-		agentHue,
 		nextRunPhrase,
 		RUN_KINDS,
 		runKind,
@@ -211,7 +210,7 @@
 <svelte:head><title>Agents · Chatty</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl center-in-viewport flex-col gap-8 p-4 md:p-6">
+	<div class="page-column flex flex-col gap-8">
 		<PageHeader
 			title="Agents"
 			icon={BotIcon}
@@ -273,7 +272,6 @@
 	{@const last = data.recentRuns[agent.id]?.[0]}
 	{@const display = agentDisplayName(agent.name)}
 	{@const persona = agent.triggerType === 'persona'}
-	{@const AvatarIcon = agent.codingTarget ? CodeXmlIcon : persona ? MessageCircleIcon : BotIcon}
 	{@const TriggerIcon = TRIGGER_ICONS[agent.triggerType] ?? MousePointerClickIcon}
 	{@const blurb = agent.description.replace(/\s*\(built-in\)(?=\.?$)/i, '')}
 	{@const needsReply = !running && last?.status === 'awaiting_input' && !!last.conversationId}
@@ -295,19 +293,9 @@
 		)}
 	>
 		<div class="flex min-w-0 flex-1 flex-col gap-3 p-4">
-			<!-- Identity: the agent's own colour, name and state. -->
+			<!-- Identity: name and state. -->
 			<div class="flex min-w-0 items-start gap-3">
-				<div
-					class={cn(
-						'flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset',
-						agentHue(agent.id),
-						!agent.enabled && 'opacity-60 grayscale'
-					)}
-					aria-hidden="true"
-				>
-					<AvatarIcon class="size-5" />
-				</div>
-				<div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+				<div class="flex min-w-0 flex-1 flex-col gap-1">
 					<a
 						href={resolve(`/agents/${agent.id}`)}
 						data-card-link

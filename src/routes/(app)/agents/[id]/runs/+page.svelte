@@ -204,7 +204,7 @@
 <svelte:head><title>Runs · {data.agent.name} · Chatty</title></svelte:head>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-4xl center-in-viewport flex-col gap-6 p-4 md:p-6">
+	<div class="page-column flex flex-col gap-6 *:max-w-4xl">
 		<AgentHeader agent={data.agent} active="runs" />
 
 		<!-- With only a couple of runs the list says it all. -->

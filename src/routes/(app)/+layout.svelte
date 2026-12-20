@@ -27,7 +27,7 @@
 	import { startServerEvents } from '$lib/state/events.svelte.js';
 	import { startMessageQueueSync } from '$lib/state/message-queue.svelte.js';
 	import { claimUserDataCaches } from '$lib/offline-cache.js';
-	import { setSidebarState } from '$lib/components/app/sidebar-state.svelte.js';
+	import { isChatContext, setSidebarState } from '$lib/components/app/sidebar-state.svelte.js';
 	import { drawerSwipe, SETTLE_EASING } from '$lib/components/app/drawer-swipe.js';
 	import { haptic, preloadHaptics } from '$lib/haptics.svelte.js';
 	import {
@@ -49,10 +49,19 @@
 	let sidebarOpen = $state(data.sidebarOpen);
 	let mobileOpen = $state(false);
 
+	const chatContext = $derived(isChatContext(page.url.pathname));
+	// Desktop: the rail always shows; the Inbox panel beside it only on chat pages, and
+	// only while it's open (sidebarOpen, remembered). Every other page takes that room.
+	const panelShown = $derived(sidebarOpen && chatContext);
+	const desktopSidebarWidth = $derived(panelShown ? '400px' : '56px');
+
+	// The rail's Inbox brings back the chat you left for Settings, Agents and the like.
+	let lastChatPath = '/';
+	afterNavigate(({ to }) => {
+		if (to && isChatContext(to.url.pathname)) lastChatPath = to.url.pathname;
+	});
+
 	setSidebarState({
-		get open() {
-			return sidebarOpen;
-		},
 		get mobileOpen() {
 			return mobileOpen;
 		},
@@ -75,21 +84,36 @@
 	// (Closing because a link was followed leaves focus where navigation puts it.)
 	let sidebarCloseButton = $state<HTMLElement | null>(null);
 
+	/** Desktop: shows the Inbox panel, going back to the last chat from other pages. */
+	async function openInbox() {
+		if (!sidebarOpen) setSidebarOpen(true);
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- a pathname the router already visited
+		if (!chatContext) await goto(lastChatPath);
+	}
+
+	/** What gets focus once the sidebar closes: the button that opens it again. */
+	function sidebarOpener() {
+		return isDesktop.current
+			? document.querySelector<HTMLElement>('[data-rail-inbox]')
+			: sidebarButton;
+	}
+
 	/** `moveFocus` is off for the keyboard shortcut, which leaves focus where you were typing. */
 	async function toggleSidebar(moveFocus = true) {
 		// Closing with focus inside (e.g. the search box) mustn't leave it in a hidden field.
-		const focusInside = !!document.activeElement?.closest('aside');
+		const focusInside = !!document.activeElement?.closest('aside [data-inbox-panel]');
 		if (isDesktop.current) {
-			setSidebarOpen(!sidebarOpen);
+			if (panelShown) setSidebarOpen(false);
+			else await openInbox();
 		} else {
 			mobileOpen = !mobileOpen;
 		}
 		await tick();
-		const open = isDesktop.current ? sidebarOpen : mobileOpen;
+		const open = isDesktop.current ? panelShown : mobileOpen;
 		// The phone drawer covers the page, so focus goes into it even from the shortcut.
 		if (open && (moveFocus || !isDesktop.current))
 			sidebarCloseButton?.focus({ preventScroll: true });
-		if (!open && focusInside && !focusComposer()) sidebarButton?.focus({ preventScroll: true });
+		if (!open && focusInside && !focusComposer()) sidebarOpener()?.focus({ preventScroll: true });
 	}
 
 	let sidebarSearch = $state<HTMLInputElement | null>(null);
@@ -100,7 +124,7 @@
 		else mobileOpen = false;
 		if (!fromCloseButton) return;
 		await tick();
-		sidebarButton?.focus({ preventScroll: true });
+		sidebarOpener()?.focus({ preventScroll: true });
 	}
 
 	// The floating sidebar button is a plain ghost button until a page scrolls beneath
@@ -297,7 +321,13 @@
 					: []),
 				{
 					id: 'toggle-sidebar',
-					label: (isDesktop.current ? sidebarOpen : mobileOpen) ? 'Hide sidebar' : 'Show sidebar',
+					label: isDesktop.current
+						? panelShown
+							? 'Hide inbox'
+							: 'Show inbox'
+						: mobileOpen
+							? 'Hide sidebar'
+							: 'Show sidebar',
 					group: 'Actions',
 					icon: PanelLeftIcon,
 					keywords: ['toggle sidebar'],
@@ -469,9 +499,8 @@
 <!-- Starts below the title bar strip of the installed desktop app (--titlebar-height,
      zero elsewhere); the strip above the sidebar takes the sidebar's colour. -->
 <div
-	class="fixed top-0 left-0 h-(--titlebar-height) w-(--sidebar-width) bg-muted/30 transition-[width] duration-200 max-md:hidden"
-	class:border-r={sidebarOpen}
-	style:--sidebar-width={sidebarOpen ? '288px' : '0px'}
+	class="fixed top-0 left-0 h-(--titlebar-height) w-(--sidebar-width) border-r bg-muted/30 transition-[width] duration-200 max-md:hidden"
+	style:--sidebar-width={desktopSidebarWidth}
 	aria-hidden="true"
 ></div>
 <!-- --sidebar-inset lets columns centre on the viewport (center-in-viewport utility). -->
@@ -479,7 +508,7 @@
 	class={cn(
 		// While the on-screen keyboard is up, only the area above it (visual-viewport.ts).
 		'flex h-screen overflow-hidden pt-(--titlebar-height) transition-[--sidebar-inset] duration-200 in-data-keyboard:h-(--app-height)',
-		sidebarOpen && 'md:[--sidebar-inset:288px]'
+		panelShown ? 'md:[--sidebar-inset:400px]' : 'md:[--sidebar-inset:56px]'
 	)}
 >
 	<!-- While a finger drags it, it follows without a transition; letting go settles it
@@ -503,7 +532,7 @@
 	>
 		<div
 			class="h-full w-1/2 shrink-0 md:w-(--sidebar-width) md:overflow-hidden md:transition-[width] md:duration-200 max-md:[&>aside]:w-full"
-			style:--sidebar-width={sidebarOpen ? '288px' : '0px'}
+			style:--sidebar-width={desktopSidebarWidth}
 		>
 			<Sidebar
 				user={data.user}
@@ -516,6 +545,8 @@
 				autoSettleDays={data.autoSettleDays}
 				bind:closeButton={sidebarCloseButton}
 				bind:searchInput={sidebarSearch}
+				panel={panelShown}
+				oninbox={() => void openInbox()}
 				onclose={closeSidebar}
 				onshowshortcuts={() => (shortcutsOpen = true)}
 				onopenresult={() => void tick().then(focusComposer)}
@@ -536,19 +567,19 @@
 		</div>
 	</div>
 
-	<!-- The same ghost icon button as the header's ⋯ and the sidebar's close button. -->
+	<!-- Phones only (desktop has the rail's Inbox). The same ghost icon button as the
+	     header's ⋯ and the sidebar's close button. -->
 	<Button
 		variant="ghost"
 		size="icon-sm"
 		class={cn(
-			// Sits centred in the first row of every page: the 48px chat header on phones,
-			// 56px on wider screens. Page titles (PageHeader) line up with it.
-			'fixed top-[calc(0.25rem+var(--app-top))] left-[calc(0.375rem+env(safe-area-inset-left))] z-20 size-10 duration-200 md:top-[calc(0.75rem+var(--app-top))] md:left-[calc(1rem+env(safe-area-inset-left))] md:size-8 md:pointer-coarse:top-[calc(0.5rem+var(--app-top))] md:pointer-coarse:left-[calc(0.5rem+env(safe-area-inset-left))] md:pointer-coarse:size-10',
+			// Sits centred in the first row of every page, the 48px chat header. Page titles
+			// (PageHeader) line up with it.
+			'fixed top-[calc(0.25rem+var(--app-top))] left-[calc(0.375rem+env(safe-area-inset-left))] z-20 size-10 duration-200 md:hidden',
 			overContent &&
 				'bg-background shadow-sm ring-1 ring-border hover:bg-muted dark:bg-popover dark:shadow-black/40 dark:ring-foreground/15 dark:hover:bg-accent',
 			buttonHidden && 'max-md:pointer-events-none max-md:-translate-y-16 max-md:opacity-0',
-			mobileOpen && dragProgress === null && 'max-md:hidden',
-			sidebarOpen && 'md:hidden'
+			mobileOpen && dragProgress === null && 'max-md:hidden'
 		)}
 		style={dragProgress !== null && !isDesktop.current
 			? `opacity: ${1 - Math.min(1, dragProgress * 2)}`
@@ -561,6 +592,6 @@
 		aria-label="Open sidebar"
 		title="Open sidebar ({shortcutLabel('toggle-sidebar')})"
 	>
-		<PanelLeftIcon class="size-[18px] md:size-4" strokeWidth={1.75} />
+		<PanelLeftIcon class="size-[18px]" strokeWidth={1.75} />
 	</Button>
 </div>

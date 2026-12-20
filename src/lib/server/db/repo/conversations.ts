@@ -61,6 +61,8 @@ export interface ConversationRow {
 	agent_run_status?: string | null;
 	/** Present only on queries that select HAS_BOARD_COLUMN (getConversation, sidebar, search). */
 	has_board?: number | null;
+	/** Present only on the sidebar's list queries (see SIDEBAR_LIST_SELECT). */
+	preview?: string | null;
 }
 
 export interface Conversation {
@@ -92,6 +94,8 @@ export interface Conversation {
 	coding: ConversationCodingSummary | null;
 	/** The conversation has a canvas; false on rows read without HAS_BOARD_COLUMN. */
 	hasBoard: boolean;
+	/** The newest message's text as one plain line; only on the sidebar's lists. */
+	preview?: string | null;
 	createdAt: number;
 	updatedAt: number;
 }
@@ -142,12 +146,29 @@ export function toPublic(row: ConversationRow): Conversation {
 				}
 			: null,
 		hasBoard: row.has_board === 1,
+		...(row.preview !== undefined && { preview: previewText(row.preview) }),
 		createdAt: row.created_at,
 		updatedAt: row.updated_at
 	};
 }
 
 export const CONVERSATIONS_PAGE_SIZE = 50;
+
+/** How much of a message the preview reads: plenty for one line, after markdown is stripped. */
+const PREVIEW_SCAN_CHARS = 240;
+/** The longest preview sent to the sidebar, which truncates it to its width anyway. */
+const PREVIEW_MAX_CHARS = 160;
+
+/** A message's text as one plain line: links keep their words, markdown marks go. */
+export function previewText(text: string | null | undefined): string | null {
+	if (!text) return null;
+	const plain = text
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/[*`#>|~]+/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return plain ? plain.slice(0, PREVIEW_MAX_CHARS) : null;
+}
 
 /** Conversation columns plus the coding-task summary the sidebar shows. */
 const CODING_SUMMARY_COLUMNS = `cc.project_title AS coding_project_title, cc.status AS coding_status,
@@ -163,9 +184,21 @@ const AGENT_RUN_COLUMNS = `(SELECT r.id FROM agent_runs r WHERE r.conversation_i
 /** Whether the conversation has a canvas: one lookup on the unique boards.conversation_id index. */
 const HAS_BOARD_COLUMN = `EXISTS (SELECT 1 FROM boards b WHERE b.conversation_id = c.id) AS has_board`;
 
-const SIDEBAR_SELECT = `SELECT c.*, ${CODING_SUMMARY_COLUMNS}, ${AGENT_RUN_COLUMNS}, ${HAS_BOARD_COLUMN}
-	FROM conversations c
+const SIDEBAR_COLUMNS = `c.*, ${CODING_SUMMARY_COLUMNS}, ${AGENT_RUN_COLUMNS}, ${HAS_BOARD_COLUMN}`;
+const SIDEBAR_FROM = `FROM conversations c
 	LEFT JOIN coding_conversations cc ON cc.conversation_id = c.id`;
+const SIDEBAR_SELECT = `SELECT ${SIDEBAR_COLUMNS} ${SIDEBAR_FROM}`;
+
+/**
+ * The start of the newest message with text: the second line of a sidebar row.
+ * Walks idx_messages_conversation backwards, so it stops at the first match.
+ */
+const PREVIEW_COLUMN = `(SELECT substr(m.content_text, 1, ${PREVIEW_SCAN_CHARS}) FROM messages m
+		WHERE m.conversation_id = c.id AND m.role != 'system' AND m.content_text != ''
+		ORDER BY m.created_at DESC LIMIT 1) AS preview`;
+
+/** The sidebar's lists: the sidebar columns plus each row's preview. */
+const SIDEBAR_LIST_SELECT = `SELECT ${SIDEBAR_COLUMNS}, ${PREVIEW_COLUMN} ${SIDEBAR_FROM}`;
 
 /**
  * A snooze still hides the chat (bind `now`). A coding task that waits for an
@@ -188,7 +221,7 @@ export function listConversations(
 	const offset = opts.offset ?? 0;
 	return db
 		.prepare(
-			`${SIDEBAR_SELECT}
+			`${SIDEBAR_LIST_SELECT}
 			 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL AND c.settled_at IS NULL
 			   AND NOT ${SNOOZED_WHERE}
 			 ORDER BY c.pinned DESC, ${ACTIVITY_ORDER}
@@ -205,7 +238,7 @@ export function listSnoozedConversations(
 ): ConversationRow[] {
 	return db
 		.prepare(
-			`${SIDEBAR_SELECT}
+			`${SIDEBAR_LIST_SELECT}
 			 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL AND c.settled_at IS NULL
 			   AND ${SNOOZED_WHERE}
 			 ORDER BY c.snoozed_until ASC
@@ -223,7 +256,7 @@ export function listSettledConversations(
 	const offset = opts.offset ?? 0;
 	return db
 		.prepare(
-			`${SIDEBAR_SELECT}
+			`${SIDEBAR_LIST_SELECT}
 			 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL AND c.settled_at IS NOT NULL
 			 ORDER BY c.settled_at DESC, c.updated_at DESC
 			 LIMIT ? OFFSET ?`

@@ -224,6 +224,8 @@ export interface Conversation {
 	coding: CodingConversationSummary | null;
 	/** The conversation has a canvas (opens in canvas view, board icon in the sidebar). */
 	hasBoard: boolean;
+	/** The newest message's text as one plain line; only on the sidebar's lists. */
+	preview?: string | null;
 	createdAt: number;
 	updatedAt: number;
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-	import { buttonRowClasses, getSidebarState } from './sidebar-state.svelte.js';
+	import { buttonRowClasses } from './sidebar-state.svelte.js';
 
 	let {
 		title,
@@ -23,12 +23,9 @@
 		actions?: Snippet;
 	} = $props();
 
-	const sidebar = getSidebarState();
-	const row = $derived(buttonRowClasses(sidebar));
+	const row = buttonRowClasses();
 	// The back link indents with a margin (its own padding is the hover area).
-	const backClear = $derived(
-		!sidebar || sidebar.open ? 'ml-9 md:-ml-1 md:h-9' : 'ml-9 md:h-9 md:max-xl:ml-8 xl:-ml-1'
-	);
+	const backClear = 'ml-9 md:-ml-1 md:h-9';
 </script>
 
 <!-- The first line shares a row with the floating "open sidebar" button wherever it can

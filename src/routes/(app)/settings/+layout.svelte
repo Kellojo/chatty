@@ -32,7 +32,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:gap-6 md:p-6">
+	<div class="page-column flex flex-col gap-4 md:gap-6">
 		<PageHeader
 			title="Settings"
 			icon={SettingsIcon}
