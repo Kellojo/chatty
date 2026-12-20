@@ -1042,6 +1042,42 @@
 	}
 
 	let menuOpenId = $state<string | null>(null);
+	/** Where a right-click opened the row menu; null anchors it to its "⋯" button. */
+	let menuAnchor = $state<{ getBoundingClientRect: () => DOMRect } | null>(null);
+	const finePointer = new MediaQuery('(pointer: fine)');
+
+	/** Desktop right-click on a row: its "⋯" menu, at the cursor, instead of the browser's. */
+	function openRowMenuAt(e: MouseEvent, c: Conversation) {
+		if (selecting || !finePointer.current) return;
+		e.preventDefault();
+		// A menu is already open: this right-click just dismisses it, like a click outside.
+		if (menuOpenId !== null) {
+			closeRowMenu();
+			return;
+		}
+		// A keyboard-opened context menu has no cursor position: fall back to the row.
+		const row = e.currentTarget as HTMLElement;
+		const keyboard = e.clientX === 0 && e.clientY === 0;
+		const { clientX: x, clientY: y } = e;
+		menuAnchor = keyboard
+			? row
+			: { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) };
+		menuOpenId = c.id;
+	}
+
+	function closeRowMenu() {
+		menuOpenId = null;
+		menuAnchor = null;
+	}
+
+	/** Bits UI only dismisses menus on a left click outside; a right-click anywhere else closes it too. */
+	function onWindowContextMenu(e: MouseEvent) {
+		if (e.defaultPrevented || menuOpenId === null) return;
+		if (e.target instanceof Element && e.target.closest('[data-slot="dropdown-menu-content"]'))
+			return;
+		e.preventDefault();
+		closeRowMenu();
+	}
 
 	async function togglePin(id: string) {
 		await fetch(`/api/conversations/${id}/pin`, { method: 'POST' });
@@ -1179,6 +1215,8 @@
 			: c.coding
 				? c.coding.runStartedAt
 				: (serverActiveChats.get(c.id) ?? null)}
+	<!-- Right-click is a mouse shortcut: keyboards reach the same menu through its "⋯" button. -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="group relative mb-1 flex w-full items-start rounded-md text-sm {rowHighlight(
 			c.id
@@ -1186,6 +1224,7 @@
 		c.id === activeResultId
 			? 'ring-2 ring-ring/50'
 			: ''}"
+		oncontextmenu={(e) => openRowMenuAt(e, c)}
 	>
 		{#if selecting}
 			{@render selectBox(c, 'mt-1.5')}
@@ -1325,11 +1364,13 @@
 	{@const state = rowState(c)}
 	{@const status = state === 'idle' ? null : rowStatus(c, state)}
 	{@const current = c.id === currentId}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="group mb-0.5 flex w-full items-center rounded-md text-sm {rowHighlight(c.id)} {current &&
 		!selecting
 			? ''
 			: 'text-muted-foreground hover:text-foreground/85'}"
+		oncontextmenu={(e) => openRowMenuAt(e, c)}
 	>
 		{#if selecting}
 			{@render selectBox(c, '')}
@@ -1455,7 +1496,11 @@
 		</button>
 		<DropdownMenu.Root
 			open={menuOpenId === c.id}
-			onOpenChange={(open) => (menuOpenId = open ? c.id : null)}
+			onOpenChange={(open) => {
+				menuOpenId = open ? c.id : null;
+				// Opened from the "⋯" button: anchor to it, not to an earlier right-click.
+				menuAnchor = null;
+			}}
 		>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
@@ -1469,7 +1514,11 @@
 					</button>
 				{/snippet}
 			</DropdownMenu.Trigger>
-			<DropdownMenu.Content align="start" class="w-44">
+			<DropdownMenu.Content
+				align="start"
+				class="w-44"
+				customAnchor={menuOpenId === c.id ? menuAnchor : null}
+			>
 				<!-- Touch has no hover, so the row's Settle button is hidden there; offer it here. -->
 				<DropdownMenu.Item
 					class="pointer-fine:hidden"
@@ -1517,6 +1566,8 @@
 		</DropdownMenu.Root>
 	</span>
 {/snippet}
+
+<svelte:window oncontextmenu={onWindowContextMenu} />
 
 <!-- Phones: clip, so nothing pokes out of the closed drawer onto the page. The drawer also
      gets an opaque (pre-mixed) tint there: iOS colours the translucent status bar from a
