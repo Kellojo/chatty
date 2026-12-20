@@ -119,7 +119,7 @@ describe('startCodingTurn', () => {
 		expect(follower.launch).toHaveBeenCalledTimes(1);
 		expect(follower.sendMessage).toHaveBeenCalledWith({
 			id: 'm2',
-			text: 'hello m2',
+			text: expect.stringMatching(/^hello m2\n\n\[This chat has a canvas/),
 			attachments: []
 		});
 	});
@@ -220,15 +220,15 @@ describe('startCodingTurn', () => {
 		);
 	});
 
-	it('sends the text unchanged without a canvas', async () => {
+	it('tells the agent the conversation id before the chat has a canvas', async () => {
 		coding.updateCodingConversation(db, conversationId, { threadId: 't1', status: 'idle' });
 		const row = coding.getCodingConversation(db, conversationId)!;
 		await startCodingTurn('u1', row, message('m1'), db, { board: { selected: [] } });
-		expect(follower.sendMessage).toHaveBeenCalledWith({
-			id: 'm1',
-			text: 'hello m1',
-			attachments: []
-		});
+		const sent = (follower.sendMessage.mock.calls[0] as unknown[])[0] as { text: string };
+		const lines = sent.text.split('\n');
+		expect(lines[0]).toBe('hello m1');
+		expect(lines[2]).toContain(`with conversation_id "${conversationId}"`);
+		expect(lines).toHaveLength(3);
 	});
 });
 
@@ -777,7 +777,10 @@ describe('drafts', () => {
 		expect(follower.launch).toHaveBeenCalledWith(
 			expect.objectContaining({
 				projectId: 'p1',
-				message: expect.objectContaining({ id: 'd1', text: 'Add a dark mode' })
+				message: expect.objectContaining({
+					id: 'd1',
+					text: expect.stringMatching(/^Add a dark mode\n\n\[This chat has a canvas/)
+				})
 			})
 		);
 		expect(row.project_title).toBe('App (renamed)');

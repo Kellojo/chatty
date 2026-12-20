@@ -10,7 +10,7 @@ const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.j
 const { createMCPClient } = await import('@ai-sdk/mcp');
 const { getDb, closeDb } = await import('../../db/index.js');
 const { createConversation } = await import('../../db/repo/conversations.js');
-const { ensureBoard, getItemHtml, listBoardItems } = await import('../../boards/repo.js');
+const { ensureBoard, getItemHtml, hasBoard, listBoardItems } = await import('../../boards/repo.js');
 const { revertTurns } = await import('../../boards/service.js');
 
 let ctx: CallerContext;
@@ -209,19 +209,33 @@ describe('board MCP server through the gateway (coding agents)', () => {
 		expect(board.text).toContain('From the coding agent');
 	});
 
-	it("refuses another user's canvas and a chat without one", async () => {
+	it("refuses another user's chat and an unknown id", async () => {
 		const db = getDb();
 		db.prepare(
 			'INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, role) VALUES (?, ?, ?, 0, 0, 0, ?)'
 		).run('u2', 'B', 'b@example.com', 'user');
 		const theirs = createConversation(db, 'u2', { title: 'theirs' }).id;
 		ensureBoard(db, theirs);
-		const plain = createConversation(db, 'u1', { title: 'no canvas' }).id;
-		for (const id of [theirs, plain]) {
+		for (const id of [theirs, 'latest']) {
 			const res = await call('canvas_get_board', { conversation_id: id }, gateway());
 			expect(res.isError).toBe(true);
-			expect(res.text).toContain(`conversation ${id} has no canvas you can use`);
+			expect(res.text).toContain(`conversation ${id} is not one of your chats`);
 		}
+	});
+
+	it("creates the canvas of an own chat on first use, so the user needn't open it", async () => {
+		const db = getDb();
+		const plain = createConversation(db, 'u1', { title: 'no canvas yet' }).id;
+		expect(hasBoard(db, plain)).toBe(false);
+		const res = await call(
+			'canvas_add_items',
+			{ conversation_id: plain, items: [{ type: 'note', text: 'First note' }] },
+			gateway()
+		);
+		expect(res.isError).toBe(false);
+		expect(hasBoard(db, plain)).toBe(true);
+		const board = await call('canvas_get_board', { conversation_id: plain }, gateway());
+		expect(board.text).toContain('First note');
 	});
 
 	it('says whose canvas it is in every description', async () => {

@@ -22,7 +22,6 @@ import {
 import type { BoardContext } from '$lib/boards/context.js';
 import { autonomyFromRuntimeMode, CODING_RUNTIME_MODES } from '$lib/coding-task-details.js';
 import { codingCanvasLines, selectedBoardItems } from '../boards/prompt.js';
-import { hasBoard } from '../boards/repo.js';
 import { createStreamReplayResponse } from '../chat/replay.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
@@ -693,7 +692,8 @@ export async function launchCodingTask(
 		parts: [{ type: 'text', text: prompt }],
 		status: 'complete'
 	});
-	await sendCodingTurn(userId, created.coding, { id: messageId, text: prompt }, db);
+	const text = `${prompt}\n\n${codingCanvasLines(created.conversation.id, [])}`;
+	await sendCodingTurn(userId, created.coding, { id: messageId, text }, db);
 	return {
 		conversation: created.conversation,
 		coding: getCodingConversation(db, created.conversation.id)!
@@ -722,13 +722,11 @@ export async function startCodingTurn(
 	const typed =
 		extractText(message.parts).trim() || (files.length > 0 ? ATTACHMENTS_ONLY_TEXT : '');
 	if (!typed) throw new CodingTaskError(400, 'Message is empty');
-	const canvas = hasBoard(db, coding.conversation_id)
-		? codingCanvasLines(
-				coding.conversation_id,
-				selectedBoardItems(db, coding.conversation_id, extra.board)
-			)
-		: '';
-	const text = canvas ? `${typed}\n\n${canvas}` : typed;
+	const canvas = codingCanvasLines(
+		coding.conversation_id,
+		selectedBoardItems(db, coding.conversation_id, extra.board)
+	);
+	const text = `${typed}\n\n${canvas}`;
 	await sendCodingTurn(userId, coding, { id: message.id, text, files }, db);
 	return createStreamReplayResponse(coding.conversation_id) ?? new Response(null, { status: 204 });
 }

@@ -17,12 +17,14 @@ import {
 import { arrange, boundsOf, growToFit } from '$lib/boards/geometry.js';
 import {
 	getBoardByConversation,
-	getBoardForConversationOwner,
+	ensureBoardForConversationOwner,
 	getItemHtml,
+	hasBoard,
 	latestUserMessageId,
 	listBoardItems,
 	type BoardRow
 } from '../../boards/repo.js';
+import { publishServerEvent } from '../../events/bus.js';
 import { applyOps, BoardOpError, type ApplyResult } from '../../boards/service.js';
 import { arrowGeometry, planAdds, specProps, type ItemSpec } from '../../boards/placement.js';
 import { describeBoard, describeItem, rectText } from '../../boards/describe.js';
@@ -128,9 +130,13 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 	const board = (conversationId: string | undefined): BoardRow | undefined => {
 		const db = getDb();
 		if (ctx.conversationId) return getBoardByConversation(db, ctx.conversationId);
-		return conversationId
-			? getBoardForConversationOwner(db, ctx.userId, conversationId)
-			: undefined;
+		if (!conversationId) return undefined;
+		const existed = hasBoard(db, conversationId);
+		const b = ensureBoardForConversationOwner(db, ctx.userId, conversationId);
+		// A new canvas: the sidebar shows the board icon, an open chat offers the canvas view.
+		if (b && !existed)
+			publishServerEvent(ctx.userId, { type: 'conversation.updated', conversationId });
+		return b;
 	};
 
 	/** Runs a tool body against the board, turning refusals into tool errors. */
@@ -142,7 +148,7 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 		if (!b) {
 			return err(
 				byConversation
-					? `conversation ${conversationId ?? '(none)'} has no canvas you can use`
+					? `conversation ${conversationId ?? '(none)'} is not one of your chats`
 					: 'this conversation has no canvas'
 			);
 		}

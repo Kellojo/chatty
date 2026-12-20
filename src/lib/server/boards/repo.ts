@@ -87,18 +87,23 @@ export function ensureBoard(
 	return getBoardByConversation(db, conversationId)!;
 }
 
-/** The canvas of one of the user's conversations (the MCP gateway names it by conversation id). */
-export function getBoardForConversationOwner(
+/**
+ * The canvas of one of the user's chats, created on first use (the MCP gateway names it by
+ * conversation id, so a coding agent can start a canvas without the user opening it first).
+ * Undefined for someone else's, deleted or non-chat conversation.
+ */
+export function ensureBoardForConversationOwner(
 	db: Db,
 	userId: string,
 	conversationId: string
 ): BoardRow | undefined {
-	return db
+	const owned = db
 		.prepare(
-			`SELECT b.* FROM boards b JOIN conversations c ON c.id = b.conversation_id
-			 WHERE b.conversation_id = ? AND c.user_id = ? AND c.deleted_at IS NULL`
+			`SELECT 1 FROM conversations
+			 WHERE id = ? AND user_id = ? AND kind = 'chat' AND deleted_at IS NULL`
 		)
-		.get(conversationId, userId) as BoardRow | undefined;
+		.get(conversationId, userId);
+	return owned ? ensureBoard(db, conversationId) : undefined;
 }
 
 /**
