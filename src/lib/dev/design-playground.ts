@@ -75,6 +75,7 @@ const usage: MessageUsage = {
 	totalTokens: 19642,
 	latencyMs: 14200,
 	costUsd: 0.0421,
+	promptTokens: 9300,
 	promptChars: { system: 4200, skills: 1800, tools: 9100, messages: 22000 }
 };
 

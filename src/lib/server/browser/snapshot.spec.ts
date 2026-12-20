@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	checkWebUrl,
+	condenseSnapshot,
+	diffSnapshots,
 	describeBrowserError,
 	findInSnapshot,
 	isBotCheck,
@@ -121,5 +123,90 @@ describe('isBotCheck', () => {
 	it('leaves ordinary pages alone', () => {
 		const page = ['Page: Sign in — https://example.com/login', '', '- textbox "Email" [ref=e2]'];
 		expect(isBotCheck(page.join('\n'))).toBe(false);
+	});
+});
+
+describe('condenseSnapshot', () => {
+	const page = [
+		'- main [ref=e1]:',
+		'  - link "Tickets" [ref=e2]:',
+		`    - /url: /buchung?${'x'.repeat(300)}`,
+		'- contentinfo [ref=e9]:',
+		'  - link "Impressum" [ref=e10]:',
+		'    - /url: /impressum',
+		'  - text: © DB'
+	].join('\n');
+
+	it('collapses the footer to one line with its ref', () => {
+		const out = condenseSnapshot(page);
+		expect(out).toContain('- contentinfo [ref=e9]: [footer, 3 lines hidden');
+		expect(out).not.toContain('Impressum');
+		expect(out).toContain('link "Tickets" [ref=e2]');
+	});
+
+	it('cuts very long link targets', () => {
+		const url = condenseSnapshot(page).split('\n')[2];
+		expect(url.length).toBeLessThan(140);
+		expect(url.endsWith('…')).toBe(true);
+	});
+});
+
+describe('diffSnapshots', () => {
+	const before = [
+		'- banner [ref=e1]:',
+		'  - button "Anmelden" [ref=e2]',
+		'- main [ref=e3]:',
+		'  - heading "Welcome" [level=1] [ref=e4]',
+		'  - list [ref=e5]:',
+		'    - listitem [ref=e6]: One',
+		'    - listitem [ref=e7]: Two',
+		'    - listitem [ref=e8]: Three',
+		'  - button "More" [ref=e9]'
+	].join('\n');
+
+	it('lists only new lines, with their parents', () => {
+		const after = before.replace(
+			'  - button "Anmelden" [ref=e2]',
+			'  - button "Anmelden" [ref=e2]\n  - dialog "Login" [ref=e20]:\n    - textbox "Email" [ref=e21]'
+		);
+		const out = diffSnapshots(before, after)!;
+		expect(out.startsWith('Changes since the last snapshot')).toBe(true);
+		expect(out).toContain('- banner [ref=e1]:');
+		expect(out).toContain('    - textbox "Email" [ref=e21]');
+		expect(out).not.toContain('Welcome');
+	});
+
+	it('says when nothing changed, and counts removed lines', () => {
+		expect(diffSnapshots(before, before)).toMatch(/: none\./);
+		const out = diffSnapshots(before, before.replace('    - listitem [ref=e8]: Three\n', ''))!;
+		expect(out).toContain('[1 line no longer on the page]');
+	});
+
+	it('gives up when most of the page is new', () => {
+		expect(diffSnapshots(before, '- main [ref=e30]:\n  - heading "Other" [ref=e31]')).toBeNull();
+	});
+});
+
+describe('condenseSnapshot noise', () => {
+	it('unwraps nameless generics, drops empty leaves and redundant cursor marks', () => {
+		const page = [
+			'- main [ref=e1]:',
+			'  - generic [ref=e2]:',
+			'    - generic:',
+			'      - link "Tickets" [ref=e3] [cursor=pointer]:',
+			'        - /url: /t',
+			'    - figure [ref=e4]',
+			'  - generic [ref=e5] [cursor=pointer]: Anmelden',
+			'  - button "Go" [ref=e6]'
+		].join('\n');
+		expect(condenseSnapshot(page)).toBe(
+			[
+				'- main [ref=e1]:',
+				'  - link "Tickets" [ref=e3]:',
+				'    - /url: /t',
+				'  - generic [ref=e5] [cursor=pointer]: Anmelden',
+				'  - button "Go" [ref=e6]'
+			].join('\n')
+		);
 	});
 });

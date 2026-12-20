@@ -585,7 +585,9 @@ export interface MessageUsage {
 	contextTokens?: number | null;
 	/** The model's context window when the reply was generated. Absent on older rows. */
 	contextLength?: number | null;
-	/** Present on newer messages; absent on pre-breakdown rows. */
+	/** Input tokens of the reply's final model call, the prompt `promptChars` describes. Absent on older rows. */
+	promptTokens?: number | null;
+	/** Shape of the final model call's prompt. Present on newer messages; absent on pre-breakdown rows. */
 	promptChars?: PromptCharBreakdown;
 }
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { jsonSchema, type Tool, type UIMessage } from 'ai';
 import { z } from 'zod';
-import { estimateMessagesChars, estimateToolChars, estimateToolTokens } from './promptBreakdown.js';
+import {
+	estimateMessagesChars,
+	estimateStepsChars,
+	estimateToolChars,
+	estimateToolTokens
+} from './promptBreakdown.js';
 
 describe('estimateToolTokens', () => {
 	it('is about a quarter of the character estimate, rounded up', () => {
@@ -110,5 +115,24 @@ describe('estimateMessagesChars', () => {
 		];
 		// a file part contributes a small fixed budget, far below its data size
 		expect(estimateMessagesChars(messages)).toBeLessThan(1000);
+	});
+});
+
+describe('estimateStepsChars', () => {
+	it('counts the text, tool inputs and tool results of earlier steps', () => {
+		const output = { snapshot: 'x'.repeat(5000) };
+		const steps = [
+			{
+				content: [
+					{ type: 'reasoning', text: 'think' },
+					{ type: 'tool-call', toolCallId: '1', toolName: 'open', input: { url: 'u' } },
+					{ type: 'tool-result', toolCallId: '1', toolName: 'open', input: { url: 'u' }, output }
+				]
+			}
+		];
+		const chars = estimateStepsChars(steps);
+		// a large tool result is what grows the prompt from step to step
+		expect(chars).toBeGreaterThan(JSON.stringify(output).length);
+		expect(estimateStepsChars([])).toBe(0);
 	});
 });

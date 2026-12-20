@@ -4,9 +4,143 @@
 
 /** A full snapshot, from browser_open and browser_snapshot. */
 export const SNAPSHOT_MAX_CHARS = 12_000;
-/** The page after an action: enough to see what changed near the top. */
-export const ACTION_SNAPSHOT_MAX_CHARS = 3_000;
 const MAX_FIND_MATCHES = 30;
+/** Longer link targets are cut: tracking parameters cost tokens and the link can be clicked. */
+const URL_MAX_CHARS = 120;
+/** Past this share of new lines, a diff is no cheaper to read than the page itself. */
+const DIFF_MAX_SHARE = 0.5;
+
+/** Starts a result that lists only what an action changed on the page. */
+export const CHANGES_LEAD = 'Changes since the last snapshot';
+/** Starts a snapshot of one element instead of the whole page. */
+export const PART_LEAD = 'Only element';
+
+/** Roles that are clickable by nature, so `[cursor=pointer]` on them says nothing. */
+const INTERACTIVE_ROLES = new Set([
+	'link',
+	'button',
+	'option',
+	'tab',
+	'checkbox',
+	'radio',
+	'switch',
+	'menuitem',
+	'menuitemcheckbox',
+	'menuitemradio',
+	'combobox',
+	'textbox',
+	'searchbox',
+	'slider',
+	'spinbutton',
+	'treeitem'
+]);
+/** A nameless, textless wrapper: its children are what matter. */
+const WRAPPER = /^\s*- generic(?: \[ref=[^\]]+\])?:$/;
+/** A nameless, textless leaf (image or box): nothing to read or use. */
+const EMPTY_LEAF = /^\s*- (?:generic|figure|img|presentation|none)(?: \[ref=[^\]]+\])?$/;
+
+/** One line, minus what costs tokens without telling the model anything. */
+function tidyLine(line: string): string {
+	const role = /^\s*- '?([a-z]+)/.exec(line)?.[1];
+	if (role && INTERACTIVE_ROLES.has(role)) line = line.replace(' [cursor=pointer]', '');
+	const url = /^(\s*- \/url: )(.*)$/.exec(line);
+	if (url && url[2].length > URL_MAX_CHARS) return `${url[1]}${url[2].slice(0, URL_MAX_CHARS)}…`;
+	return line;
+}
+
+/**
+ * Makes a full-page snapshot cheaper without losing anything the model acts on:
+ * the site footer (the same links on every page) collapses to one line with its
+ * ref, nameless `generic` wrappers give way to their children, empty images and
+ * boxes go, `[cursor=pointer]` is dropped where the role already says clickable,
+ * and very long link targets are cut. browser_find still searches all of it.
+ */
+export function condenseSnapshot(snapshot: string): string {
+	const lines = snapshot.split('\n');
+	const out: string[] = [];
+	/** Indents of the unwrapped wrappers enclosing the current line. */
+	const unwrapped: number[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		const depth = indent(line);
+		while (unwrapped.length > 0 && depth <= unwrapped[unwrapped.length - 1]) unwrapped.pop();
+		const shift = (s: string) => s.slice(Math.min(unwrapped.length * 2, indent(s)));
+
+		const footer = /^(\s*)- contentinfo\b.*?\[ref=([^\]]+)\]/.exec(line);
+		if (footer) {
+			let end = i + 1;
+			while (end < lines.length && indent(lines[end]) > depth) end++;
+			const hidden = end - i - 1;
+			if (hidden > 0) {
+				out.push(
+					shift(
+						`${footer[1]}- contentinfo [ref=${footer[2]}]: [footer, ${hidden} lines hidden: ` +
+							`browser_snapshot with ref "${footer[2]}" shows them]`
+					)
+				);
+				i = end - 1;
+				continue;
+			}
+		}
+		if (WRAPPER.test(line) && i + 1 < lines.length && indent(lines[i + 1]) > depth) {
+			unwrapped.push(depth);
+			continue;
+		}
+		const leaf = i + 1 >= lines.length || indent(lines[i + 1]) <= depth;
+		if (leaf && EMPTY_LEAF.test(line)) continue;
+		out.push(shift(tidyLine(line)));
+	}
+	return out.join('\n');
+}
+
+/**
+ * What an action changed, as the new and changed lines of the page with their
+ * ancestors for context, in page order. Element refs are stable within a page,
+ * so the model keeps using the earlier snapshot for everything else. Null when
+ * so much changed that the whole snapshot is the better answer.
+ */
+export function diffSnapshots(before: string, after: string): string | null {
+	const remaining = new Map<string, number>();
+	for (const line of before.split('\n')) {
+		const key = line.trim();
+		if (key) remaining.set(key, (remaining.get(key) ?? 0) + 1);
+	}
+	const lines = after.split('\n');
+	const added: number[] = [];
+	let total = 0;
+	lines.forEach((line, i) => {
+		const key = line.trim();
+		if (!key) return;
+		total++;
+		const left = remaining.get(key) ?? 0;
+		if (left > 0) remaining.set(key, left - 1);
+		else added.push(i);
+	});
+	let removed = 0;
+	for (const n of remaining.values()) removed += n;
+	if (added.length === 0 && removed === 0) {
+		return `${CHANGES_LEAD}: none. Refs from the last snapshot still work.`;
+	}
+	if (added.length > total * DIFF_MAX_SHARE) return null;
+
+	const shown = new Set<number>(added);
+	for (const i of added) {
+		let depth = indent(lines[i]);
+		for (let k = i - 1; k >= 0 && depth > 0; k--) {
+			const d = indent(lines[k]);
+			if (d >= depth) continue;
+			depth = d;
+			shown.add(k);
+		}
+	}
+	const body = [...shown].sort((a, b) => a - b).map((i) => tidyLine(lines[i]));
+	const gone =
+		removed > 0 ? `\n[${removed} line${removed === 1 ? '' : 's'} no longer on the page]` : '';
+	return (
+		`${CHANGES_LEAD} (new or changed lines with their parents; the rest is as before and ` +
+		`its refs still work):\n${body.join('\n')}${gone}`
+	);
+}
 
 /**
  * Cuts a snapshot at a line boundary and says how to see the rest, so the model

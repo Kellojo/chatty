@@ -399,6 +399,8 @@ export async function navigate(tab: Tab, url: string): Promise<void> {
 		}
 		// Give scripts a moment to render; pages that keep polling never go idle.
 		await tab.page.waitForLoadState('load', { timeout: 3_000 }).catch(() => undefined);
+		// Single-page apps fetch their content after `load` (else the model reads a spinner).
+		await tab.page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
 		tab.status = 'ready';
 	} catch (e) {
 		tab.status = 'failed';

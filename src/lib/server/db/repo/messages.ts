@@ -22,6 +22,8 @@ export interface MessageUsage {
 	contextTokens?: number | null;
 	/** The model's context window when the reply was generated. */
 	contextLength?: number | null;
+	/** Input tokens of the reply's final model call, the prompt `promptChars` describes. */
+	promptTokens?: number | null;
 	promptChars?: PromptCharBreakdown;
 }
 

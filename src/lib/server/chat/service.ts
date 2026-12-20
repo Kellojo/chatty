@@ -110,7 +110,12 @@ import { recordSkillInvocation } from '../db/repo/skill-invocations.js';
 import { resolveModel, ModelUnavailableError } from '../llm/registry.js';
 import { isRetryableModelError, resolveRefTargets } from '../llm/mapped.js';
 import { buildSystemPromptParts } from '../llm/systemPrompt.js';
-import { estimateMessagesChars, estimateToolChars } from '../llm/promptBreakdown.js';
+import { pruneBrowserSnapshots } from '../browser/history.js';
+import {
+	estimateMessagesChars,
+	estimateStepsChars,
+	estimateToolChars
+} from '../llm/promptBreakdown.js';
 import { withAnthropicPromptCache } from '../llm/promptCache.js';
 import { replayHistoryTools } from '../tools/replayTools.js';
 import { resolveSkill } from '../skills/scanner.js';
@@ -1463,7 +1468,11 @@ export async function runChatTurn(
 							assertModelAllowed(db, target, privacy);
 							const activeTools = toolSearch.activeTools();
 							const base = lastStep(options);
-							const messages = compactSteps ? await compactSteps.prepare(options) : undefined;
+							const pruned = pruneBrowserSnapshots(options.messages);
+							const compacted = compactSteps
+								? await compactSteps.prepare({ ...options, messages: pruned })
+								: undefined;
+							const messages = compacted ?? (pruned !== options.messages ? pruned : undefined);
 							return {
 								...base,
 								...(activeTools ? { activeTools } : {}),
@@ -1566,6 +1575,8 @@ export async function runChatTurn(
 					const finalUsage = (await result.finalStep).usage;
 					const contextTokens =
 						(finalUsage.inputTokens ?? 0) + (finalUsage.outputTokens ?? 0) || null;
+					// The final step's prompt also holds the reply's earlier steps (tool calls/results).
+					const earlierSteps = (await result.steps).slice(0, -1);
 					const contextLength = await effectiveContextLength(target).catch(() => null);
 					usageMeta = {
 						providerId: target.providerId,
@@ -1578,6 +1589,7 @@ export async function runChatTurn(
 						...turnTiming,
 						contextTokens,
 						contextLength,
+						promptTokens: finalUsage.inputTokens ?? null,
 						promptChars: {
 							system:
 								promptParts.base.length +
@@ -1586,7 +1598,7 @@ export async function runChatTurn(
 								promptParts.system.length,
 							skills: promptParts.skills.length,
 							tools: estimateToolChars(toolSearch.promptTools()) + toolsSection.length,
-							messages: estimateMessagesChars(history)
+							messages: estimateMessagesChars(history) + estimateStepsChars(earlierSteps)
 						}
 					};
 					writer.write({

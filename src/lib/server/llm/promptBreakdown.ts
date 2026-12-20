@@ -80,25 +80,39 @@ export function estimateToolTokens(tools: Record<string, Tool> | undefined | nul
  */
 export function estimateMessagesChars(messages: UIMessage[]): number {
 	let total = 0;
-	for (const message of messages) {
-		for (const part of message.parts) {
-			const p = part as {
-				type: string;
-				text?: unknown;
-				data?: unknown;
-				input?: unknown;
-				output?: unknown;
-			};
-			if (p.type === 'file') {
-				// attachments are billed as image/file tokens, not their raw bytes
-				total += FILE_PART_CHARS;
-				continue;
-			}
-			if (typeof p.text === 'string') total += p.text.length;
-			if (p.data !== undefined) total += safeJsonLength(p.data);
-			if (p.input !== undefined) total += safeJsonLength(p.input);
-			if (p.output !== undefined) total += safeJsonLength(p.output);
+	for (const message of messages) total += estimatePartsChars(message.parts);
+	return total;
+}
+
+/**
+ * Estimate the character cost of a reply's own steps (their text, tool calls
+ * and tool results), which later steps of the same reply see as messages.
+ */
+export function estimateStepsChars(steps: ReadonlyArray<{ content: readonly unknown[] }>): number {
+	let total = 0;
+	for (const step of steps) total += estimatePartsChars(step.content);
+	return total;
+}
+
+function estimatePartsChars(parts: readonly unknown[]): number {
+	let total = 0;
+	for (const part of parts) {
+		const p = part as {
+			type: string;
+			text?: unknown;
+			data?: unknown;
+			input?: unknown;
+			output?: unknown;
+		};
+		if (p.type === 'file') {
+			// attachments are billed as image/file tokens, not their raw bytes
+			total += FILE_PART_CHARS;
+			continue;
 		}
+		if (typeof p.text === 'string') total += p.text.length;
+		if (p.data !== undefined) total += safeJsonLength(p.data);
+		if (p.input !== undefined) total += safeJsonLength(p.input);
+		if (p.output !== undefined) total += safeJsonLength(p.output);
 	}
 	return total;
 }

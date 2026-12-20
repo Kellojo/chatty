@@ -29,12 +29,14 @@ import {
 	type BrowserSession
 } from '../../browser/sessions.js';
 import {
-	ACTION_SNAPSHOT_MAX_CHARS,
 	BOT_CHECK_NOTE,
 	checkWebUrl,
+	condenseSnapshot,
 	describeBrowserError,
+	diffSnapshots,
 	findInSnapshot,
 	isBotCheck,
+	PART_LEAD,
 	SNAPSHOT_MAX_CHARS,
 	trimSnapshot
 } from '../../browser/snapshot.js';
@@ -60,14 +62,11 @@ async function pageHeader(session: BrowserSession, tab: Tab): Promise<string> {
 	return `Page: ${title || '(untitled)'} — ${tab.page.url()}${where}`;
 }
 
-async function snapshotOf(
-	tab: Tab,
-	maxChars: number,
-	ref?: string,
-	depth?: number
-): Promise<string> {
-	return trimSnapshot(await pageSnapshot(tab.page, { ref, depth }), maxChars);
-}
+/**
+ * The last full snapshot the model got of each page, so an action can answer with
+ * only what changed (see diffSnapshots). Weak: closed pages drop out on their own.
+ */
+const lastSeen = new WeakMap<Tab['page'], { url: string; snapshot: string }>();
 
 /** Header and snapshot as the model sees them, with a note when the page is a bot check. */
 function pageText(header: string, snap: string): string {
@@ -75,17 +74,30 @@ function pageText(header: string, snap: string): string {
 	return isBotCheck(page) ? `${page}\n\n${BOT_CHECK_NOTE}` : page;
 }
 
-/** The page as the model sees it after a call: where it is, plus a snapshot. */
+/**
+ * The page as the model sees it after a call: where it is, plus a snapshot. With
+ * `changes`, an action on the same page answers with what it changed instead.
+ */
 async function pageResult(
 	session: BrowserSession,
 	tab: Tab,
 	lead: string,
-	maxChars: number
+	opts: { changes?: boolean; maxChars?: number } = {}
 ): Promise<CallToolResult> {
 	const header = await pageHeader(session, tab);
-	const snap = await snapshotOf(tab, maxChars).catch(
-		(e) => `[No snapshot: ${describeBrowserError(e)}]`
-	);
+	let snap: string;
+	try {
+		const raw = await pageSnapshot(tab.page);
+		const url = tab.page.url();
+		const before = lastSeen.get(tab.page);
+		lastSeen.set(tab.page, { url, snapshot: raw });
+		const diff = opts.changes && before?.url === url ? diffSnapshots(before.snapshot, raw) : null;
+		snap = diff
+			? trimSnapshot(diff, SNAPSHOT_MAX_CHARS)
+			: trimSnapshot(condenseSnapshot(raw), opts.maxChars ?? SNAPSHOT_MAX_CHARS);
+	} catch (e) {
+		snap = `[No snapshot: ${describeBrowserError(e)}]`;
+	}
 	return {
 		content: [{ type: 'text', text: `${lead}\n${pageText(header, snap)}` }],
 		structuredContent: { tabId: tab.id, url: tab.page.url() }
@@ -141,7 +153,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			return call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				await navigate(tab, href);
-				return pageResult(session, tab, 'Opened.', SNAPSHOT_MAX_CHARS);
+				return pageResult(session, tab, 'Opened.');
 			});
 		}
 	);
@@ -151,7 +163,8 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 		{
 			description:
 				'Accessibility snapshot of the current page (or of one element, by ref) with element refs. ' +
-				'Long pages are cut off: use browser_find, or pass a ref to expand one part.',
+				'The footer is collapsed and long pages are cut off: use browser_find, or pass a ref ' +
+				'to expand one part.',
 			inputSchema: {
 				ref: ref.optional(),
 				depth: z.number().int().min(1).max(50).optional().describe('Limit nesting depth')
@@ -160,10 +173,15 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 		async ({ ref: target, depth }, extra) =>
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
+				if (!target && !depth) return pageResult(session, tab, 'Snapshot.');
 				const header = await pageHeader(session, tab);
-				const snap = await snapshotOf(tab, SNAPSHOT_MAX_CHARS, target, depth);
+				const part = trimSnapshot(
+					await pageSnapshot(tab.page, { ref: target, depth }),
+					SNAPSHOT_MAX_CHARS
+				);
+				const what = target ? `${PART_LEAD} ${target}` : `${PART_LEAD}s down to depth ${depth}`;
 				return {
-					content: [{ type: 'text', text: pageText(header, snap) }],
+					content: [{ type: 'text', text: pageText(header, `${what}:\n${part}`) }],
 					structuredContent: { tabId: tab.id }
 				};
 			})
@@ -191,7 +209,9 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 	server.registerTool(
 		'browser_click',
 		{
-			description: 'Click an element by its ref.',
+			description:
+				'Click an element by its ref. Answers with what changed on the page, or with the new ' +
+				'page when the click navigated.',
 			inputSchema: {
 				ref,
 				double: z.boolean().optional().describe('Double-click'),
@@ -207,7 +227,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				await settle(tab);
 				// A click can open a tab; report the one now in front.
 				const current = await activeTab(session);
-				return pageResult(session, current, 'Clicked.', ACTION_SNAPSHOT_MAX_CHARS);
+				return pageResult(session, current, 'Clicked.', { changes: true });
 			})
 	);
 
@@ -231,12 +251,9 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 					await locator.press('Enter');
 					await settle(tab);
 				}
-				return pageResult(
-					session,
-					tab,
-					submit ? 'Typed and submitted.' : 'Typed.',
-					ACTION_SNAPSHOT_MAX_CHARS
-				);
+				return pageResult(session, tab, submit ? 'Typed and submitted.' : 'Typed.', {
+					changes: true
+				});
 			})
 	);
 
@@ -250,7 +267,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				await tab.page.getByRef(target).selectOption(values);
-				return pageResult(session, tab, 'Selected.', ACTION_SNAPSHOT_MAX_CHARS);
+				return pageResult(session, tab, 'Selected.', { changes: true });
 			})
 	);
 
@@ -266,7 +283,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				const tab = await activeTab(session);
 				await tab.page.keyboard.press(key);
 				await settle(tab);
-				return pageResult(session, tab, `Pressed ${key}.`, ACTION_SNAPSHOT_MAX_CHARS);
+				return pageResult(session, tab, `Pressed ${key}.`, { changes: true });
 			})
 	);
 
@@ -288,7 +305,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				} else {
 					await tab.page.waitForTimeout((seconds ?? 1) * 1000);
 				}
-				return pageResult(session, tab, 'Done waiting.', ACTION_SNAPSHOT_MAX_CHARS);
+				return pageResult(session, tab, 'Done waiting.', { changes: true });
 			});
 		}
 	);
@@ -300,12 +317,9 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				const went = await goBack(tab);
-				return pageResult(
-					session,
-					tab,
-					went ? 'Went back.' : 'There is no previous page.',
-					ACTION_SNAPSHOT_MAX_CHARS
-				);
+				return pageResult(session, tab, went ? 'Went back.' : 'There is no previous page.', {
+					changes: true
+				});
 			})
 	);
 
@@ -343,11 +357,11 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				if (action === 'new') {
 					const tab = await newTab(session);
 					if (href) await navigate(tab, href);
-					return pageResult(session, tab, 'Opened a new tab.', href ? SNAPSHOT_MAX_CHARS : 500);
+					return pageResult(session, tab, 'Opened a new tab.', href ? {} : { maxChars: 500 });
 				}
 				if (action === 'select') {
 					const tab = selectTab(session, byIndex().id);
-					return pageResult(session, tab, 'Switched tab.', SNAPSHOT_MAX_CHARS);
+					return pageResult(session, tab, 'Switched tab.');
 				}
 				if (action === 'close') {
 					await byIndex().page.close();

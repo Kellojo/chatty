@@ -19,11 +19,13 @@
 		color: string;
 		/** Fraction of the accounted-for prompt, 0..1. */
 		fraction: number;
-		/** Approximate input tokens; sums exactly to `inputTokens`. */
+		/** Approximate tokens; sums exactly to the final call's prompt (`promptTokens`). */
 		tokens: number | null;
 	}
 
-	// Relative share of each prompt contributor (rough, character-based estimate).
+	// Relative share of each contributor to the final model call's prompt (rough,
+	// character-based estimate). Token counts split that one prompt, never the
+	// input summed over every call: older rows without `promptTokens` show shares only.
 	const shares = $derived.by((): PromptShare[] | null => {
 		const chars = usage.promptChars;
 		if (!chars) return null;
@@ -39,7 +41,7 @@
 			.sort((a, b) => b.fraction - a.fraction);
 		const tokens = splitTokens(
 			list.map((s) => s.fraction),
-			usage.inputTokens
+			usage.promptTokens ?? null
 		);
 		return list.map((s, i) => ({ ...s, tokens: tokens?.[i] ?? null }));
 	});
@@ -189,7 +191,12 @@
 
 			{#if shares}
 				<div class="mt-3 border-t border-border/60 pt-3">
-					<h4 class="text-xs font-medium text-muted-foreground">Input breakdown (approx.)</h4>
+					<h4
+						class="text-xs font-medium text-muted-foreground"
+						title="What the reply's last model call was sent. Input above sums every call, so it counts the same prompt again for each step."
+					>
+						Last call's prompt (approx.)
+					</h4>
 					<div
 						class="mt-2 flex h-2 w-full gap-0.5 overflow-hidden rounded-full"
 						role="img"
