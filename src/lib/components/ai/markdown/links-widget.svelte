@@ -208,33 +208,42 @@
 	<!--
 		A quiet footnote line under the answer, not a card: the inline [1], [2] citations already
 		tie claims to sources, so this only names the sites. Page titles are in the tooltip and the
-		links' accessible names.
+		links' accessible names. On phones the heading sits above the list and each source is a
+		pill with a 32px tap target, so wrapped rows line up instead of hanging under the label.
 	-->
 	<section
-		class="mt-4 mb-1 flex items-start gap-3 border-t border-border/50 pt-2.5 text-xs leading-5 text-muted-foreground"
+		class="mt-4 mb-1 flex flex-col gap-2.5 border-t border-border/50 pt-2.5 text-xs leading-5 text-muted-foreground sm:flex-row sm:items-start sm:gap-3"
 		aria-labelledby="{uid}-h"
 	>
-		<h3 id="{uid}-h" class="shrink-0 font-medium text-foreground/80">
+		<h3
+			id="{uid}-h"
+			class="shrink-0 font-medium text-foreground/80 max-sm:text-[11px] max-sm:font-semibold max-sm:tracking-wider max-sm:text-muted-foreground max-sm:uppercase"
+		>
 			{data?.title ?? 'Sources'}
 		</h3>
 		{#if !data}
-			<div class="flex flex-wrap gap-x-3 gap-y-1" role="status" aria-busy="true">
+			<div class="flex flex-wrap gap-2 sm:gap-x-3 sm:gap-y-1" role="status" aria-busy="true">
 				<span class="sr-only">Gathering sources…</span>
 				{#each { length: pendingRows }, i (i)}
-					<span class="flex h-5 items-center gap-1.5" aria-hidden="true">
+					<span
+						class="flex h-8 items-center gap-1.5 max-sm:rounded-full max-sm:border max-sm:border-border max-sm:bg-muted max-sm:px-3 sm:h-5 dark:max-sm:bg-muted/70"
+						aria-hidden="true"
+					>
 						<span
 							class="size-4 animate-pulse rounded-[4px] bg-muted-foreground/15 motion-reduce:animate-none dark:bg-muted-foreground/30"
 						></span>
 						<span
-							class="h-2 w-16 animate-pulse rounded-full bg-muted-foreground/15 motion-reduce:animate-none dark:bg-muted-foreground/30"
+							class="h-2 {['w-12', 'w-16', 'w-10'][
+								i % 3
+							]} animate-pulse rounded-full bg-muted-foreground/15 motion-reduce:animate-none sm:w-16 dark:bg-muted-foreground/30"
 						></span>
 					</span>
 				{/each}
 			</div>
 		{:else}
-			<ol class="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+			<ol class="flex min-w-0 flex-wrap gap-2 sm:gap-x-3 sm:gap-y-1">
 				{#each numbered as { source, n }, i (source.url)}
-					<li class="min-w-0">
+					<li class="max-w-full min-w-0">
 						<!-- eslint-disable svelte/no-navigation-without-resolve -- external source URLs -->
 						<a
 							href={source.url}
@@ -243,14 +252,14 @@
 							title="{source.title} — {source.host}"
 							aria-label={linkLabel(source, n)}
 							aria-describedby={source.description ? `${uid}-d${i}` : undefined}
-							class="group/link -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+							class="group/link flex h-8 min-w-0 touch-manipulation items-center gap-1.5 rounded-full border border-border bg-muted px-3 text-[13px] text-foreground/85 transition outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.97] active:bg-foreground/10 motion-reduce:transition-none sm:-mx-1 sm:h-5 sm:rounded-md sm:border-0 sm:bg-transparent sm:px-1 sm:text-xs sm:text-muted-foreground sm:hover:bg-muted/60 sm:active:scale-100 dark:bg-muted/70 sm:dark:bg-transparent"
 							onclick={(e) => intercept(e, source.url)}
 							onauxclick={(e) => intercept(e, source.url)}
 						>
-							<span class="tabular-nums" aria-hidden="true">{n}</span>
+							<span class="text-muted-foreground tabular-nums" aria-hidden="true">{n}</span>
 							{@render favicon(source)}
 							<span
-								class="max-w-48 truncate decoration-foreground/30 underline-offset-2 group-hover/link:underline"
+								class="max-w-32 truncate decoration-foreground/30 underline-offset-2 group-hover/link:underline sm:max-w-48"
 								>{source.site}</span
 							>
 						</a>
@@ -261,7 +270,11 @@
 					</li>
 				{/each}
 				{#if data.links.length < data.total}
-					<li class="text-muted-foreground/70">+{data.total - data.links.length} more</li>
+					<li
+						class="flex h-8 items-center rounded-full border border-dashed border-border px-3 text-[13px] text-muted-foreground sm:h-5 sm:rounded-none sm:border-0 sm:px-0 sm:text-xs sm:text-muted-foreground/70"
+					>
+						+{data.total - data.links.length} more<span class="sr-only"> sources not shown</span>
+					</li>
 				{/if}
 			</ol>
 		{/if}
