@@ -478,3 +478,111 @@ describe('memorySnippet', () => {
 		expect(long.endsWith('…')).toBe(true);
 	});
 });
+
+describe('remember_preference', () => {
+	const ctxFor = (userId: string) => ({ ...userCtx, userId });
+	const seedUser = (userId: string) =>
+		getDb()
+			.prepare(
+				`INSERT OR IGNORE INTO "user" (id, email, name, "emailVerified", "createdAt", "updatedAt", role)
+				 VALUES (?, ?, 'P', 0, 0, 0, 'user')`
+			)
+			.run(userId, `${userId}@x.y`);
+	async function body(userId: string): Promise<string> {
+		const read = await callTool(ctxFor(userId), 'read_concept', { path: 'user/preferences.md' });
+		return (JSON.parse(resultText(read)) as { body: string }).body.trim();
+	}
+
+	it('creates the note, then adds lines and skips one already saved', async () => {
+		const first = await callTool(ctxFor('pref1'), 'remember_preference', {
+			preference: 'Use metric units.'
+		});
+		expect(isError(first)).toBe(false);
+		expect(widgetItem(first)).toMatchObject({
+			action: 'created',
+			path: 'user/preferences.md',
+			snippet: 'Use metric units.'
+		});
+		const second = await callTool(ctxFor('pref1'), 'remember_preference', {
+			preference: '- No   emojis'
+		});
+		expect(widgetItem(second)).toMatchObject({ action: 'updated', snippet: 'No emojis' });
+		const again = await callTool(ctxFor('pref1'), 'remember_preference', {
+			preference: 'use metric units'
+		});
+		expect(resultText(again)).toContain('already saved');
+		expect(await body('pref1')).toBe('- Use metric units.\n- No emojis');
+	});
+
+	it('replaces the one line it names, in place', async () => {
+		await callTool(ctxFor('pref2'), 'remember_preference', { preference: 'Use imperial units.' });
+		await callTool(ctxFor('pref2'), 'remember_preference', { preference: 'No emojis.' });
+		const swapped = await callTool(ctxFor('pref2'), 'remember_preference', {
+			preference: 'Use metric units.',
+			replaces: 'IMPERIAL'
+		});
+		expect(isError(swapped)).toBe(false);
+		expect(await body('pref2')).toBe('- Use metric units.\n- No emojis.');
+
+		const missing = await callTool(ctxFor('pref2'), 'remember_preference', {
+			preference: 'Short answers.',
+			replaces: 'verbose'
+		});
+		expect(isError(missing)).toBe(true);
+		expect(resultText(missing)).toContain('no saved line contains');
+	});
+
+	it('refuses when the note would outgrow what chats get', async () => {
+		// Seven lines of ~193 characters: about 1,350 of the 1,500.
+		for (let i = 0; i < 7; i++) {
+			await callTool(ctxFor('pref3'), 'remember_preference', {
+				preference: `Preference number ${i} ${'x'.repeat(170)}`
+			});
+		}
+		const full = await callTool(ctxFor('pref3'), 'remember_preference', {
+			preference: `One more ${'y'.repeat(170)}`
+		});
+		expect(isError(full)).toBe(true);
+		expect(resultText(full)).toContain('note is full');
+		expect((await body('pref3')).length).toBeLessThanOrEqual(1500);
+	});
+
+	it('leaves a private note alone', async () => {
+		await callTool(ctxFor('pref4'), 'remember_preference', { preference: 'No emojis.' });
+		const { setConceptPathsPrivate } = await import('../../memory/bundle.js');
+		seedUser('pref4');
+		await setConceptPathsPrivate(getDb(), 'user', 'pref4', ['user/preferences.md'], true, {
+			author: 'user:pref4',
+			userId: 'pref4'
+		});
+		const res = await callTool(ctxFor('pref4'), 'remember_preference', {
+			preference: 'Short answers.'
+		});
+		expect(isError(res)).toBe(true);
+		expect(resultText(res)).toContain("can't be changed from this chat");
+	});
+
+	it('refuses under strict memory privacy and in private chats', async () => {
+		const db = getDb();
+		const { setUserSetting } = await import('../../db/repo/user-settings.js');
+		const { createConversation } = await import('../../db/repo/conversations.js');
+		seedUser('pref5');
+		setUserSetting(db, 'pref5', 'strictMemoryPrivacy', true);
+		const strict = await callTool(ctxFor('pref5'), 'remember_preference', {
+			preference: 'No emojis.'
+		});
+		expect(isError(strict)).toBe(true);
+
+		seedUser('pref6');
+		const chat = createConversation(db, 'pref6', { private: true });
+		const res = await callTool(
+			{ ...ctxFor('pref6'), conversationId: chat.id } as Ctx,
+			'remember_preference',
+			{
+				preference: 'No emojis.'
+			}
+		);
+		expect(isError(res)).toBe(true);
+		expect(resultText(res)).toContain('this chat is private');
+	});
+});

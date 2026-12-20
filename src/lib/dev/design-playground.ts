@@ -481,7 +481,12 @@ export const BUILTIN_TOOL_EXAMPLES: Record<string, ReturnType<typeof mcp>[]> = {
 			{ path: 'projects/playground.md', body: 'Seeded conversation covering every widget.' },
 			'updated projects/playground.md'
 		),
-		mcp('delete_concept', { path: 'scratch.md' }, 'deleted scratch.md')
+		mcp('delete_concept', { path: 'scratch.md' }, 'deleted scratch.md'),
+		mcp(
+			'remember_preference',
+			{ preference: 'Use metric units.', replaces: 'imperial' },
+			'updated user/preferences.md'
+		)
 	],
 	agents: [
 		mcp('list_agents', {}, [

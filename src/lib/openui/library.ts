@@ -358,7 +358,8 @@ const GATED: Record<string, (toolNames: ReadonlySet<string>) => boolean> = {
 	Weather: (names) => names.has('get_weather'),
 	Clock: (names) => some(names, 'now', 'convert'),
 	Calc: (names) => some(names, 'calculate', 'statistics', 'convert_units'),
-	Memory: (names) => some(names, 'create_concept', 'update_concept', 'delete_concept'),
+	Memory: (names) =>
+		some(names, 'create_concept', 'update_concept', 'delete_concept', 'remember_preference'),
 	Agent: (names) => some(names, 'create_agent', 'get_agent', 'update_agent'),
 	Chats: (names) => names.has('search_chats'),
 	Links: (names) => some(names, 'web_search', 'fetch'),

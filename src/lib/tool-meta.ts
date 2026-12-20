@@ -135,6 +135,12 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	create_concept: { label: 'Save memory', server: 'memory', kind: 'memory', detail: 'path' },
 	update_concept: { label: 'Update memory', server: 'memory', kind: 'memory', detail: 'path' },
 	delete_concept: { label: 'Delete memory', server: 'memory', kind: 'memory', detail: 'path' },
+	remember_preference: {
+		label: 'Remember preference',
+		server: 'memory',
+		kind: 'memory',
+		detail: 'preference'
+	},
 	list_agents: { label: 'List agents', server: 'agents', kind: 'agent' },
 	get_agent: { label: 'Get agent', server: 'agents', kind: 'agent', detail: 'agentId' },
 	create_agent: { label: 'Create agent', server: 'agents', kind: 'agent', detail: 'name' },

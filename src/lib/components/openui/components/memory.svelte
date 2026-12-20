@@ -6,7 +6,12 @@
 
 	let { props, node }: OpenUIComponentProps<{ items?: unknown }> = $props();
 
-	const MEMORY_WRITES = ['create_concept', 'update_concept', 'delete_concept'];
+	const MEMORY_WRITES = [
+		'create_concept',
+		'update_concept',
+		'delete_concept',
+		'remember_preference'
+	];
 
 	const runtime = getOpenUIRuntime();
 	const results = getToolResultsContext();

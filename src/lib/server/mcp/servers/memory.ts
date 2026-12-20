@@ -32,6 +32,10 @@ import {
 	normalizeConceptPath,
 	type MemoryScope
 } from '../../memory/paths.js';
+import {
+	PREFERENCES_CONCEPT_PATH,
+	PREFERENCES_PROMPT_MAX_CHARS
+} from '../../memory/preferencesPrompt.js';
 import { commonWords, sharesSubject, subjectWords } from '../../memory/similar.js';
 import {
 	classifySensitive,
@@ -165,6 +169,11 @@ function written(
 const FENCE_HINT =
 	'To show what was remembered, end your reply with ```openui `root = Col([Memory()])` (all memory writes this turn).';
 const SAME_ITEM = 'Returns a Memory card item (see create_concept).';
+/** One preference line (remember_preference): a short sentence. */
+const MAX_PREFERENCE_CHARS = 200;
+/** Said whenever the caller can't use the preferences note, whatever the reason. */
+const NO_PREFERENCES =
+	"the preferences note can't be changed from this chat. Tell the user to add this to their response instructions (Settings → Conversation) instead.";
 const pathSchema = z
 	.string()
 	.describe('Concept path, e.g. "people/john.md" (".md" is appended automatically if missing)');
@@ -564,6 +573,126 @@ export function createMemoryServer(ctx: CallerContext): McpServer {
 					(privacy.privateReview
 						? 'Private, flagged for review: no personal details found'
 						: undefined)
+			);
+		}
+	);
+
+	server.registerTool(
+		'remember_preference',
+		{
+			description: `Save a lasting preference about how the user wants to be helped across all topics (e.g. "Use metric units.", "No emojis.") to their preferences note. Chats get that note in their prompt, so it applies from the next message on. Use it when the user states such a preference or asks you to remember one, without asking first. Not for facts about a project or topic, one-off requests or personal details: use create_concept/update_concept for those. When it contradicts a line already saved, pass replaces. ${SAME_ITEM}`,
+			inputSchema: {
+				preference: z
+					.string()
+					.describe('One short sentence in the user\'s terms, e.g. "Use metric units."'),
+				replaces: z
+					.string()
+					.optional()
+					.describe(
+						'A distinctive part of the saved line this preference makes outdated, e.g. "imperial"'
+					)
+			}
+		},
+		async ({ preference, replaces }) => {
+			const line = preference
+				.replace(/^\s*[-*]\s+/, '')
+				.replace(/\s+/g, ' ')
+				.trim();
+			if (!line) return err('preference must not be empty');
+			if (line.length > MAX_PREFERENCE_CHARS) {
+				return err(
+					`preference is too long (max ${MAX_PREFERENCE_CHARS} characters): one short sentence`
+				);
+			}
+			const view = memoryView(ctx);
+			if (view === 'none' || view === 'private') return err(NO_PREFERENCES);
+			// Everything a private chat writes is private, and a private note never
+			// reaches chats: the shared preferences note stays public.
+			if (writesPrivate(view)) {
+				return err(
+					"this chat is private, so what it saves is private too, and a private preferences note isn't added to chats. Tell the user to add it to their response instructions (Settings → Conversation) instead."
+				);
+			}
+			const existing = await readConcept('user', ctx.userId, PREFERENCES_CONCEPT_PATH);
+			if (existing && !canSee(view, existing)) return err(NO_PREFERENCES);
+			// Says only that it is private, never what it holds: nothing to taint.
+			if (existing && isPrivate(existing)) {
+				return err(
+					"the user's preferences note is private, so it isn't added to chats. Tell the user to make it public in Memory, or to add this to their response instructions (Settings → Conversation)."
+				);
+			}
+
+			const lines = existing ? existing.body.trim().split('\n') : [];
+			let at = lines.length;
+			if (replaces?.trim()) {
+				const needle = replaces.trim().toLowerCase();
+				const matches = lines.flatMap((l, i) => (l.toLowerCase().includes(needle) ? [i] : []));
+				if (matches.length !== 1) {
+					return err(
+						`${matches.length === 0 ? 'no saved line contains' : 'several saved lines contain'} "${replaces.trim()}"; read_concept ${PREFERENCES_CONCEPT_PATH} to see them`
+					);
+				}
+				[at] = matches;
+				lines.splice(at, 1);
+			}
+			const same = (l: string) =>
+				l
+					.replace(/^\s*[-*]\s+/, '')
+					.replace(/[.!\s]+$/, '')
+					.trim()
+					.toLowerCase();
+			if (!replaces && lines.some((l) => same(l) === same(line))) {
+				return text(`already saved in ${PREFERENCES_CONCEPT_PATH}`);
+			}
+			lines.splice(at, 0, `- ${line}`);
+			const body = lines.join('\n').trim();
+			if (body.length > PREFERENCES_PROMPT_MAX_CHARS) {
+				return err(
+					`the preferences note is full: chats get its first ${PREFERENCES_PROMPT_MAX_CHARS.toLocaleString('en-US')} characters. Pass replaces to swap out an outdated line, or tell the user to tidy it in Memory.`
+				);
+			}
+
+			const fields = {
+				title: existing?.frontmatter.title ?? 'Preferences',
+				type: existing?.frontmatter.type ?? 'preference',
+				description:
+					existing?.frontmatter.description ??
+					'How the user wants to be helped, across all subjects.',
+				tags: existing?.frontmatter.tags ?? ['preferences']
+			};
+			const { update: privacy, checked } = await privacyFor(view, existing, { ...fields, body });
+			if (privacy.private === true) {
+				const reason = privacy.privateReason ? ` (${privacy.privateReason.toLowerCase()})` : '';
+				return err(
+					`refused: this holds personal details${reason}, which would make the preferences note private and keep it out of chats. Save it to user/profile.md with update_concept instead.`
+				);
+			}
+			// Written from the note as read: a change meanwhile means read it again.
+			const guard: ConceptWriteGuard = (current) =>
+				(current?.body ?? null) === (existing?.body ?? null) &&
+				Boolean(current?.frontmatter.private) === false
+					? null
+					: 'the preferences note changed meanwhile; try again';
+			try {
+				const saved = await writeConcept(
+					getDb(),
+					'user',
+					ctx.userId,
+					PREFERENCES_CONCEPT_PATH,
+					{ frontmatter: { ...fields, ...privacy }, body },
+					audit(),
+					guard
+				);
+				if (checked) recordPrivacyCheck(getDb(), saved, ctx.userId);
+			} catch (e) {
+				return err(e instanceof Error ? e.message : String(e));
+			}
+			return written(
+				existing ? 'updated' : 'created',
+				PREFERENCES_CONCEPT_PATH,
+				'user',
+				fields.title,
+				line
 			);
 		}
 	);

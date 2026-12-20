@@ -153,7 +153,7 @@
 
 <SettingsSection
 	title="Learned preferences"
-	description="How you like to be helped, as memory learned it from your chats. Added to every chat that uses memory; your instructions above win when they disagree."
+	description="How you like to be helped, as memory learned it from your chats or saved it when you asked. Added to every chat that uses memory; your instructions above win when they disagree."
 >
 	<SettingsRow
 		label="Add learned preferences to chats"

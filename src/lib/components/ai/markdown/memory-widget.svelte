@@ -11,7 +11,7 @@
 
 	/**
 	 * A ```memory fence: a quiet receipt for long-term memory writes
-	 * (create_concept / update_concept / delete_concept), so the user sees
+	 * (create_concept / update_concept / delete_concept / remember_preference), so the user sees
 	 * what the assistant remembered. One card can carry several writes.
 	 */
 	type Action = 'created' | 'updated' | 'deleted';
