@@ -16,7 +16,7 @@
 
 <div class="flex flex-col bg-background" style="height: {height}px">
 	<div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
-		<div class="mx-auto w-full max-w-6xl p-4 *:max-w-4xl md:p-6">
+		<div class="page-column">
 			<div class="flex flex-col gap-6">
 				<Form {...props} />
 			</div>

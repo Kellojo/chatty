@@ -153,7 +153,6 @@
 
 /* The column of every page beside the rail that isn't a chat (Agents, Memory, Skills,
    Usage, Settings…): one width and padding, so the left edge never moves between them.
-   Narrower content (forms, detail pages) caps an inner wrapper at max-w-4xl, left-aligned.
    Not centred on the viewport like chats: those pages never have the Inbox panel. */
 @utility page-column {
 	@apply mx-auto w-full max-w-6xl p-4 md:p-6;

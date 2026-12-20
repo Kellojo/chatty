@@ -15,7 +15,7 @@
 
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
 	<div class="page-column">
-		<div class="flex w-full max-w-4xl flex-col gap-6">
+		<div class="flex w-full flex-col gap-6">
 			<AgentHeader agent={data.agent} active="setup" timeFormat={data.timeFormat} />
 			{#if builtin}
 				<!-- The header's Built-in badge names it; this says what that means here. -->

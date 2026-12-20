@@ -20,12 +20,12 @@
 
 <div
 	class="flex flex-col items-center gap-3 px-6 text-center {compact
-		? 'py-4 sm:flex-row sm:gap-4 sm:px-4 sm:text-left'
+		? 'py-4 sm:flex-row sm:gap-3 sm:text-left'
 		: 'py-10'}"
 >
 	<div
 		class="flex shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground {compact
-			? 'size-9'
+			? 'size-8 rounded-lg'
 			: 'size-10'}"
 	>
 		<Icon class={compact ? 'size-4' : 'size-5'} />

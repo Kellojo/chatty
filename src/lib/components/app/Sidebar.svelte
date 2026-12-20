@@ -1548,7 +1548,7 @@
 			class="mb-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			title="Chatty v{version} · GitHub repository"
 		>
-			{@render brandMark('size-6')}
+			{@render brandMark('size-5')}
 			<span class="sr-only">Chatty v{version} on GitHub</span>
 		</a>
 		<!-- All chats, the new one included: a new chat starts from the Inbox panel's header. -->
