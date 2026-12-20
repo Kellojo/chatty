@@ -32,6 +32,13 @@ const { setSetting } = await import('../db/repo/settings.js');
 const { classifySensitive, CHAT_PROFILE } = await import('./classify.js');
 const { seedPrivacyFixture, setRole } = await import('./fixtures.js');
 const presidio = await import('./presidio.js');
+const { createConversation } = await import('../db/repo/conversations.js');
+const { createMessage } = await import('../db/repo/messages.js');
+const { setPrivateDataEnabled } = await import('./feature.js');
+const { BREAKER_FAILURES, BREAKER_WINDOW_MS, chatCheckStatus, checkChatText, resetChatChecks } =
+	await import('./chat-check.js');
+const { sweepMemoryPrivacy } = await import('./sweep.js');
+const { readConcept, writeConcept } = await import('../memory/bundle.js');
 
 const BASE = 'http://presidio:3000';
 
@@ -75,10 +82,13 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
 	return new Response('not found', { status: 404 });
 }) as unknown as typeof fetch;
 
+let fx: ReturnType<typeof seedPrivacyFixture>;
 beforeEach(() => {
 	closeDb();
-	setRole(getDb(), 'decisions', seedPrivacyFixture(getDb()).trusted);
+	fx = seedPrivacyFixture(getDb());
+	setRole(getDb(), 'decisions', fx.trusted);
 	presidio.resetPresidioCache();
+	resetChatChecks();
 	vi.mocked(fakeFetch).mockClear();
 	decisions.yes = [];
 	decisions.failing = false;
@@ -91,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 describe('Presidio setup', () => {
@@ -221,5 +232,108 @@ describe('classifySensitive with Presidio', () => {
 		expect(await classifySensitive(db, 'I owe my brother 3,500 EUR', CHAT_PROFILE)).toEqual([
 			'money'
 		]);
+	});
+});
+
+describe('degraded checks: Presidio alone', () => {
+	const MAIL = 'Mail me at jana@gmail.com';
+
+	function publicChat(text: string) {
+		const db = getDb();
+		setPrivateDataEnabled(db, true);
+		const c = createConversation(db, fx.userId, { title: '', ...fx.untrusted, private: false });
+		const m = createMessage(db, {
+			conversationId: c.id,
+			role: 'user',
+			parts: [{ type: 'text', text }]
+		});
+		return { id: c.id, messageId: m.id };
+	}
+
+	const check = (chat: { id: string; messageId: string }, text: string) =>
+		checkChatText(getDb(), fx.userId, chat.id, {
+			messageId: chat.messageId,
+			text,
+			kind: 'message'
+		});
+
+	const isPrivate = (id: string) =>
+		(
+			getDb().prepare('SELECT private FROM conversations WHERE id = ?').get(id) as {
+				private: number;
+			}
+		).private === 1;
+
+	it('checks a chat without a trusted Decisions model', async () => {
+		const db = getDb();
+		setRole(db, 'decisions', fx.untrusted);
+		setSetting(db, 'privacy.presidio.url', BASE);
+		fake.hits = [{ entity: 'EMAIL_ADDRESS', value: 'jana@gmail.com' }];
+		const chat = publicChat(MAIL);
+		expect(await check(chat, MAIL)).toMatchObject({
+			labels: ['contact details'],
+			promoted: true
+		});
+		expect(isPrivate(chat.id)).toBe(true);
+	});
+
+	it('leaves a chat alone when Presidio finds nothing, and records nothing', async () => {
+		const db = getDb();
+		setRole(db, 'decisions', fx.untrusted);
+		setSetting(db, 'privacy.presidio.url', BASE);
+		const chat = publicChat('Plan a trip to Lisbon');
+		expect((await check(chat, 'Plan a trip to Lisbon')).labels).toBeNull();
+		expect(isPrivate(chat.id)).toBe(false);
+		expect(db.prepare('SELECT COUNT(*) AS n FROM message_privacy_checks').get()).toEqual({ n: 0 });
+	});
+
+	it('skips the chat check without a model or Presidio', async () => {
+		setRole(getDb(), 'decisions', fx.untrusted);
+		const chat = publicChat(MAIL);
+		expect((await check(chat, MAIL)).labels).toBeNull();
+		expect(fakeFetch).not.toHaveBeenCalled();
+	});
+
+	it('checks a chat while model checks are paused', async () => {
+		const db = getDb();
+		decisions.failing = true;
+		let now = Date.now();
+		vi.spyOn(Date, 'now').mockImplementation(() => now);
+		for (let i = 0; i < BREAKER_FAILURES; i++) {
+			now += BREAKER_WINDOW_MS + 1;
+			await check(publicChat('Plan a trip'), 'Plan a trip');
+		}
+		expect(chatCheckStatus().pausedUntil).not.toBeNull();
+
+		setSetting(db, 'privacy.presidio.url', BASE);
+		fake.hits = [{ entity: 'EMAIL_ADDRESS', value: 'jana@gmail.com' }];
+		const chat = publicChat(MAIL);
+		expect(await check(chat, MAIL)).toMatchObject({ promoted: true });
+		expect(isPrivate(chat.id)).toBe(true);
+		expect(chatCheckStatus().pausedUntil).not.toBeNull();
+	});
+
+	it('sweeps memory without a trusted Decisions model, marking only hits', async () => {
+		const db = getDb();
+		setRole(db, 'decisions', fx.untrusted);
+		setSetting(db, 'privacy.presidio.url', BASE);
+		fake.hits = [{ entity: 'EMAIL_ADDRESS', value: 'jana@gmail.com' }];
+		const save = (p: string, body: string) =>
+			writeConcept(
+				db,
+				'user',
+				fx.userId,
+				p,
+				{ frontmatter: { title: p }, body },
+				{ author: 't', userId: fx.userId }
+			);
+		for (const p of ['a', 'b', 'c', 'd']) await save(p, 'Likes hiking');
+		await save('mail', MAIL);
+
+		const res = await sweepMemoryPrivacy(db, 'user', fx.userId);
+		expect(res.marked).toEqual(['mail.md']);
+		expect((await readConcept('user', fx.userId, 'mail'))?.frontmatter.private).toBe(true);
+		expect((await readConcept('user', fx.userId, 'a'))?.frontmatter.private).toBeUndefined();
+		expect(db.prepare('SELECT COUNT(*) AS n FROM memory_privacy_checks').get()).toEqual({ n: 0 });
 	});
 });

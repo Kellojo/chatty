@@ -18,6 +18,7 @@ import {
 } from '../memory/bundle.js';
 import { ftsScope, type MemoryScope } from '../memory/paths.js';
 import { canClassify, classifySensitive, MEMORY_PROFILE, reviewUpdate } from './classify.js';
+import { detectWithPresidio, getPresidioUrl } from './presidio.js';
 
 const log = createLogger('privacy');
 
@@ -63,9 +64,13 @@ export interface SweepResult {
 
 /**
  * Checks up to `limit` public notes in one bundle that weren't checked in
- * their current form, and marks private the ones the classifier flags. Does
- * nothing without a trusted Decisions model. A failed check leaves the note
- * unrecorded, so the next run tries it again.
+ * their current form, and marks private the ones the classifier flags. A
+ * failed check leaves the note unrecorded, so the next run tries it again.
+ *
+ * Without a trusted Decisions model it falls back to Presidio alone, when set
+ * up (and does nothing otherwise). Then only public notes are checked, only
+ * hits act, and nothing is recorded: finding nothing proves nothing, and
+ * the full check reviews these notes (and the reasons given) once a model is back.
  */
 export async function sweepMemoryPrivacy(
 	db: Db,
@@ -75,7 +80,8 @@ export async function sweepMemoryPrivacy(
 ): Promise<SweepResult> {
 	const result: SweepResult = { checked: 0, marked: [], flagged: [] };
 	let failures = 0;
-	if (!canClassify(db)) return result;
+	const degraded = !canClassify(db);
+	if (degraded && !getPresidioUrl(db)) return result;
 	const key = ftsScope(scope, userId);
 	const lastHash = db.prepare(
 		'SELECT content_hash FROM memory_privacy_checks WHERE scope = ? AND path = ?'
@@ -91,18 +97,21 @@ export async function sweepMemoryPrivacy(
 		// need to be). Notes a person or a private chat made private are theirs.
 		if (!concept) continue;
 		const fm = concept.frontmatter;
-		if (fm.private && !fm.privateReason) continue;
+		if (fm.private && (degraded || !fm.privateReason)) continue;
 		const text = checkedText(concept);
 		const hash = hashOf(text);
 		const last = lastHash.get(key, concept.path) as { content_hash: string } | undefined;
 		if (last?.content_hash === hash) continue;
 		result.checked++;
-		const labels = await classifySensitive(db, text, MEMORY_PROFILE, { userId, source: 'agent' });
+		const labels = degraded
+			? await presidioLabels(db, text)
+			: await classifySensitive(db, text, MEMORY_PROFILE, { userId, source: 'agent' });
 		if (labels === null) {
 			// One note the model can't answer for mustn't hold up the rest; a model
 			// that is down or no longer trusted stops the run (the rest waits).
 			failures++;
-			if (!canClassify(db) || failures >= MAX_CONSECUTIVE_FAILURES) {
+			const modelChanged = canClassify(db) === degraded;
+			if (modelChanged || failures >= MAX_CONSECUTIVE_FAILURES) {
 				log.warn('Memory privacy sweep stopped: checks failed', {
 					scope: key,
 					checked: result.checked
@@ -112,6 +121,7 @@ export async function sweepMemoryPrivacy(
 			continue;
 		}
 		failures = 0;
+		if (degraded && labels.length === 0) continue;
 		const update = reviewUpdate(fm, labels);
 		if (update) {
 			const written = await writeConcept(
@@ -140,7 +150,7 @@ export async function sweepMemoryPrivacy(
 			if (!fm.private) result.marked.push(concept.path);
 			else if (update.privateReview) result.flagged.push(concept.path);
 		}
-		record.run(key, concept.path, hash, Date.now());
+		if (!degraded) record.run(key, concept.path, hash, Date.now());
 	}
 	if (result.checked > 0) {
 		log.info('Memory privacy sweep', {
@@ -151,6 +161,13 @@ export async function sweepMemoryPrivacy(
 		});
 	}
 	return result;
+}
+
+/** Presidio's hits among the memory labels, [] for none, null when it didn't answer. */
+async function presidioLabels(db: Db, text: string): Promise<string[] | null> {
+	const found = await detectWithPresidio(db, text.trim());
+	if (found === null) return null;
+	return MEMORY_PROFILE.questions.filter((q) => found.includes(q.label)).map((q) => q.label);
 }
 
 /**

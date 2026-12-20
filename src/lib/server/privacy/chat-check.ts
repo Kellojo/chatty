@@ -14,6 +14,10 @@
  * - A chat a person made public after it was marked (private_dismissed_at) is
  *   left alone, as are coding chats, which can never be private.
  * - Each checked text is recorded with its hash, so it is checked once.
+ * - Degraded (no trusted Decisions model, or checks paused): with Presidio set
+ *   up, the text is still checked by Presidio alone. Its hits make the chat
+ *   private; finding nothing proves nothing, so that result isn't recorded
+ *   and the chat hears only what it would without Presidio.
  *
  * Every check that runs tells the chat as it goes (`conversation.privacy_check`
  * events: checking → clear | private | failed, with `late` in between when it
@@ -42,6 +46,7 @@ import {
 } from './classify.js';
 import { chatCheckTimeoutMs, isChatDetectionEnabled, isPrivateDataEnabled } from './feature.js';
 import { clearInFlightChecks, markCheckDone, markCheckRunning } from './in-flight.js';
+import { detectWithPresidio, getPresidioUrl } from './presidio.js';
 
 const log = createLogger('privacy');
 
@@ -291,7 +296,7 @@ function skipReason(db: Db, conversationId: string): string | null {
 	if (row.private === 1) return 'private';
 	if (row.private_dismissed_at !== null) return 'dismissed';
 	if (getCodingConversation(db, conversationId)) return 'coding';
-	if (!canClassify(db)) return 'no trusted Decisions model';
+	if (!canClassify(db) && !getPresidioUrl(db)) return 'no trusted Decisions model';
 	return null;
 }
 
@@ -312,10 +317,15 @@ export async function checkChatText(
 	if (skipReason(db, conversationId) !== null) return NOT_RUN;
 	const hash = hashOf(input.text);
 	if (alreadyChecked(db, input.messageId, hash)) return NOT_RUN;
-	if (paused()) {
-		log.info('Chat privacy check', { outcome: 'paused', conversationId });
-		announce(userId, conversationId, input, 'paused');
-		return NOT_RUN;
+	const isPaused = paused();
+	if (isPaused || !canClassify(db)) {
+		if (isPaused) {
+			log.info('Chat privacy check', { outcome: 'paused', conversationId });
+			announce(userId, conversationId, input, 'paused');
+		}
+		return getPresidioUrl(db)
+			? track(conversationId, checkWithPresidioOnly(db, userId, conversationId, input))
+			: NOT_RUN;
 	}
 
 	const rounds = Math.ceil(
@@ -400,8 +410,59 @@ export async function checkChatText(
 			resolve(NOT_RUN);
 		}, budget);
 	});
-	const result = Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+	return track(
+		conversationId,
+		Promise.race([work, timeout]).finally(() => clearTimeout(timer))
+	);
+}
 
+/**
+ * The degraded check: Presidio alone, when the Decisions model can't be asked.
+ * Only a hit counts (it makes the chat private and tells it so); no hits or a
+ * failure leave the chat as it is, unrecorded, and tell it nothing more. The
+ * Decisions breaker is left alone: Presidio says nothing about that model.
+ * Presidio has its own short timeouts, so this needs no time budget.
+ */
+async function checkWithPresidioOnly(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	input: ChatCheckInput
+): Promise<ChatCheckResult> {
+	const startedAt = Date.now();
+	markCheckRunning(conversationId);
+	try {
+		const found = await detectWithPresidio(db, input.text.trim()).catch(() => null);
+		const asked = new Set(CHAT_PROFILE.questions.map((q) => q.label));
+		const labels = (found ?? []).filter((l) => asked.has(l));
+		log.info('Chat privacy check', {
+			outcome: found === null ? 'failed' : labels.length > 0 ? 'hit' : 'clean',
+			degraded: true,
+			conversationId,
+			latencyMs: Date.now() - startedAt
+		});
+		if (labels.length === 0) return NOT_RUN;
+		let noticed = false;
+		const promoted = promoteChat(db, userId, conversationId, labels, {
+			provisionalTitle: input.provisionalTitle,
+			placeNotice: () => (noticed = input.onPromoted?.(labels, false) ?? false)
+		});
+		announce(userId, conversationId, input, 'private', { labels, promoted, noticed });
+		return { labels, promoted, reason: promoted ? privateReasonFor(labels) : undefined };
+	} catch (e) {
+		log.warn('Chat privacy check failed', {
+			conversationId,
+			degraded: true,
+			error: e instanceof Error ? e.message : String(e)
+		});
+		return NOT_RUN;
+	} finally {
+		markCheckDone(conversationId);
+	}
+}
+
+/** Registers a running check, so `settledChatCheck` waits for it; returns it. */
+function track(conversationId: string, result: Promise<ChatCheckResult>): Promise<ChatCheckResult> {
 	// Joined with a check still running for the chat (the previous reply's), so
 	// waiting for the newest one never skips an older one.
 	const done = Promise.all([settled.get(conversationId), result]).then(() => undefined);
