@@ -889,43 +889,6 @@
 		goto(resolve('/'));
 	}
 
-	let creatingCanvas = $state(false);
-	/** A new chat with a board, opened in canvas view (the board is where you start). */
-	async function newCanvas() {
-		if (creatingCanvas) return;
-		creatingCanvas = true;
-		try {
-			const res = await fetch('/api/conversations', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: '{}'
-			});
-			const created = (await res.json().catch(() => null)) as {
-				conversation?: Conversation;
-				message?: string;
-			} | null;
-			if (!res.ok || !created?.conversation) {
-				throw new Error(created?.message ?? 'Failed to create canvas');
-			}
-			const id = created.conversation.id;
-			const board = await fetch('/api/boards', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ conversationId: id })
-			});
-			if (!board.ok) throw new Error('Failed to create canvas');
-			clearSearch();
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus a query
-			await goto(`${resolve(`/chat/${id}`)}?view=canvas`);
-			// The list shows it with the board icon.
-			void scheduleInvalidate(CONVERSATIONS_KEY);
-		} catch (e) {
-			toast.error(e instanceof Error ? e.message : 'Failed to create canvas');
-		} finally {
-			creatingCanvas = false;
-		}
-	}
-
 	async function setSettled(c: Conversation, settled: boolean, undo?: { repin: boolean }) {
 		const res = await fetch(`/api/conversations/${c.id}/settle`, {
 			method: settled ? 'POST' : 'DELETE'
@@ -1749,20 +1712,6 @@
 			class="flex items-center justify-between gap-2 p-3 pt-[calc(0.75rem+var(--safe-top))] max-md:pt-[calc(0.25rem+var(--safe-top))]"
 		>
 			<h2 class="px-1 text-sm font-semibold max-md:hidden">Inbox</h2>
-			<!-- Phones start a chat from the + in the search box instead. -->
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="ml-auto max-md:hidden"
-				onclick={() => {
-					newChat();
-					handleNavigate();
-				}}
-				aria-label="New chat"
-				title="New chat ({shortcutLabel('new-chat')})"
-			>
-				<SquarePenIcon class="size-4" strokeWidth={1.75} />
-			</Button>
 			<div class="flex min-w-0 items-center gap-2 md:hidden">
 				{@render brandMark('size-5')}
 				<a
@@ -1823,23 +1772,20 @@
 					<PlusIcon class="size-4" />
 				</button>
 			</div>
+			<!-- Phones start a chat from the + in the search box instead. Same fill as the search
+			     field, so the two read as one control group. -->
 			<Button
 				variant="ghost"
 				size="icon-sm"
-				class="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-10"
-				disabled={creatingCanvas}
+				class="bg-input/50 max-md:hidden dark:bg-input/50 dark:hover:bg-input"
 				onclick={() => {
-					void newCanvas();
+					newChat();
 					handleNavigate();
 				}}
-				title="New canvas"
-				aria-label="New canvas"
+				aria-label="New chat"
+				title="New chat ({shortcutLabel('new-chat')})"
 			>
-				{#if creatingCanvas}
-					<LoaderCircleIcon class="size-4 animate-spin" />
-				{:else}
-					<LayoutDashboardIcon class="size-4" />
-				{/if}
+				<SquarePenIcon class="size-4" strokeWidth={1.75} />
 			</Button>
 		</div>
 		<!-- Only once there's something to narrow to: a lone "All" chip filters nothing. -->
