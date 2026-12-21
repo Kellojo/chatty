@@ -328,13 +328,16 @@
 			{/if}
 
 			{#if failure}
-				<p
-					class="line-clamp-2 rounded-lg bg-destructive/[0.06] px-2.5 py-1.5 text-xs text-destructive dark:bg-destructive/10"
+				<!-- Clamp an inner element: line-clamp clips at the padding edge, so clamping the padded box lets a third line peek through. -->
+				<div
+					class="rounded-lg bg-destructive/[0.06] px-2.5 py-1.5 text-xs text-destructive dark:bg-destructive/10"
 					title={failure}
 				>
-					<span class="font-medium">Last run failed:</span>
-					{failure}
-				</p>
+					<p class="line-clamp-2 break-words">
+						<span class="font-medium">Last run failed:</span>
+						{failure}
+					</p>
+				</div>
 			{/if}
 
 			<!-- Hero: when it runs, in one plain sentence, with the next run right after it. -->
