@@ -413,7 +413,7 @@
 </script>
 
 <div
-	class="relative flex flex-1 flex-col items-center justify-center gap-8 p-6"
+	class="relative flex flex-1 flex-col items-center p-6 max-sm:px-4"
 	role="region"
 	aria-label="New chat"
 	ondragenter={fileDrop.ondragenter}
@@ -429,8 +429,14 @@
 			<span class="text-sm font-medium text-muted-foreground">Drop files to attach</span>
 		</div>
 	{/if}
+	<!--
+		The tabs, heading and composer are centred on their own; everything below the
+		composer (hints, the coding bar, suggestions) hangs off it in an equal-height
+		lower half. Switching Chat and Code then never moves the tabs or the heading.
+	-->
+	<div class="min-h-0 flex-1 basis-0" aria-hidden="true"></div>
 	<!-- Same width as the composer below, so center-in-viewport moves both by the same amount. -->
-	<div class="flex w-full max-w-2xl center-in-viewport flex-col items-center gap-5">
+	<div class="mb-8 flex w-full max-w-2xl center-in-viewport flex-col items-center gap-5">
 		{#if data.codingEnvironments.length > 0}
 			<Tabs.Root value={mode} onValueChange={(v) => setMode(v as 'chat' | 'coding')}>
 				<Tabs.List aria-label="What to start">
@@ -513,12 +519,16 @@
 						<Button variant="ghost" size="icon" aria-label="Attach files" onclick={pickFiles}>
 							<PaperclipIcon class="size-4" />
 						</Button>
-						<PrivateChatToggle
-							bind:checked={makePrivate}
-							status={data.privateData}
-							admin={data.user.role === 'admin'}
-							disabled={busy}
-						/>
+						<!-- Only with "New chats are private" on, to opt a chat out. Otherwise a chat
+						     is made private from its menu, which keeps the start toolbar short. -->
+						{#if data.settings.privateByDefault}
+							<PrivateChatToggle
+								bind:checked={makePrivate}
+								status={data.privateData}
+								admin={data.user.role === 'admin'}
+								disabled={busy}
+							/>
+						{/if}
 					{/if}
 					<MicButton {speech} blockedReason={micBlocked} />
 				</div>
@@ -559,6 +569,8 @@
 			class="hidden"
 			onchange={filesChosen}
 		/>
+	</div>
+	<div class="flex min-h-0 w-full max-w-2xl flex-1 basis-0 center-in-viewport flex-col">
 		{#if modelMissing && !coding}
 			<p class="mt-2 text-sm text-muted-foreground">
 				{#if hasModels}
@@ -609,25 +621,23 @@
 				</p>
 			</div>
 		{/if}
-	</div>
-	{#if coding}
-		{#if codingTask.project}
-			<div
-				class="launch-chips mt-2 flex w-full max-w-2xl center-in-viewport flex-wrap justify-center gap-2"
-			>
-				{#each codingSuggestions as suggestion (suggestion)}
-					<PromptSuggestion onclick={() => useSuggestion(suggestion)}>{suggestion}</PromptSuggestion
-					>
+		{#if coding}
+			{#if codingTask.project}
+				<!-- Clears the coding hint, which sits in the gap below the bar. -->
+				<div class="launch-chips mt-8 flex flex-wrap justify-center gap-2">
+					{#each codingSuggestions as suggestion (suggestion)}
+						<PromptSuggestion onclick={() => useSuggestion(suggestion)}
+							>{suggestion}</PromptSuggestion
+						>
+					{/each}
+				</div>
+			{/if}
+		{:else}
+			<div class="launch-chips mt-8 flex flex-wrap justify-center gap-2">
+				{#each suggestions as suggestion (suggestion)}
+					<PromptSuggestion onclick={() => startChat(suggestion)}>{suggestion}</PromptSuggestion>
 				{/each}
 			</div>
 		{/if}
-	{:else}
-		<div
-			class="launch-chips flex w-full max-w-2xl center-in-viewport flex-wrap justify-center gap-2"
-		>
-			{#each suggestions as suggestion (suggestion)}
-				<PromptSuggestion onclick={() => startChat(suggestion)}>{suggestion}</PromptSuggestion>
-			{/each}
-		</div>
-	{/if}
+	</div>
 </div>

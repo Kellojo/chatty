@@ -158,6 +158,27 @@
 	@apply mx-auto w-full max-w-6xl p-4 md:p-6;
 }
 
+/* Voice mode's orb: a glossy sphere in the voice orb's blue, on the Voice button and in the
+   voice bar, so the button reads as "talk with the orb", not as a second dictation mic.
+   --voice-hue / --voice-sat retint it (e.g. grey while voice can't start). */
+@utility voice-orb {
+	border-radius: 999px;
+	background:
+		radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.9) 0%, transparent 24%),
+		radial-gradient(
+			circle at 38% 34%,
+			hsl(var(--voice-hue, 222) var(--voice-sat, 88%) 84%) 0%,
+			transparent 66%
+		),
+		radial-gradient(
+			circle at 70% 78%,
+			hsl(var(--voice-hue, 222) var(--voice-sat, 88%) 52%) 0%,
+			transparent 70%
+		),
+		hsl(var(--voice-hue, 222) var(--voice-sat, 88%) 60%);
+	box-shadow: inset 0 0 0 1px hsl(var(--voice-hue, 222) var(--voice-sat, 88%) 82% / 0.6);
+}
+
 /* The chat's message rail, just left of the centred 48rem (max-w-3xl) column, moved by
    the same amount center-in-viewport moves that column. */
 @utility message-rail-left {

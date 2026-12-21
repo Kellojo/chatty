@@ -229,6 +229,7 @@ export function createVoiceMode(options: {
 			return lastHeard;
 		},
 		readLevel: () => listener.readLevel(),
+		readPause: () => listener.readPause(),
 		start,
 		stop,
 		tap,

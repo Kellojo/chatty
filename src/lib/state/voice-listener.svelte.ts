@@ -556,6 +556,11 @@ export function createVoiceListener(options: {
 		readLevel() {
 			return level;
 		},
+		/** How far the user's pause has got towards sending the turn (0–1), 0 while they talk. */
+		readPause() {
+			if (mode !== 'turn' || !settling || turnVad.speaking) return 0;
+			return Math.min(1, (performance.now() - pausedAt) / SETTLE_MS);
+		},
 		open,
 		close,
 		listen,
