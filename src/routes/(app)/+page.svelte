@@ -24,9 +24,11 @@
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import PendingAttachments from '$lib/components/app/PendingAttachments.svelte';
 	import ModelPicker from '$lib/components/app/ModelPicker.svelte';
+	import CodingEffortSelect from '$lib/components/app/CodingEffortSelect.svelte';
 	import CodingModelSelect from '$lib/components/app/CodingModelSelect.svelte';
 	import CodingContextBar from '$lib/components/app/CodingContextBar.svelte';
 	import { CodingTaskState, type CodingTaskDraft } from '$lib/state/coding-task.svelte.js';
+	import { getDefaultCodingModel } from '$lib/state/default-coding-model.svelte.js';
 	import MicButton from '$lib/components/app/MicButton.svelte';
 	import PrivateChatToggle from '$lib/components/app/PrivateChatToggle.svelte';
 	import { modelValueTrusted, trustedProviderIds } from '$lib/private-data.js';
@@ -83,9 +85,14 @@
 	let mode = $state<'chat' | 'coding'>(untrack(() => data.startMode));
 	const coding = $derived(mode === 'coding' && data.codingEnvironments.length > 0);
 	// While the environment is unreachable, tasks are saved as drafts to start later.
+	const defaultCodingModel = getDefaultCodingModel();
 	const codingTask = new CodingTaskState(
 		untrack(() => data.codingEnvironments),
-		{ offlineDrafts: true }
+		{
+			offlineDrafts: true,
+			defaultModel: defaultCodingModel?.current,
+			onModelChange: defaultCodingModel?.set
+		}
 	);
 	const codingDraft = $derived(codingTask.draft);
 	let codingStarted = false;
@@ -502,7 +509,17 @@
 				<!-- min-w-0 lets the model picker give way on narrow phones instead of pushing Send out. -->
 				<div class="flex min-w-0 items-center gap-1">
 					{#if coding}
-						<CodingModelSelect state={codingTask} disabled={busy} shortcut />
+						<CodingModelSelect
+							state={codingTask}
+							disabled={busy}
+							shortcut
+							class="w-40 min-w-0 shrink sm:w-64"
+						/>
+						<CodingEffortSelect
+							state={codingTask}
+							disabled={busy}
+							class="max-sm:px-2.5 max-sm:[&>svg]:hidden"
+						/>
 						<Button variant="ghost" size="icon" aria-label="Attach files" onclick={pickFiles}>
 							<PaperclipIcon class="size-4" />
 						</Button>

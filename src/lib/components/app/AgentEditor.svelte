@@ -28,6 +28,7 @@
 	import { guardUnsavedChanges, isSaveShortcut, missingHint } from '$lib/form-guards.js';
 	import ModelSelect from '$lib/components/app/ModelSelect.svelte';
 	import CodingContextBar from '$lib/components/app/CodingContextBar.svelte';
+	import CodingEffortSelect from '$lib/components/app/CodingEffortSelect.svelte';
 	import CodingModelSelect from '$lib/components/app/CodingModelSelect.svelte';
 	import CronScheduleInput from '$lib/components/app/CronScheduleInput.svelte';
 	import ToolAllowlist from '$lib/components/app/ToolAllowlist.svelte';
@@ -36,6 +37,7 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import { modelValueTrusted, PRIVATE_DATA_OFF, trustedProviderIds } from '$lib/private-data.js';
 	import { untrack } from 'svelte';
+	import { getDefaultCodingModel } from '$lib/state/default-coding-model.svelte.js';
 	import { CodingTaskState } from '$lib/state/coding-task.svelte.js';
 	import type { CodingEnvironment } from '$lib/coding-environments.js';
 	import type { TimeFormat } from '$lib/user-settings.js';
@@ -93,7 +95,7 @@
 	const coding = $derived(runsOn === 'coding');
 	const codingTask = new CodingTaskState(
 		untrack(() => codingEnvironments),
-		{ initial: savedTarget, remember: false }
+		{ initial: savedTarget, remember: false, defaultModel: getDefaultCodingModel()?.current }
 	);
 	let codingInitialized = false;
 	$effect(() => {
@@ -665,6 +667,7 @@
 			{/if}
 			<div class="flex flex-wrap items-center gap-2">
 				<CodingModelSelect state={codingTask} disabled={readonly || busy} />
+				<CodingEffortSelect state={codingTask} disabled={readonly || busy} />
 				<CodingContextBar state={codingTask} disabled={readonly || busy} />
 			</div>
 			{#if !codingTask.draft && codingTask.blocker}

@@ -21,6 +21,7 @@ const task = (patch: Partial<CodingConversation> = {}): CodingConversation => ({
 	threadId: 't1',
 	providerInstanceId: 'claudeAgent',
 	model: 'claude-opus-5-5',
+	effort: null,
 	runtimeMode: 'auto',
 	workspaceMode: 'worktree',
 	baseBranch: 'main',

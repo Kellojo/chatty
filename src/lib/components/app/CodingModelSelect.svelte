@@ -8,7 +8,8 @@
 	import { resolveBrand } from '$lib/provider-brand.js';
 	import { codingFavoriteKey, getFavoriteModels } from '$lib/state/favorite-models.svelte.js';
 	import { encodeCodingModel, type CodingTaskState } from '$lib/state/coding-task.svelte.js';
-	import type { CodingModelOption } from '$lib/coding-environments.js';
+	import { effectiveDefaultModel, type CodingModelOption } from '$lib/coding-environments.js';
+	import { getDefaultCodingModel } from '$lib/state/default-coding-model.svelte.js';
 	import { registerModelPicker, shortcutLabel } from '$lib/state/shortcuts.js';
 
 	let {
@@ -26,6 +27,7 @@
 	} = $props();
 
 	const favorites = getFavoriteModels();
+	const saved = getDefaultCodingModel();
 
 	// Focus goes to the trigger first, as with a click, so the arrow keys move through the list.
 	let open = $state(false);
@@ -47,9 +49,17 @@
 		if (task.options && task.options.models.length === 0) return 'No coding agents';
 		return 'Model';
 	});
+	/** Phones drop the provider's name, which the logo already shows ("Opus 5.5"). */
+	const shortLabel = $derived.by(() => {
+		const prefix = `${task.selectedModel?.providerLabel} `;
+		return label.startsWith(prefix) ? label.slice(prefix.length) : label;
+	});
 	const brandOf = (m: CodingModelOption) => resolveBrand(m.provider, m.providerLabel);
 	const brand = $derived(task.selectedModel ? brandOf(task.selectedModel) : null);
-	const defaultValue = $derived(task.defaultModel ? encodeCodingModel(task.defaultModel) : '');
+	const defaultModel = $derived(
+		effectiveDefaultModel(task.options?.models ?? [], saved?.current ?? null, task.defaultModel)
+	);
+	const defaultValue = $derived(defaultModel ? encodeCodingModel(defaultModel.model) : '');
 
 	// Starred in Chatty or in T3; Chatty's own stars first, in starring order.
 	const isOwnFavorite = (m: CodingModelOption) => favorites?.has(codingFavoriteKey(m)) ?? false;
@@ -81,7 +91,7 @@
 			{#if value === defaultValue}
 				<span
 					class="rounded border border-border px-1 text-[11px] font-medium text-muted-foreground"
-					title="T3's default model for this project"
+					title="New coding tasks start with this model"
 				>
 					Default
 				</span>
@@ -113,7 +123,8 @@
 			{#if brand && !task.optionsLoading}
 				<ProviderIcon {brand} class="size-3.5 shrink-0" />
 			{/if}
-			<span class="truncate">{label}</span>
+			<span class="truncate sm:hidden">{shortLabel}</span>
+			<span class="truncate max-sm:hidden">{label}</span>
 			{#if task.selectedModel && !task.selectedModel.label.includes(task.selectedModel.providerLabel)}
 				<span class="hidden shrink-0 text-xs text-muted-foreground sm:inline">
 					{task.selectedModel.providerLabel}

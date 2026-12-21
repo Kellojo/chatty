@@ -13,7 +13,9 @@
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { Textarea } from '$lib/components/ui/textarea/index.js';
 	import CodingContextBar from './CodingContextBar.svelte';
+	import CodingEffortSelect from './CodingEffortSelect.svelte';
 	import CodingModelSelect from './CodingModelSelect.svelte';
+	import { getDefaultCodingModel } from '$lib/state/default-coding-model.svelte.js';
 	import { AUTONOMY_OPTIONS, CodingTaskState } from '$lib/state/coding-task.svelte.js';
 	import type { CodingEnvironment } from '$lib/coding-environments.js';
 	import type { CodingTaskProposal } from '$lib/coding-task-proposal.js';
@@ -50,7 +52,11 @@
 	/** Same limit as the server's first-message limit. */
 	const MAX_PROMPT = 20_000;
 
-	const task = new CodingTaskState(untrack(() => codingEnvironments));
+	const defaultCodingModel = getDefaultCodingModel();
+	const task = new CodingTaskState(
+		untrack(() => codingEnvironments),
+		{ defaultModel: defaultCodingModel?.current, onModelChange: defaultCodingModel?.set }
+	);
 	let taskInitialized = false;
 
 	type Target = 'task' | 'agent';
@@ -272,6 +278,7 @@
 			{#if target === 'task'}
 				<div class="flex min-w-0 flex-wrap items-center gap-2">
 					<CodingModelSelect state={task} disabled={submitting} />
+					<CodingEffortSelect state={task} disabled={submitting} />
 					<CodingContextBar state={task} disabled={submitting} />
 				</div>
 			{:else}

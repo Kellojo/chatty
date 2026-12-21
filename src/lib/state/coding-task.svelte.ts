@@ -6,13 +6,16 @@ import { SvelteMap } from 'svelte/reactivity';
 import type {
 	AgentCodingTarget,
 	CodingAutonomy,
+	CodingDefaultModel,
+	CodingEffort,
 	CodingEnvironment,
+	CodingModelChoice,
 	CodingModelOption,
 	CodingModelRef,
 	CodingProjectOption,
 	CodingWorkspaceMode
 } from '$lib/coding-environments.js';
-import { NO_PROJECT_ID } from '$lib/coding-environments.js';
+import { findChosenModel, NO_PROJECT_ID } from '$lib/coding-environments.js';
 import { CODING_OPTIONS_KEY } from '$lib/offline-cache.js';
 
 /** Everything POST /api/coding/tasks needs. */
@@ -21,6 +24,8 @@ export interface CodingTaskDraft {
 	projectId: string;
 	providerInstanceId: string;
 	model: string;
+	/** Left out when the model has no effort levels. */
+	effort?: CodingEffort;
 	autonomy: CodingAutonomy;
 	workspaceMode: CodingWorkspaceMode;
 	baseBranch?: string;
@@ -29,7 +34,7 @@ export interface CodingTaskDraft {
 export interface CodingOptions {
 	projects: CodingProjectOption[];
 	models: CodingModelOption[];
-	defaultModel: CodingModelRef | null;
+	defaultModel: CodingDefaultModel | null;
 	/** The environment's own default for new threads, when it reports one. */
 	defaultAutonomy: CodingAutonomy | null;
 	defaultWorkspaceMode: CodingWorkspaceMode | null;
@@ -49,7 +54,7 @@ interface BranchesResult {
 interface Stored {
 	environmentId?: string;
 	projectId?: string;
-	/** Only set once the user picked a model themselves (otherwise T3's default wins). */
+	/** Where picks lived before they became a user setting; moved there once found. */
 	modelChoice?: CodingModelRef;
 	/** Only set once the user picked an autonomy level themselves. */
 	autonomyChoice?: CodingAutonomy;
@@ -163,8 +168,12 @@ export class CodingTaskState {
 	autonomy = $state<CodingAutonomy>('auto');
 	/** True once the user picked autonomy explicitly (otherwise the environment default wins). */
 	private autonomyChosen = false;
-	/** The model the user picked explicitly; null follows T3's default. */
-	private modelChoice: CodingModelRef | null = null;
+	/** Effort level of the selected model; empty when it has none or T3 names no default. */
+	effortValue = $state('');
+	/** The model and effort picked explicitly; null follows T3's default. */
+	private modelChoice = $state.raw<CodingModelChoice | null>(null);
+	/** True while `modelChoice` is a pick from before the user setting existed. */
+	private legacyChoice = false;
 
 	options = $state<CodingOptions | null>(null);
 	optionsLoading = $state(false);
@@ -183,6 +192,9 @@ export class CodingTaskState {
 	private readonly remember: boolean;
 	/** Falls back to the options last loaded when the environment is unreachable. */
 	private readonly offlineDrafts: boolean;
+	/** The saved target's model sets the start, so T3's default effort doesn't apply to it. */
+	private readonly fixedTarget: boolean;
+	private readonly onModelChange: ((choice: CodingModelChoice | null) => void) | undefined;
 	// Successful responses only; failures are retried on the next selection.
 	private readonly optionsCache = new SvelteMap<string, CodingOptions>();
 	private readonly branchesCache = new SvelteMap<string, BranchesResult>();
@@ -194,16 +206,26 @@ export class CodingTaskState {
 	 * last selection. `remember` (default: true without `initial`) controls
 	 * whether picks update the start page's remembered selection. `offlineDrafts`
 	 * keeps the last loaded options usable while the environment is unreachable
-	 * (the start page saves the task as a draft then).
+	 * (the start page saves the task as a draft then). `defaultModel` is the
+	 * user's default to start with (without `initial`), and `onModelChange` saves
+	 * model and effort picks as the new one.
 	 */
 	constructor(
 		environments: CodingEnvironment[],
-		opts: { initial?: AgentCodingTarget | null; remember?: boolean; offlineDrafts?: boolean } = {}
+		opts: {
+			initial?: AgentCodingTarget | null;
+			remember?: boolean;
+			offlineDrafts?: boolean;
+			defaultModel?: CodingModelChoice | null;
+			onModelChange?: (choice: CodingModelChoice | null) => void;
+		} = {}
 	) {
 		this.environments = environments;
 		const initial = opts.initial;
 		this.remember = opts.remember ?? !initial;
 		this.offlineDrafts = opts.offlineDrafts ?? false;
+		this.fixedTarget = !!initial;
+		this.onModelChange = opts.onModelChange;
 		this.stored = initial
 			? {
 					environmentId: initial.environmentId,
@@ -219,8 +241,16 @@ export class CodingTaskState {
 			this.autonomyChosen = true;
 		}
 		const choice = this.stored.modelChoice;
-		if (choice?.providerInstanceId && choice.model) {
-			this.modelChoice = { providerInstanceId: choice.providerInstanceId, model: choice.model };
+		if (!initial && opts.defaultModel) {
+			this.modelChoice = opts.defaultModel;
+		} else if (choice?.providerInstanceId && choice.model) {
+			this.modelChoice = {
+				provider: '',
+				providerInstanceId: choice.providerInstanceId,
+				model: choice.model,
+				effort: initial?.effort?.value ?? null
+			};
+			this.legacyChoice = !initial;
 		}
 	}
 
@@ -253,6 +283,10 @@ export class CodingTaskState {
 	readonly selectedModel = $derived(
 		this.options?.models.find((m) => encodeCodingModel(m) === this.modelValue) ?? null
 	);
+	/** False when the picked model isn't offered here, so T3's default stands in. */
+	readonly choiceAvailable = $derived(
+		!this.modelChoice || findChosenModel(this.options?.models ?? [], this.modelChoice) !== null
+	);
 	readonly modelGroups = $derived.by(() => {
 		const groups: { label: string; models: CodingModelOption[] }[] = [];
 		for (const model of this.options?.models ?? []) {
@@ -274,11 +308,15 @@ export class CodingTaskState {
 			return null;
 		}
 		const local = this.branchValue === LOCAL_CHECKOUT;
+		const effortOption = this.selectedModel.effort;
 		return {
 			environmentId: this.environmentId,
 			projectId: this.project.id,
 			providerInstanceId: this.selectedModel.providerInstanceId,
 			model: this.selectedModel.model,
+			...(effortOption && this.effortValue
+				? { effort: { id: effortOption.id, value: this.effortValue } }
+				: {}),
 			autonomy: this.autonomy,
 			workspaceMode: local ? 'local' : 'worktree',
 			...(local ? {} : { baseBranch: this.branchValue })
@@ -327,15 +365,36 @@ export class CodingTaskState {
 		this.persist();
 	}
 
-	/** Picking T3's default again goes back to following it. */
+	/** Keeps the picked effort level, where the new model has it. */
 	setModel(value: string): void {
-		this.modelValue = value;
 		const picked = this.options?.models.find((m) => encodeCodingModel(m) === value);
-		const isDefault = !!this.defaultModel && value === encodeCodingModel(this.defaultModel);
-		this.modelChoice =
-			picked && !isDefault
-				? { providerInstanceId: picked.providerInstanceId, model: picked.model }
-				: null;
+		if (picked)
+			this.choose(picked, this.choiceAvailable ? (this.modelChoice?.effort ?? null) : null);
+	}
+
+	setEffort(value: string): void {
+		if (this.selectedModel) this.choose(this.selectedModel, value);
+	}
+
+	/** Goes back to following T3's default model and effort. */
+	resetModel(): void {
+		this.applyChoice(null);
+	}
+
+	private choose(model: CodingModelOption, effort: string | null): void {
+		this.applyChoice({
+			provider: model.provider,
+			providerInstanceId: model.providerInstanceId,
+			model: model.model,
+			effort
+		});
+	}
+
+	private applyChoice(choice: CodingModelChoice | null): void {
+		this.modelChoice = choice;
+		this.legacyChoice = false;
+		this.applyModel();
+		this.onModelChange?.(choice);
 		this.persist();
 	}
 
@@ -518,22 +577,46 @@ export class CodingTaskState {
 	private applyDefaults(): void {
 		if (!this.autonomyChosen && this.defaultAutonomy) this.autonomy = this.defaultAutonomy;
 
+		this.applyModel();
+
+		// A pick remembered by this browser becomes the user's default.
+		if (this.legacyChoice && this.onModelChange && this.selectedModel && this.choiceAvailable) {
+			const { provider, providerInstanceId, model } = this.selectedModel;
+			this.modelChoice = { provider, providerInstanceId, model, effort: null };
+			this.legacyChoice = false;
+			// Not persisted here: the remembered project is still to be restored.
+			this.onModelChange(this.modelChoice);
+		}
+	}
+
+	/** Selects the picked model and effort, or T3's defaults where they don't apply. */
+	private applyModel(): void {
 		const models = this.options?.models ?? [];
-		const choice = this.modelChoice;
+		const t3Default = this.defaultModel;
+		const chosen = this.modelChoice && findChosenModel(models, this.modelChoice);
 		const model =
-			(choice && models.find((m) => encodeCodingModel(m) === encodeCodingModel(choice))) ??
-			(this.defaultModel &&
-				models.find((m) => encodeCodingModel(m) === encodeCodingModel(this.defaultModel!))) ??
+			chosen ??
+			(t3Default && models.find((m) => encodeCodingModel(m) === encodeCodingModel(t3Default))) ??
 			models[0];
 		this.modelValue = model ? encodeCodingModel(model) : '';
+
+		const isT3Default =
+			!!model && !!t3Default && encodeCodingModel(model) === encodeCodingModel(t3Default);
+		const wanted = [
+			chosen ? this.modelChoice?.effort : null,
+			isT3Default && !this.fixedTarget ? t3Default.effort : null,
+			model?.effort?.default
+		];
+		this.effortValue =
+			wanted.find((v) => !!v && model?.effort?.levels.some((l) => l.value === v)) ?? '';
 	}
 
 	private persist(): void {
 		const next: Stored = {
 			environmentId: this.environmentId || undefined,
 			projectId: this.projectId || undefined,
-			// Kept even while unavailable here, so it still applies on other environments.
-			modelChoice: this.modelChoice ?? undefined,
+			// Kept until an environment that offers it turns it into the user setting.
+			modelChoice: this.legacyChoice ? this.stored.modelChoice : undefined,
 			autonomyChoice: this.autonomyChosen ? this.autonomy : undefined,
 			branch: this.branchValue || undefined
 		};

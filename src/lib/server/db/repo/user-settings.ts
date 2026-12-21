@@ -1,4 +1,5 @@
 import type { Db } from '../index.js';
+import type { CodingModelChoice } from '$lib/coding-environments.js';
 import {
 	DEFAULT_USER_SETTINGS,
 	NOTIFICATION_TRIGGER_KEYS,
@@ -70,6 +71,20 @@ function parseSidebarOpen(value: unknown): boolean {
 function parseFavoriteModels(value: unknown): string[] {
 	if (!Array.isArray(value)) return DEFAULT_USER_SETTINGS.favoriteModels;
 	return [...new Set(value.filter((v): v is string => typeof v === 'string' && v.includes('/')))];
+}
+
+function parseCodingDefaultModel(value: unknown): CodingModelChoice | null {
+	if (!value || typeof value !== 'object') return DEFAULT_USER_SETTINGS.codingDefaultModel;
+	const { provider, providerInstanceId, model, effort } = value as Record<string, unknown>;
+	if (typeof providerInstanceId !== 'string' || typeof model !== 'string') {
+		return DEFAULT_USER_SETTINGS.codingDefaultModel;
+	}
+	return {
+		provider: typeof provider === 'string' ? provider : '',
+		providerInstanceId,
+		model,
+		effort: typeof effort === 'string' ? effort : null
+	};
 }
 
 function parseSpeechVolume(value: unknown): number {
@@ -224,6 +239,7 @@ export function getUserSettings(db: Db, userId: string): UserSettings {
 		timeFormat: parseTimeFormat(stored.get('timeFormat')),
 		sidebarOpen: parseSidebarOpen(stored.get('sidebarOpen')),
 		favoriteModels: parseFavoriteModels(stored.get('favoriteModels')),
+		codingDefaultModel: parseCodingDefaultModel(stored.get('codingDefaultModel')),
 		notificationTriggers,
 		pushTriggers: readTriggers(stored.get('pushTriggers'), notificationTriggers),
 		speechVolume: parseSpeechVolume(stored.get('speechVolume')),

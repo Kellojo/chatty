@@ -18,6 +18,7 @@ import {
 } from './db/repo/agents.js';
 import { isSelectableModelRef } from './llm/mapped.js';
 import { modelRefTrusted } from './privacy/models.js';
+import { codingEffortSchema } from './t3/effort.js';
 
 export const AGENT_TRIGGER_TYPES = ['persona', 'schedule', 'http', 'manual', 'event'] as const;
 
@@ -57,7 +58,8 @@ export const agentCodingTargetSchema = z.object({
 	model: targetId,
 	autonomy: z.enum(CODING_AUTONOMY_VALUES),
 	workspaceMode: z.enum(['worktree', 'local']),
-	baseBranch: z.string().trim().min(1).max(256).nullable().optional()
+	baseBranch: z.string().trim().min(1).max(256).nullable().optional(),
+	effort: codingEffortSchema.nullable().optional()
 });
 
 /**

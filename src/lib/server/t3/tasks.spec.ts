@@ -343,6 +343,54 @@ describe('updateCodingTaskSettings', () => {
 		});
 	});
 
+	it('changes only the effort, keeping the other options set on T3', async () => {
+		coding.updateCodingConversation(db, conversationId, { threadId: 't1' });
+		const { provider_instance_id: instanceId, model } = coding.getCodingConversation(
+			db,
+			conversationId
+		)!;
+		t3HttpGet.mockResolvedValue({
+			threads: [
+				{
+					id: 't1',
+					modelSelection: {
+						instanceId,
+						model,
+						options: [
+							{ id: 'reasoningEffort', value: 'low' },
+							{ id: 'fastMode', value: true }
+						]
+					}
+				}
+			]
+		});
+		const effort = { id: 'reasoningEffort', value: 'high' };
+		await updateCodingTaskSettings('u1', conversationId, { effort }, db);
+		expect(call.mock.calls.map((c) => c[1])).toEqual([
+			{
+				type: 'thread.model-selection.set',
+				commandId: expect.any(String),
+				threadId: 't1',
+				modelSelection: { instanceId, model, options: [{ id: 'fastMode', value: true }, effort] }
+			}
+		]);
+		expect(coding.toPublic(coding.getCodingConversation(db, conversationId)!).effort).toEqual(
+			effort
+		);
+	});
+
+	it('drops the effort when only the model changes', async () => {
+		const effort = { id: 'reasoningEffort', value: 'high' };
+		await updateCodingTaskSettings('u1', conversationId, { effort }, db);
+		const row = await updateCodingTaskSettings(
+			'u1',
+			conversationId,
+			{ providerInstanceId: 'claude', model: 'opus' },
+			db
+		);
+		expect(row.effort).toBeNull();
+	});
+
 	it('keeps the stored settings when T3 refuses', async () => {
 		coding.updateCodingConversation(db, conversationId, { threadId: 't1' });
 		call.mockRejectedValueOnce(new Error('nope'));

@@ -9,7 +9,11 @@
 // Between passes, a live shell subscription per environment reconciles a task
 // as soon as its thread changes on T3 (see ShellWatcher below).
 
-import type { CodingTaskStatus, CodingWorkspaceMode } from '$lib/coding-environments.js';
+import type {
+	CodingEffort,
+	CodingTaskStatus,
+	CodingWorkspaceMode
+} from '$lib/coding-environments.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
 import {
@@ -31,6 +35,7 @@ import {
 import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
 import { t3HttpGet, T3ClientError, type T3Stream } from './client.js';
+import { parseSelectionEffort } from './effort.js';
 import { ensureFollower, getFollower } from './follower.js';
 import { acquireT3Connection, type T3Lease } from './pool.js';
 import {
@@ -76,6 +81,7 @@ export interface ImportableThread {
 	title: string;
 	providerInstanceId: string;
 	model: string;
+	effort: CodingEffort | null;
 	runtimeMode: string;
 	workspaceMode: CodingWorkspaceMode;
 	branch: string | null;
@@ -139,6 +145,7 @@ export function parseImportableThread(
 		title: threadTitle(t.title) ?? 'Coding task',
 		providerInstanceId,
 		model,
+		effort: parseSelectionEffort(selection),
 		runtimeMode,
 		workspaceMode: str(t.worktreePath) ? 'worktree' : 'local',
 		branch: str(t.branch),

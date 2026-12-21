@@ -1,3 +1,5 @@
+import type { CodingModelChoice } from './coding-environments.js';
+
 export const THEMES = ['light', 'dark', 'system'] as const;
 
 export type Theme = (typeof THEMES)[number];
@@ -83,6 +85,8 @@ export interface UserSettings {
 	sidebarOpen: boolean;
 	/** Starred models as encoded refs (`providerId/modelId`), in starring order. */
 	favoriteModels: string[];
+	/** Model and effort new coding tasks start with; null follows each environment's own default. */
+	codingDefaultModel: CodingModelChoice | null;
 	/** Alerts an open Chatty tab raises. */
 	notificationTriggers: NotificationTriggers;
 	/** Pushes the server sends while Chatty is closed; until set, these follow `notificationTriggers`. */
@@ -119,6 +123,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
 	timeFormat: 'auto',
 	sidebarOpen: true,
 	favoriteModels: [],
+	codingDefaultModel: null,
 	notificationTriggers: DEFAULT_NOTIFICATION_TRIGGERS,
 	pushTriggers: DEFAULT_NOTIFICATION_TRIGGERS,
 	speechVolume: 1,

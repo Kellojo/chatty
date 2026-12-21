@@ -30,6 +30,7 @@ describe('user-settings repo', () => {
 			timeFormat: 'auto',
 			sidebarOpen: true,
 			favoriteModels: [],
+			codingDefaultModel: null,
 			notificationTriggers: {
 				replies: true,
 				needsYou: true,
@@ -54,6 +55,19 @@ describe('user-settings repo', () => {
 		expect(repo.getTimeFormat(db, 'u1')).toBe('auto');
 		expect(repo.getSidebarOpen(db, 'u1')).toBe(true);
 		expect(repo.getSuggestions(db, 'u1').length).toBeGreaterThan(0);
+	});
+
+	it('reads the default coding model, and ignores a malformed one', () => {
+		const choice = {
+			provider: 'codex',
+			providerInstanceId: 'codex',
+			model: 'gpt-5.5',
+			effort: 'high'
+		};
+		repo.setUserSetting(db, 'u1', 'codingDefaultModel', choice);
+		expect(repo.getUserSettings(db, 'u1').codingDefaultModel).toEqual(choice);
+		repo.setUserSetting(db, 'u1', 'codingDefaultModel', { model: 3 });
+		expect(repo.getUserSettings(db, 'u1').codingDefaultModel).toBeNull();
 	});
 
 	it('reads every stored setting the same as the single-key getters', () => {
@@ -82,6 +96,7 @@ describe('user-settings repo', () => {
 			timeFormat: repo.getTimeFormat(db, 'u1'),
 			sidebarOpen: repo.getSidebarOpen(db, 'u1'),
 			favoriteModels: repo.getFavoriteModels(db, 'u1'),
+			codingDefaultModel: null,
 			notificationTriggers: repo.getNotificationTriggers(db, 'u1'),
 			pushTriggers: repo.getPushTriggers(db, 'u1'),
 			speechVolume: 0.4,

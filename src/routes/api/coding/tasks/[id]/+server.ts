@@ -7,6 +7,7 @@ import {
 	getCodingConversationForUser,
 	toPublic
 } from '$lib/server/db/repo/coding-conversations.js';
+import { codingEffortSchema } from '$lib/server/t3/effort.js';
 import { codingRoute } from '$lib/server/t3/http.js';
 import { updateCodingTaskSettings } from '$lib/server/t3/tasks.js';
 import type { RequestHandler } from './$types';
@@ -22,13 +23,15 @@ const patchSchema = z
 	.object({
 		providerInstanceId: z.string().min(1).max(200).optional(),
 		model: z.string().min(1).max(200).optional(),
+		/** Null goes back to the model's default. */
+		effort: codingEffortSchema.nullable().optional(),
 		autonomy: z.enum(CODING_AUTONOMY_VALUES).optional()
 	})
 	.refine((v) => !!v.providerInstanceId === !!v.model, {
 		message: 'Choose a model and its provider together'
 	});
 
-/** Changes the task's model and/or autonomy (also on its T3 thread, once it exists). */
+/** Changes the task's model, effort and/or autonomy (also on its T3 thread, once it exists). */
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	const user = requireUser(locals);
 	const parsed = patchSchema.safeParse(await request.json().catch(() => null));

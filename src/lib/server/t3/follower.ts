@@ -496,7 +496,7 @@ export class CodingFollower {
 		threadId: string;
 		projectId: string;
 		title: string;
-		modelSelection: { instanceId: string; model: string };
+		modelSelection: { instanceId: string; model: string; options?: unknown[] };
 		runtimeMode: string;
 		workspaceStrategy: Rec;
 		message: { id: string; text: string; attachments?: readonly unknown[] };

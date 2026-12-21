@@ -7,7 +7,10 @@
 		PromptInputActions
 	} from '$lib/components/ai/prompt-input/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import MicIcon from '@lucide/svelte/icons/mic';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+	import CodingEffortSelect from '$lib/components/app/CodingEffortSelect.svelte';
 	import CodingModelSelect from '$lib/components/app/CodingModelSelect.svelte';
 	import CodingContextBar from '$lib/components/app/CodingContextBar.svelte';
 	import { CodingTaskState } from '$lib/state/coding-task.svelte.js';
@@ -42,7 +45,14 @@
 			<PromptInputTextarea placeholder="Describe a task…" />
 			<PromptInputActions class="justify-between">
 				<div class="flex min-w-0 items-center gap-1">
-					<CodingModelSelect state={task} />
+					<CodingModelSelect state={task} class="w-40 min-w-0 shrink sm:w-64" />
+					<CodingEffortSelect state={task} class="max-sm:px-2.5 max-sm:[&>svg]:hidden" />
+					<Button variant="ghost" size="icon" aria-label="Attach files">
+						<PaperclipIcon class="size-4" />
+					</Button>
+					<Button variant="ghost" size="icon" aria-label="Dictate"
+						><MicIcon class="size-4" /></Button
+					>
 				</div>
 				<Button size="sm" aria-label="Send" disabled={!task.draft}>
 					<ArrowUpIcon class="size-4" />

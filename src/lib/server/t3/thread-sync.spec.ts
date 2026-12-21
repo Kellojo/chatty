@@ -18,7 +18,11 @@ const thread = (overrides: Record<string, unknown> = {}) => ({
 	projectId: 'p1',
 	title: 'Fix the build',
 	providerInstanceId: 'codex',
-	modelSelection: { instanceId: 'codex', model: 'gpt-5' },
+	modelSelection: {
+		instanceId: 'codex',
+		model: 'gpt-5',
+		options: [{ id: 'reasoningEffort', value: 'high' }]
+	},
 	runtimeMode: 'full-access',
 	branch: 't3/fix-build',
 	worktreePath: '/w/fix-build',
@@ -47,6 +51,7 @@ describe('importableThreads', () => {
 				title: 'Fix the build',
 				providerInstanceId: 'codex',
 				model: 'gpt-5',
+				effort: { id: 'reasoningEffort', value: 'high' },
 				runtimeMode: 'full-access',
 				workspaceMode: 'worktree',
 				branch: 't3/fix-build',

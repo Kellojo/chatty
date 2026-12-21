@@ -49,6 +49,16 @@ const putSchema = z
 			.array(z.string().min(3).max(500).includes('/'))
 			.max(MAX_FAVORITE_MODELS)
 			.optional(),
+		/** Null goes back to following each environment's own default. */
+		codingDefaultModel: z
+			.object({
+				provider: z.string().max(256),
+				providerInstanceId: z.string().min(1).max(256),
+				model: z.string().min(1).max(256),
+				effort: z.string().min(1).max(64).nullable()
+			})
+			.nullable()
+			.optional(),
 		notificationTriggers: triggerPatch.optional(),
 		pushTriggers: triggerPatch.optional(),
 		speechVolume: z.number().min(0).max(1).optional(),
@@ -73,6 +83,7 @@ const putSchema = z
 			data.timeFormat !== undefined ||
 			data.sidebarOpen !== undefined ||
 			data.favoriteModels !== undefined ||
+			data.codingDefaultModel !== undefined ||
 			data.notificationTriggers !== undefined ||
 			data.pushTriggers !== undefined ||
 			data.speechVolume !== undefined ||
@@ -96,6 +107,11 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 	}
 	if (parsed.data.favoriteModels !== undefined) {
 		setUserSetting(db, user.id, 'favoriteModels', [...new Set(parsed.data.favoriteModels)]);
+	}
+	if (parsed.data.codingDefaultModel === null) {
+		deleteUserSetting(db, user.id, 'codingDefaultModel');
+	} else if (parsed.data.codingDefaultModel !== undefined) {
+		setUserSetting(db, user.id, 'codingDefaultModel', parsed.data.codingDefaultModel);
 	}
 	if (parsed.data.notificationTriggers !== undefined) {
 		updateNotificationTriggers(db, user.id, parsed.data.notificationTriggers);

@@ -4,11 +4,13 @@ import type {
 	CodingContextUsage,
 	CodingConversation,
 	CodingDiffStat,
+	CodingEffort,
 	CodingPendingRequest,
 	CodingPullRequestState,
 	CodingTaskStatus,
 	CodingWorkspaceMode
 } from '$lib/coding-environments.js';
+import { parseStoredEffort } from '../../t3/effort.js';
 
 export interface CodingConversationRow {
 	conversation_id: string;
@@ -18,6 +20,8 @@ export interface CodingConversationRow {
 	thread_id: string | null;
 	provider_instance_id: string;
 	model: string;
+	/** JSON CodingEffort, NULL for the model's default. */
+	effort: string | null;
 	runtime_mode: string;
 	workspace_mode: CodingWorkspaceMode;
 	base_branch: string | null;
@@ -74,6 +78,7 @@ export function toPublic(row: CodingConversationRow): CodingConversation {
 		threadId: row.thread_id,
 		providerInstanceId: row.provider_instance_id,
 		model: row.model,
+		effort: parseStoredEffort(row.effort),
 		runtimeMode: row.runtime_mode,
 		workspaceMode: row.workspace_mode,
 		baseBranch: row.base_branch,
@@ -152,6 +157,7 @@ export interface CreateCodingConversationInput {
 	projectTitle: string;
 	providerInstanceId: string;
 	model: string;
+	effort?: CodingEffort | null;
 	runtimeMode: string;
 	workspaceMode: CodingWorkspaceMode;
 	baseBranch: string | null;
@@ -174,9 +180,9 @@ export function createCodingConversation(
 	const now = Date.now();
 	db.prepare(
 		`INSERT INTO coding_conversations (conversation_id, environment_id, project_id, project_title,
-		   provider_instance_id, model, runtime_mode, workspace_mode, base_branch, status,
+		   provider_instance_id, model, effort, runtime_mode, workspace_mode, base_branch, status,
 		   proposed_in, proposed_tool_call_id, auto_start, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).run(
 		input.conversationId,
 		input.environmentId,
@@ -184,6 +190,7 @@ export function createCodingConversation(
 		input.projectTitle,
 		input.providerInstanceId,
 		input.model,
+		input.effort ? JSON.stringify(input.effort) : null,
 		input.runtimeMode,
 		input.workspaceMode,
 		input.baseBranch,
@@ -294,6 +301,7 @@ export interface CodingConversationPatch {
 	threadId?: string | null;
 	providerInstanceId?: string;
 	model?: string;
+	effort?: CodingEffort | null;
 	runtimeMode?: string;
 	status?: CodingTaskStatus;
 	branch?: string | null;
@@ -327,6 +335,9 @@ export function updateCodingConversation(
 	if (patch.threadId !== undefined) set('thread_id', patch.threadId);
 	if (patch.providerInstanceId !== undefined) set('provider_instance_id', patch.providerInstanceId);
 	if (patch.model !== undefined) set('model', patch.model);
+	if (patch.effort !== undefined) {
+		set('effort', patch.effort ? JSON.stringify(patch.effort) : null);
+	}
 	if (patch.runtimeMode !== undefined) set('runtime_mode', patch.runtimeMode);
 	if (patch.status !== undefined) set('status', patch.status);
 	if (patch.branch !== undefined) set('branch', patch.branch);

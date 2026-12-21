@@ -17,6 +17,7 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CopyIcon from '@lucide/svelte/icons/copy';
+	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FolderGit2Icon from '@lucide/svelte/icons/folder-git-2';
 	import FolderXIcon from '@lucide/svelte/icons/folder-x';
@@ -115,6 +116,13 @@
 				icon: BotIcon,
 				brand: modelBrand,
 				hint: modelOption ? `${modelOption.providerLabel}, ${coding.model}` : coding.model
+			},
+			{
+				label: 'Effort',
+				value:
+					modelOption?.effort?.levels.find((l) => l.value === coding.effort?.value)?.label ??
+					coding.effort?.value,
+				icon: GaugeIcon
 			},
 			{
 				label: 'Permissions',

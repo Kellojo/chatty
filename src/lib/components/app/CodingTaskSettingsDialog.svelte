@@ -10,10 +10,11 @@
 	import type { CodingAutonomy, CodingConversation } from '$lib/coding-environments.js';
 	import { autonomyFromRuntimeMode, runtimeModeLabel } from '$lib/coding-task-details.js';
 	import { AUTONOMY_OPTIONS, CodingTaskState } from '$lib/state/coding-task.svelte.js';
+	import CodingEffortSelect from './CodingEffortSelect.svelte';
 	import CodingModelSelect from './CodingModelSelect.svelte';
 
 	/**
-	 * Changes a task's model and permissions (PATCH /api/coding/tasks/[id]). The
+	 * Changes a task's model, effort and permissions (PATCH /api/coding/tasks/[id]). The
 	 * task view picks up the result from the `coding.task.updated` event.
 	 */
 	let { coding, open = $bindable(false) }: { coding: CodingConversation; open?: boolean } =
@@ -42,6 +43,7 @@
 				projectTitle: coding.projectTitle,
 				providerInstanceId: coding.providerInstanceId,
 				model: coding.model,
+				effort: coding.effort,
 				autonomy: current ?? 'auto',
 				workspaceMode: coding.workspaceMode,
 				baseBranch: coding.baseBranch
@@ -59,12 +61,20 @@
 		}
 		return { providerInstanceId: m.providerInstanceId, model: m.model };
 	});
+	const effortChange = $derived.by(() => {
+		const effort = task?.selectedModel?.effort;
+		if (!task || !effort || !task.effortValue) return null;
+		// A task without its own effort runs at the model's default.
+		const current = modelChange ? null : (coding.effort?.value ?? effort.default);
+		return task.effortValue === current ? null : { id: effort.id, value: task.effortValue };
+	});
 	const autonomyChange = $derived(autonomy && autonomy !== initialAutonomy ? autonomy : null);
+	const changed = $derived(!!(modelChange || effortChange || autonomyChange));
 	const busy = $derived(coding.status === 'running' || coding.status === 'starting');
 	const selectedAutonomy = $derived(AUTONOMY_OPTIONS.find((a) => a.value === autonomy) ?? null);
 
 	async function save() {
-		if (saving || (!modelChange && !autonomyChange)) return;
+		if (saving || !changed) return;
 		saving = true;
 		try {
 			const res = await fetch(`/api/coding/tasks/${encodeURIComponent(coding.conversationId)}`, {
@@ -72,6 +82,7 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					...(modelChange ?? {}),
+					...(effortChange ? { effort: effortChange } : {}),
 					...(autonomyChange ? { autonomy: autonomyChange } : {})
 				})
 			});
@@ -107,7 +118,10 @@
 					{#if task.optionsError}
 						<p class="text-sm text-destructive">{task.optionsError}</p>
 					{:else}
-						<CodingModelSelect state={task} disabled={saving} class="w-full" />
+						<div class="flex items-center gap-2">
+							<CodingModelSelect state={task} disabled={saving} class="min-w-0 flex-1" />
+							<CodingEffortSelect state={task} disabled={saving} />
+						</div>
 					{/if}
 				</div>
 				<div class="grid gap-2">
@@ -160,7 +174,7 @@
 
 		<Dialog.Footer>
 			<Button variant="outline" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
-			<Button disabled={saving || (!modelChange && !autonomyChange)} onclick={save}>
+			<Button disabled={saving || !changed} onclick={save}>
 				{#if saving}<LoaderCircleIcon class="animate-spin" />{/if}
 				{saving ? 'Saving…' : 'Save'}
 			</Button>

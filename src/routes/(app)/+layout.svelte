@@ -5,6 +5,10 @@
 	import { launch } from '$lib/launch-transition.js';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
+	import {
+		DefaultCodingModel,
+		setDefaultCodingModel
+	} from '$lib/state/default-coding-model.svelte.js';
 	import { FavoriteModels, setFavoriteModels } from '$lib/state/favorite-models.svelte.js';
 	import {
 		TrustedImageHosts,
@@ -44,6 +48,7 @@
 	const isDesktop = new MediaQuery('(min-width: 768px)');
 
 	setFavoriteModels(new FavoriteModels(untrack(() => data.settings.favoriteModels)));
+	setDefaultCodingModel(new DefaultCodingModel(untrack(() => data.settings.codingDefaultModel)));
 	setTrustedImageHosts(new TrustedImageHosts(untrack(() => data.settings.trustedImageHosts)));
 
 	let sidebarOpen = $state(data.sidebarOpen);

@@ -14,6 +14,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import DefaultCodingModelSection from '$lib/components/app/settings/DefaultCodingModelSection.svelte';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
@@ -37,6 +38,8 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const enabledEnvironments = $derived(data.environments.filter((e) => e.enabled));
 
 	let formOpen = $state(false);
 	let formTarget = $state<CodingEnvironment | null>(null);
@@ -410,6 +413,13 @@
 		</ul>
 	{/if}
 </SettingsSection>
+
+{#if enabledEnvironments.length > 0}
+	<!-- Reloads its models when environments are connected, removed or switched off. -->
+	{#key enabledEnvironments.map((e) => `${e.id} ${e.baseUrl}`).join()}
+		<DefaultCodingModelSection environments={enabledEnvironments} />
+	{/key}
+{/if}
 
 <Dialog.Root bind:open={formOpen}>
 	<Dialog.Content>

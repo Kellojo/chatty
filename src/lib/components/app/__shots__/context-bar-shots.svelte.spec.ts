@@ -35,7 +35,17 @@ const OPTIONS = {
 			providerLabel: 'Claude',
 			model: 'claude-opus-5-5',
 			label: 'Claude Opus 5.5',
-			favorite: true
+			favorite: true,
+			effort: {
+				id: 'effort',
+				levels: [
+					{ value: 'low', label: 'Low' },
+					{ value: 'medium', label: 'Medium' },
+					{ value: 'high', label: 'High' },
+					{ value: 'xhigh', label: 'Extra High' }
+				],
+				default: 'medium'
+			}
 		}
 	],
 	defaultModel: null,

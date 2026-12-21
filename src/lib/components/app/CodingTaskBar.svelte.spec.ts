@@ -11,6 +11,7 @@ const task = (patch: Partial<CodingConversation> = {}): CodingConversation => ({
 	threadId: 't1',
 	providerInstanceId: 'codex',
 	model: 'gpt',
+	effort: null,
 	runtimeMode: 'auto',
 	workspaceMode: 'worktree',
 	baseBranch: 'main',

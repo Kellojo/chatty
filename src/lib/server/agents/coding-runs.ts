@@ -48,7 +48,8 @@ export async function resolveAgentCodingTarget(
 		model: body.model,
 		autonomy: body.autonomy,
 		workspaceMode: body.workspaceMode,
-		baseBranch: body.workspaceMode === 'worktree' ? (body.baseBranch ?? null) : null
+		baseBranch: body.workspaceMode === 'worktree' ? (body.baseBranch ?? null) : null,
+		effort: body.effort ?? null
 	};
 }
 
@@ -114,6 +115,7 @@ export async function startCodingAgentRun(
 				projectId: target.projectId,
 				providerInstanceId: target.providerInstanceId,
 				model: target.model,
+				effort: target.effort,
 				autonomy: target.autonomy,
 				workspaceMode: target.workspaceMode,
 				baseBranch: target.baseBranch,

@@ -79,6 +79,7 @@ describe('bulkImportSelection', () => {
 		title: threadId,
 		providerInstanceId: 'codex',
 		model: 'gpt-5',
+		effort: null,
 		runtimeMode: 'full-access',
 		workspaceMode: 'local',
 		branch: null,

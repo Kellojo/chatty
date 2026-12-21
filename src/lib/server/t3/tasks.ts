@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type { UIMessage } from 'ai';
 import type {
 	CodingAutonomy,
+	CodingDefaultModel,
+	CodingEffort,
 	CodingModelOption,
 	CodingProjectOption,
 	CodingWorkspaceMode
@@ -16,8 +18,7 @@ import {
 	NO_PROJECT_ID,
 	NO_PROJECT_TITLE,
 	repositoryName,
-	SECRET_DECLINE_OPTION,
-	type CodingModelRef
+	SECRET_DECLINE_OPTION
 } from '$lib/coding-environments.js';
 import type { BoardContext } from '$lib/boards/context.js';
 import { autonomyFromRuntimeMode, CODING_RUNTIME_MODES } from '$lib/coding-task-details.js';
@@ -51,6 +52,7 @@ import {
 	type CodingUpload
 } from './attachments.js';
 import { t3HttpGet, T3ClientError } from './client.js';
+import { modelSelection, parseStoredEffort } from './effort.js';
 import { ensureFollower, getFollower } from './follower.js';
 import { withT3Connection } from './pool.js';
 import {
@@ -107,7 +109,7 @@ interface RemoteProject {
 	title: string;
 	workspaceRoot: string | null;
 	isGitRepo: boolean;
-	defaultModel: CodingModelRef | null;
+	defaultModel: CodingDefaultModel | null;
 	defaultWorkspaceMode: CodingWorkspaceMode | null;
 }
 
@@ -158,7 +160,7 @@ export async function getCodingOptions(
 ): Promise<{
 	projects: CodingProjectOption[];
 	models: CodingModelOption[];
-	defaultModel: CodingModelRef | null;
+	defaultModel: CodingDefaultModel | null;
 	defaultAutonomy: CodingAutonomy | null;
 	defaultWorkspaceMode: CodingWorkspaceMode | null;
 }> {
@@ -436,6 +438,8 @@ export interface CreateCodingTaskInput {
 	projectId: string;
 	providerInstanceId: string;
 	model: string;
+	/** Reasoning effort; left out, the model's default applies. */
+	effort?: CodingEffort | null;
 	autonomy: CodingAutonomy;
 	workspaceMode: CodingWorkspaceMode;
 	baseBranch?: string | null;
@@ -601,6 +605,7 @@ function insertCodingTask(
 			projectTitle: opts.project.title,
 			providerInstanceId: input.providerInstanceId,
 			model: input.model,
+			effort: input.effort,
 			runtimeMode: RUNTIME_MODES[input.autonomy],
 			workspaceMode: input.workspaceMode,
 			baseBranch: input.workspaceMode === 'worktree' ? (input.baseBranch ?? null) : null,
@@ -823,7 +828,11 @@ async function sendCodingTurnNow(
 				threadId,
 				projectId: coding.project_id,
 				title: conversation?.title || text.slice(0, 60),
-				modelSelection: { instanceId: coding.provider_instance_id, model: coding.model },
+				modelSelection: modelSelection(
+					coding.provider_instance_id,
+					coding.model,
+					parseStoredEffort(coding.effort)
+				),
 				runtimeMode: coding.runtime_mode,
 				workspaceStrategy:
 					coding.workspace_mode === 'worktree'
@@ -867,19 +876,27 @@ async function sendCodingTurnNow(
 	void follower.follow();
 }
 
+/** `threadId` as `env` lists it, or null when it isn't there. */
+async function fetchRemoteThread(env: CodingEnvironmentRow, threadId: string): Promise<Rec | null> {
+	const shell = rec(
+		await t3HttpGet(
+			env.base_url,
+			decryptSecret(env.token_enc),
+			'/api/orchestration/shell?omitIdleSubagents=1'
+		)
+	);
+	return (
+		[shell?.threads, shell?.archivedThreads]
+			.flatMap((list) => (Array.isArray(list) ? list : []))
+			.map(rec)
+			.find((t) => t?.id === threadId) ?? null
+	);
+}
+
 /** Whether `threadId` exists on `env`; false when that can't be determined. */
 async function threadExistsRemotely(env: CodingEnvironmentRow, threadId: string): Promise<boolean> {
 	try {
-		const shell = rec(
-			await t3HttpGet(
-				env.base_url,
-				decryptSecret(env.token_enc),
-				'/api/orchestration/shell?omitIdleSubagents=1'
-			)
-		);
-		return [shell?.threads, shell?.archivedThreads]
-			.flatMap((list) => (Array.isArray(list) ? list : []))
-			.some((t) => rec(t)?.id === threadId);
+		return (await fetchRemoteThread(env, threadId)) !== null;
 	} catch {
 		return false;
 	}
@@ -1072,11 +1089,13 @@ export function resumeCodingTasks(db: Db = getDb()): void {
 export interface CodingTaskSettingsInput {
 	providerInstanceId?: string;
 	model?: string;
+	/** Null for the model's default; left out, a new model starts at its default. */
+	effort?: CodingEffort | null;
 	autonomy?: CodingAutonomy;
 }
 
 /**
- * Changes a task's model and/or autonomy. Once the thread exists, T3 is told
+ * Changes a task's model, effort and/or autonomy. Once the thread exists, T3 is told
  * first (`thread.model-selection.set`, `thread.runtime-mode.set`, as T3's own
  * client does) and the change is only stored when it accepted; before that the
  * stored values are what the launch uses. A run in progress keeps going; T3
@@ -1102,8 +1121,13 @@ export async function updateCodingTaskSettings(
 		const model = input.model ?? row.model;
 		const runtimeMode = input.autonomy ? RUNTIME_MODES[input.autonomy] : row.runtime_mode;
 		const modelChanged = providerInstanceId !== row.provider_instance_id || model !== row.model;
+		const currentEffort = parseStoredEffort(row.effort);
+		// Effort levels belong to a model, so another model doesn't inherit the old one's.
+		const effort = input.effort !== undefined ? input.effort : modelChanged ? null : currentEffort;
+		const selectionChanged =
+			modelChanged || effort?.id !== currentEffort?.id || effort?.value !== currentEffort?.value;
 		const runtimeChanged = runtimeMode !== row.runtime_mode;
-		if (!modelChanged && !runtimeChanged) return row;
+		if (!selectionChanged && !runtimeChanged) return row;
 
 		if (row.thread_id) {
 			if (!row.environment_id) {
@@ -1112,16 +1136,26 @@ export async function updateCodingTaskSettings(
 			const env = requireEnvironment(db, userId, row.environment_id);
 			const threadId = row.thread_id;
 			try {
+				// The command replaces every option: keep the ones set on T3 (fast mode,
+				// context window) when only the effort changes.
+				const remote =
+					selectionChanged && !modelChanged
+						? rec((await fetchRemoteThread(env, threadId))?.modelSelection)
+						: null;
+				const otherOptions =
+					remote?.instanceId === providerInstanceId && remote.model === model
+						? remote.options
+						: undefined;
 				await withConnection(env, async (conn) => {
-					if (modelChanged) {
+					if (selectionChanged) {
 						await conn.call('orchestration.dispatchCommand', {
 							type: 'thread.model-selection.set',
 							commandId: randomUUID(),
 							threadId,
-							modelSelection: { instanceId: providerInstanceId, model }
+							modelSelection: modelSelection(providerInstanceId, model, effort, otherOptions)
 						});
 						// Stored as soon as T3 took it, even if the runtime mode fails next.
-						updateCodingConversation(db, conversationId, { providerInstanceId, model });
+						updateCodingConversation(db, conversationId, { providerInstanceId, model, effort });
 					}
 					if (runtimeChanged) {
 						await conn.call('orchestration.dispatchCommand', {
@@ -1140,6 +1174,7 @@ export async function updateCodingTaskSettings(
 		const updated = updateCodingConversation(db, conversationId, {
 			providerInstanceId,
 			model,
+			effort,
 			runtimeMode
 		})!;
 		publishServerEvent(userId, { type: 'coding.task.updated', conversationId });

@@ -127,6 +127,8 @@ export interface AgentCodingTarget {
 	workspaceMode: CodingWorkspaceMode;
 	/** Base branch for worktree runs; null for the project checkout. */
 	baseBranch: string | null;
+	/** Reasoning effort; missing or null uses the model's default. */
+	effort?: CodingEffort | null;
 }
 
 export interface CodingPendingOption {
@@ -208,6 +210,8 @@ export interface CodingConversation {
 	threadId: string | null;
 	providerInstanceId: string;
 	model: string;
+	/** Reasoning effort; null uses the model's default. */
+	effort: CodingEffort | null;
 	runtimeMode: string;
 	workspaceMode: CodingWorkspaceMode;
 	baseBranch: string | null;
@@ -256,6 +260,75 @@ export interface CodingModelRef {
 	model: string;
 }
 
+/** A reasoning effort as sent to T3: the model option it sets and the chosen level. */
+export interface CodingEffort {
+	/** T3 option id; differs per provider (`effort`, `reasoningEffort`, …). */
+	id: string;
+	value: string;
+}
+
+/** The reasoning effort levels a model offers. */
+export interface CodingModelEffort {
+	/** T3 option id (see CodingEffort). */
+	id: string;
+	levels: { value: string; label: string }[];
+	/** The level used when none is chosen, if T3 says. */
+	default: string | null;
+}
+
+/** T3's default model, with the effort level T3 sets for it (if any). */
+export interface CodingDefaultModel extends CodingModelRef {
+	effort?: string;
+}
+
+/**
+ * The user's default model for coding tasks, applied on every environment that
+ * offers it. Instance ids can differ between environments, so `provider` (the
+ * T3 driver) finds the same model under another instance.
+ */
+export interface CodingModelChoice extends CodingModelRef {
+	/** Empty when unknown: then only the exact instance matches. */
+	provider: string;
+	/** Effort level, where the model offers it; null uses the model's default. */
+	effort: string | null;
+}
+
+/** The option for `choice` on an environment: the same instance, else the same provider's model. */
+export function findChosenModel(
+	models: CodingModelOption[],
+	choice: CodingModelChoice
+): CodingModelOption | null {
+	const same = models.filter((m) => m.model === choice.model);
+	return (
+		same.find((m) => m.providerInstanceId === choice.providerInstanceId) ??
+		same.find((m) => m.provider === choice.provider) ??
+		null
+	);
+}
+
+/**
+ * What new tasks start with on an environment: the user's default where it's
+ * offered, else T3's. `effort` is null when neither sets one the model has.
+ */
+export function effectiveDefaultModel(
+	models: CodingModelOption[],
+	choice: CodingModelChoice | null,
+	t3Default: CodingDefaultModel | null
+): { model: CodingModelOption; effort: string | null } | null {
+	const isT3Default = (m: CodingModelOption) =>
+		m.providerInstanceId === t3Default?.providerInstanceId && m.model === t3Default.model;
+	const chosen = choice && findChosenModel(models, choice);
+	const model = chosen ?? models.find(isT3Default);
+	if (!model) return null;
+	const wanted = [
+		chosen ? choice?.effort : null,
+		isT3Default(model) ? t3Default?.effort : null,
+		model.effort?.default
+	];
+	const effort = wanted.find((v) => !!v && model.effort?.levels.some((l) => l.value === v));
+	return { model, effort: effort ?? null };
+}
+
 /**
  * Project id that stands for "no project": T3's scratch project, where each
  * thread gets its own empty folder. Resolved to the real id when a task starts,
@@ -273,7 +346,7 @@ export interface CodingProjectOption {
 	defaultBranch: string | null;
 	isGitRepo: boolean;
 	/** T3's default model for new threads in this project (already resolved to an available one). */
-	defaultModel: CodingModelRef | null;
+	defaultModel: CodingDefaultModel | null;
 	/** Per-project overrides of the environment defaults, from T3's settings. */
 	defaultAutonomy: CodingAutonomy | null;
 	defaultWorkspaceMode: CodingWorkspaceMode | null;
@@ -287,6 +360,8 @@ export interface CodingModelOption {
 	label: string;
 	/** Starred in T3. */
 	favorite: boolean;
+	/** Missing when the model has no effort levels. */
+	effort?: CodingModelEffort;
 }
 
 /** A past T3 Code thread that isn't in Chatty yet and can be imported by hand. */

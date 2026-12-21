@@ -12,6 +12,7 @@ import {
 	toPublic as conversationToPublic,
 	getConversation
 } from '$lib/server/db/repo/conversations.js';
+import { codingEffortSchema } from '$lib/server/t3/effort.js';
 import { codingRoute } from '$lib/server/t3/http.js';
 import {
 	createCodingDraft,
@@ -28,6 +29,7 @@ const createSchema = z.object({
 	projectId: id,
 	providerInstanceId: id,
 	model: id,
+	effort: codingEffortSchema.optional(),
 	autonomy: z.enum(CODING_AUTONOMY_VALUES),
 	workspaceMode: z.enum(['worktree', 'local']),
 	baseBranch: z.string().trim().min(1).max(256).optional(),
