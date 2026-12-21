@@ -817,12 +817,13 @@
 		/>
 	</div>
 
+	<!-- Beside the composer (48rem, centred) where both fit, above it otherwise. -->
 	{#if viewport.width >= 900 && !session.drawerOpen}
 		<Minimap
 			items={store.list}
 			{viewport}
-			class={viewport.width >= 1080 ? 'bottom-3' : ''}
-			style={viewport.width >= 1080 ? undefined : `bottom: ${session.bottomChrome + 12}px`}
+			class={viewport.width >= 1140 ? 'bottom-3' : ''}
+			style={viewport.width >= 1140 ? undefined : `bottom: ${session.bottomChrome + 12}px`}
 		/>
 	{/if}
 

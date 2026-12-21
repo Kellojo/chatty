@@ -701,7 +701,8 @@
 
 	// ── canvas view ──────────────────────────────────────────────────────────
 	// The board fills the view, the transcript sits in a drawer and the one composer floats over
-	// the board, or moves to the drawer's foot while it is open.
+	// the board (on the chat view's column, in line with the top bar), or moves to the drawer's
+	// foot while it is open.
 	const drawerOpen = $derived(canvasSession?.drawerOpen ?? false);
 	let composerHeight = $state(0);
 	// The canvas keeps its tool strip and zoom-to-fit area clear of the floating composer stack.
@@ -713,7 +714,7 @@
 			? 'relative mx-auto w-full max-w-3xl center-in-viewport px-4'
 			: drawerOpen
 				? 'absolute inset-x-0 bottom-0 z-40 px-3 sm:left-auto sm:w-[380px]'
-				: 'absolute inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[680px] px-4'
+				: 'absolute inset-x-0 bottom-0 z-30 mx-auto w-full max-w-3xl center-in-viewport px-4'
 	);
 	// The latest reply, over the floating composer, and the user message it answers: the board
 	// marks what a turn changed by that id.

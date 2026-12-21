@@ -140,7 +140,7 @@ No whiteboard changes are needed.
   Image, HTML, Comment C. Shortcut hints in the corner of each button.
 - **Bottom-right:** minimap (click/drag to jump). Hidden below 900px width, and hidden while the
   dock would sit within 16px of it.
-- **Bottom-centre: floating chat dock** (same `PromptInput` as chat, max-w 680px):
+- **Bottom-centre: floating chat dock** (same `PromptInput` as chat, max-w-3xl, on the top bar's column):
   - **Selection chips**: selected items become context chips automatically (removable). With
     nothing selected, the visible viewport is the context. There is one composer state per
     board: the drawer's composer (§3.2) shows the same chips and "Ask AI" thread context, and
