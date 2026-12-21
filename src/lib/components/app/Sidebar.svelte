@@ -1117,7 +1117,7 @@
 	const isCurrent = (path: string) => page.url.pathname.startsWith(path);
 	/** A destination in the desktop rail: icon over a short label. */
 	function railClass(current: boolean) {
-		return `relative flex w-12 flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+		return `relative flex w-14 flex-col items-center gap-1.5 rounded-lg py-2 text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${
 			current
 				? 'bg-foreground/10 font-semibold text-foreground dark:bg-foreground/15'
 				: 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
@@ -1596,12 +1596,12 @@
 			cancelSelecting();
 		}
 	}}
-	class="flex h-full w-72 shrink-0 border-r bg-muted/30 max-md:overflow-hidden max-md:bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))] md:w-100"
+	class="flex h-full w-72 shrink-0 border-r bg-muted/30 max-md:overflow-hidden max-md:bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))] md:w-104"
 >
 	<!-- Desktop: a rail of destinations beside the inbox. Phones keep the 4-up tiles below
 	     the list instead, so the drawer's width goes to conversations. -->
 	<nav
-		class="flex w-14 shrink-0 flex-col items-center gap-2 border-r pt-3.5 pb-3 max-md:hidden"
+		class="flex w-18 shrink-0 flex-col items-center gap-2 border-r py-3.5 max-md:hidden"
 		aria-label="Workspace"
 	>
 		<a
@@ -1611,7 +1611,7 @@
 			class="mb-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			title="Chatty v{version} · GitHub repository"
 		>
-			{@render brandMark('size-5')}
+			{@render brandMark('size-6')}
 			<span class="sr-only">Chatty v{version} on GitHub</span>
 		</a>
 		<!-- All chats, the new one included: a new chat starts from the Inbox panel's header. -->
@@ -1632,13 +1632,13 @@
 			<!-- Solid for chats that wait on you, quiet for ones that are only unread. -->
 			{#if needsYouCount > 0}
 				<span
-					class="absolute -top-0.5 right-0 min-w-4 rounded-full bg-foreground px-1 text-[10px] leading-4 font-semibold text-background tabular-nums"
+					class="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-foreground px-1 text-[10px] leading-4 font-semibold text-background tabular-nums"
 					><span class="sr-only">,</span>
 					{needsYouCount}<span class="sr-only">need you</span></span
 				>
 			{:else if filterCounts.unread > 0}
 				<span
-					class="absolute -top-0.5 right-0 min-w-4 rounded-full bg-background px-1 text-[10px] leading-4 font-semibold text-foreground tabular-nums ring-1 ring-border"
+					class="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-background px-1 text-[10px] leading-4 font-semibold text-foreground tabular-nums ring-1 ring-border"
 					><span class="sr-only">,</span>
 					{filterCounts.unread}<span class="sr-only">unread</span></span
 				>
@@ -1716,7 +1716,7 @@
 		</a>
 		<div class="flex-1"></div>
 		<!-- Keys and Settings are about the app, not places to work in. -->
-		<div class="mb-1 h-px w-8 bg-border" aria-hidden="true"></div>
+		<div class="mb-2 h-px w-10 bg-border" aria-hidden="true"></div>
 		<!-- Touch screens have no keyboard to use them with. -->
 		<button
 			type="button"

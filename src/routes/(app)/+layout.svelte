@@ -55,10 +55,11 @@
 	let mobileOpen = $state(false);
 
 	const chatContext = $derived(isChatContext(page.url.pathname));
+	// Widths match Sidebar.svelte: the rail is w-18 (72px), rail and panel w-104 (416px).
 	// Desktop: the rail always shows; the Inbox panel beside it only on chat pages, and
 	// only while it's open (sidebarOpen, remembered). Every other page takes that room.
 	const panelShown = $derived(sidebarOpen && chatContext);
-	const desktopSidebarWidth = $derived(panelShown ? '400px' : '56px');
+	const desktopSidebarWidth = $derived(panelShown ? '416px' : '72px');
 
 	// The rail's Inbox brings back the chat you left for Settings, Agents and the like.
 	let lastChatPath = '/';
@@ -513,7 +514,7 @@
 	class={cn(
 		// While the on-screen keyboard is up, only the area above it (visual-viewport.ts).
 		'flex h-screen overflow-hidden pt-(--titlebar-height) transition-[--sidebar-inset] duration-200 in-data-keyboard:h-(--app-height)',
-		panelShown ? 'md:[--sidebar-inset:400px]' : 'md:[--sidebar-inset:56px]'
+		panelShown ? 'md:[--sidebar-inset:416px]' : 'md:[--sidebar-inset:72px]'
 	)}
 >
 	<!-- While a finger drags it, it follows without a transition; letting go settles it
