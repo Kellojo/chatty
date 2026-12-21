@@ -508,7 +508,8 @@
 	let deleteTarget = $state<Conversation | null>(null);
 	/** The chat the custom snooze time dialog is open for. */
 	let snoozeTarget = $state<Conversation | null>(null);
-	let agentStats = $state<{ running: number; total: number } | null>(null);
+	/** `attention`: agents whose newest run failed or waits on an answer. */
+	let agentStats = $state<{ running: number; total: number; attention: number } | null>(null);
 	let memoryCount = $state<number | null>(null);
 	let skillCount = $state<number | null>(null);
 	let requestStats = $state<{ running: number; total: number } | null>(null);
@@ -633,6 +634,7 @@
 					if (event.conversationId) refresh(isOpenChat(event.conversationId));
 					break;
 				case 'agent.run.awaiting_input':
+					refreshAgentStats();
 					refresh(false);
 					break;
 				case 'proxy.request.started':
@@ -1609,15 +1611,26 @@
 			onclick={showInbox}
 			data-rail-inbox
 			aria-expanded={panel}
-			title="Inbox"
+			title={needsYouCount > 0
+				? `Inbox · ${needsYouCount} need you`
+				: filterCounts.unread > 0
+					? `Inbox · ${filterCounts.unread} unread`
+					: 'Inbox'}
 		>
 			<InboxIcon class="size-4" aria-hidden="true" />
 			Inbox
+			<!-- Solid for chats that wait on you, quiet for ones that are only unread. -->
 			{#if needsYouCount > 0}
 				<span
 					class="absolute -top-0.5 right-0 min-w-4 rounded-full bg-foreground px-1 text-[10px] leading-4 font-semibold text-background tabular-nums"
 					><span class="sr-only">,</span>
 					{needsYouCount}<span class="sr-only">need you</span></span
+				>
+			{:else if filterCounts.unread > 0}
+				<span
+					class="absolute -top-0.5 right-0 min-w-4 rounded-full bg-background px-1 text-[10px] leading-4 font-semibold text-foreground tabular-nums ring-1 ring-border"
+					><span class="sr-only">,</span>
+					{filterCounts.unread}<span class="sr-only">unread</span></span
 				>
 			{/if}
 		</button>
@@ -1625,17 +1638,27 @@
 			href={resolve('/agents')}
 			class={railClass(isCurrent('/agents'))}
 			aria-current={isCurrent('/agents') ? 'page' : undefined}
-			title={agentStats && agentStats.running > 0
-				? `Agents · ${agentStats.running} running`
-				: 'Agents'}
+			title={[
+				'Agents',
+				agentStats?.attention ? `${agentStats.attention} need attention` : '',
+				agentStats?.running ? `${agentStats.running} running` : ''
+			]
+				.filter(Boolean)
+				.join(' · ')}
 			onclick={handleNavigate}
 		>
 			<BotIcon class="size-4" aria-hidden="true" />
 			Agents
-			{#if agentStats && agentStats.running > 0}
+			<!-- A failed run or an open question outranks one that's merely running. -->
+			{#if agentStats?.attention}
+				<span class="absolute top-1.5 right-2.5 size-1.5 rounded-full bg-warning"></span>
+				<span class="sr-only">, {agentStats.attention} need attention</span>
+			{:else if agentStats?.running}
 				<span
 					class="absolute top-1.5 right-2.5 size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none"
 				></span>
+			{/if}
+			{#if agentStats?.running}
 				<span class="sr-only">, {agentStats.running} running</span>
 			{/if}
 		</a>

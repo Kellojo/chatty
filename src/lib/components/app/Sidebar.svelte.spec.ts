@@ -259,6 +259,25 @@ describe('Sidebar inbox', () => {
 		serverActiveChats.clear();
 	});
 
+	it("badges the rail's Inbox: solid for what needs you, quiet for unread", async () => {
+		const inbox = (container: HTMLElement) => container.querySelector('[data-rail-inbox]');
+		const screen = renderInbox();
+		expect(inbox(screen.container)?.getAttribute('title')).toBe('Inbox · 3 need you');
+		screen.unmount();
+		const quiet = render(Sidebar, {
+			user: { name: 'Ada Lovelace', email: 'ada@example.com', image: null, role: 'user' },
+			conversations: conversations.filter((c) => unreadIds.includes(c.id) && c.id !== 'failed'),
+			hasMore: false,
+			unreadIds,
+			settledCount: 0,
+			autoSettleDays: 14,
+			onclose: () => {},
+			onshowshortcuts: () => {}
+		});
+		expect(inbox(quiet.container)?.getAttribute('title')).toMatch(/^Inbox · \d+ unread$/);
+		expect(inbox(quiet.container)?.textContent).toContain('unread');
+	});
+
 	it('narrows the list with the filter chips', async () => {
 		const screen = renderInbox();
 		// Rows leaving fade out first, so the list is read until it settles.

@@ -68,15 +68,19 @@ describe('GET /api/agents/stats', () => {
 		createAgentRun(getDb(), { agentId: a.id, userId: 'u1', trigger: 'manual' });
 		const done = createAgentRun(getDb(), { agentId: b.id, userId: 'u1', trigger: 'manual' });
 		finishAgentRun(getDb(), done.id, 'success');
-		const res = await call<{ running: number; total: number }>(GET, { user: u1 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 1, total: 3 });
+		expect(res.body).toEqual({ running: 1, total: 3, attention: 0 });
 	});
 
 	it('returns zeros when the user has no agents', async () => {
-		const res = await call<{ running: number; total: number }>(GET, { user: u1 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 0, total: 0 });
+		expect(res.body).toEqual({ running: 0, total: 0, attention: 0 });
 	});
 
 	it("does not count other users' agents or runs", async () => {
@@ -84,9 +88,11 @@ describe('GET /api/agents/stats', () => {
 		const theirs = seedAgent('u2', 'theirs');
 		createAgentRun(getDb(), { agentId: mine.id, userId: 'u1', trigger: 'manual' });
 		createAgentRun(getDb(), { agentId: theirs.id, userId: 'u2', trigger: 'manual' });
-		const res = await call<{ running: number; total: number }>(GET, { user: u1 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 1, total: 1 });
+		expect(res.body).toEqual({ running: 1, total: 1, attention: 0 });
 	});
 
 	it('excludes disabled agents that are not running', async () => {
@@ -97,9 +103,11 @@ describe('GET /api/agents/stats', () => {
 			triggerType: 'manual',
 			enabled: false
 		});
-		const res = await call<{ running: number; total: number }>(GET, { user: u1 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 0, total: 1 });
+		expect(res.body).toEqual({ running: 0, total: 1, attention: 0 });
 	});
 
 	it('counts disabled agents with a running run in running and total', async () => {
@@ -112,16 +120,50 @@ describe('GET /api/agents/stats', () => {
 		});
 		createAgentRun(getDb(), { agentId: enabled.id, userId: 'u1', trigger: 'manual' });
 		createAgentRun(getDb(), { agentId: disabled.id, userId: 'u1', trigger: 'manual' });
-		const res = await call<{ running: number; total: number }>(GET, { user: u1 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 2, total: 2 });
+		expect(res.body).toEqual({ running: 2, total: 2, attention: 0 });
+	});
+
+	it('counts agents whose newest run failed or waits on an answer', async () => {
+		const failed = seedAgent('u1', 'failed');
+		const stopped = seedAgent('u1', 'stopped');
+		const recovered = seedAgent('u1', 'recovered');
+		const db = getDb();
+		finishAgentRun(
+			db,
+			createAgentRun(db, { agentId: failed.id, userId: 'u1', trigger: 'manual' }).id,
+			'failed',
+			'boom'
+		);
+		finishAgentRun(
+			db,
+			createAgentRun(db, { agentId: stopped.id, userId: 'u1', trigger: 'manual' }).id,
+			'failed',
+			'Stopped by user'
+		);
+		finishAgentRun(
+			db,
+			createAgentRun(db, { agentId: recovered.id, userId: 'u1', trigger: 'manual' }).id,
+			'failed',
+			'boom'
+		);
+		createAgentRun(db, { agentId: recovered.id, userId: 'u1', trigger: 'manual' });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u1
+		});
+		expect(res.body).toEqual({ running: 1, total: 3, attention: 1 });
 	});
 
 	it('counts builtin agents in total and their running runs', async () => {
 		const builtin = seedAgent(null, 'builtin');
 		createAgentRun(getDb(), { agentId: builtin.id, userId: 'u2', trigger: 'manual' });
-		const res = await call<{ running: number; total: number }>(GET, { user: u2 });
+		const res = await call<{ running: number; total: number; attention: number }>(GET, {
+			user: u2
+		});
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ running: 1, total: 1 });
+		expect(res.body).toEqual({ running: 1, total: 1, attention: 0 });
 	});
 });
