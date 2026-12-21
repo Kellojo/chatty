@@ -83,6 +83,7 @@ import {
 import { openAskUserCall } from '$lib/ask-user.js';
 import type { UnreadAttachment } from '$lib/types.js';
 import { ASK_USER_TOOL, askUserTool, withAskUserAnswers } from '../tools/askUser.js';
+import { installSandboxHost } from '../tools/sandboxHost.js';
 import { withCodingTaskProposals } from './coding-proposals.js';
 import { getCodingConversation } from '../db/repo/coding-conversations.js';
 import { queueThreadStatePush } from '../t3/thread-state.js';
@@ -1045,6 +1046,8 @@ async function prepareTurn(
 		catalog.tools[ASK_USER_TOOL] = askUserTool();
 		catalog.toolToServer[ASK_USER_TOOL] = 'chatty';
 	}
+	// code_exec scripts may call the turn's other tools (and the chat shows those calls).
+	installSandboxHost(catalog);
 	return {
 		conversation,
 		isNewChat,

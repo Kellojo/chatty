@@ -56,6 +56,26 @@ describe('summarizeActivity', () => {
 		});
 	});
 
+	it('counts the tools a code_exec script called as their own work', () => {
+		const block = groupParts([
+			tool(
+				'code_exec',
+				{ code: 'x' },
+				{
+					content: [],
+					toolCalls: [
+						{ id: 'p:1', tool: 'web_search', server: 'websearch', status: 'done', startedAt: 0 },
+						{ id: 'p:2', tool: 'web_search', server: 'websearch', status: 'done', startedAt: 0 },
+						{ id: 'p:3', tool: 'GetLiveContext', server: 'ha', status: 'failed', startedAt: 0 }
+					]
+				}
+			)
+		])[0];
+		if (block.type !== 'activity') throw new Error('expected activity');
+		expect(summarizeActivity(block.items).title).toBe('Ran code, fetched 2 pages, used a tool');
+		expect(summarizeActivity(block.items).steps).toBe(1);
+	});
+
 	it('names reasoning-only runs', () => {
 		const block = groupParts([reasoning(), reasoning()])[0];
 		if (block.type !== 'activity') throw new Error('expected activity');

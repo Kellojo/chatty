@@ -1,3 +1,4 @@
+import { CODE_EXEC_TOOL, readNestedToolCalls } from '$lib/code-exec-tool.js';
 import { isAskUserPart } from '$lib/ask-user.js';
 import { CODING_TASK_NOTICE_PART, isCodingTaskProposalPart } from '$lib/coding-task-proposal.js';
 import { readHtmlRender } from '$lib/html-render.js';
@@ -117,6 +118,15 @@ function priority(kind: string): number {
 	return i === -1 ? ORDER.length : i;
 }
 
+function parseInput(input: string | undefined): unknown {
+	if (!input) return undefined;
+	try {
+		return JSON.parse(input);
+	} catch {
+		return undefined;
+	}
+}
+
 export interface ActivitySummary {
 	/** e.g. "Ran 12 commands, read 4 files, edited 3 files" */
 	title: string;
@@ -145,6 +155,14 @@ export function summarizeActivity(items: IndexedPart[]): ActivitySummary {
 		}
 		const key = PHRASES[kind] ? kind : 'tool';
 		counts.set(key, (counts.get(key) ?? 0) + n);
+		// The tools a code_exec script called count as the work they are.
+		if (name === CODE_EXEC_TOOL) {
+			for (const call of readNestedToolCalls((part as { output?: unknown }).output)) {
+				const nested = describeTool(call.tool, parseInput(call.input)).kind;
+				const nestedKey = PHRASES[nested] ? nested : 'tool';
+				counts.set(nestedKey, (counts.get(nestedKey) ?? 0) + 1);
+			}
+		}
 	}
 	// Specific work first; the generic "used N tools" only fills in when space allows.
 	const phrases = [...counts.entries()]

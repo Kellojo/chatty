@@ -485,6 +485,26 @@ export function toolFailed(part: ToolPartLike): boolean {
 	return typeof output.exitCode === 'number' && output.exitCode !== 0;
 }
 
+/**
+ * Whether a call still runs: no result yet, or only a preliminary one (a code_exec
+ * script reporting the tool calls it makes), and only while its reply is streaming.
+ */
+export function isToolRunning(
+	part: { state: string; preliminary?: boolean },
+	active: boolean
+): boolean {
+	return active && isToolPending(part);
+}
+
+/** Started but without a final result: running, or interrupted once its reply ended. */
+export function isToolPending(part: { state: string; preliminary?: boolean }): boolean {
+	return (
+		part.state === 'input-streaming' ||
+		part.state === 'input-available' ||
+		part.preliminary === true
+	);
+}
+
 export type SubagentPhase = 'running' | 'done' | 'failed' | 'stopped';
 
 function firstLine(text: unknown): string | null {

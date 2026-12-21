@@ -61,3 +61,5 @@ Next Steps:
 - What would be super usefrul for web based apps, is the option to open the current environment as a preview, so I can test features directly in the browser, without having to run things locally
 
 On the pr creation, i am not fully behind the create pr thingy, is it just the rest api creating the pr for the already pushed branch? Also we probably do need an api to get the current status of a pr, check if it exists, read any comments, ... How do we do that?
+
+- code_exec `callTool`: optional per-server "scripts may only call read-only tools" switch. `@ai-sdk/mcp` keeps MCP annotations in `tool.metadata.annotations`, so the check (`readOnlyHint === true`) fits in `sandboxHost.ts` `isBlocked`, plus a toggle in Settings → MCP servers.

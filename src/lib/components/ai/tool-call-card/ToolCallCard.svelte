@@ -3,6 +3,7 @@
 	import {
 		describeTool,
 		detailCoversInput,
+		isToolPending,
 		subagentActivity,
 		toolFailed,
 		toolOutcome,
@@ -27,6 +28,8 @@
 	import CircleSlashIcon from '@lucide/svelte/icons/circle-slash';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { TOOL_BODY_LIMIT, truncateHead, truncateTail } from './truncate.js';
+	import NestedToolCalls from './NestedToolCalls.svelte';
+	import { CODE_EXEC_TOOL, nestedCallsSummary, readNestedToolCalls } from '$lib/code-exec-tool.js';
 
 	type ToolPart = {
 		type: string;
@@ -35,6 +38,8 @@
 		input?: unknown;
 		output?: unknown;
 		errorText?: string;
+		/** A result the tool will still replace (a code_exec script reporting its tool calls). */
+		preliminary?: boolean;
 	};
 
 	// `active`: the response this call belongs to is still being generated. If not,
@@ -52,7 +57,7 @@
 	const name = $derived(getToolOrDynamicToolName(part as never));
 	const display = $derived(describeTool(name, part.input));
 	const outcome = $derived(toolOutcome(name, part.output));
-	const incomplete = $derived(part.state === 'input-streaming' || part.state === 'input-available');
+	const incomplete = $derived(isToolPending(part));
 	const running = $derived(incomplete && active);
 	const interrupted = $derived(incomplete && !active);
 	const failed = $derived(toolFailed(part));
@@ -225,9 +230,15 @@
 		open || failed
 			? part.state === 'output-error'
 				? (part.errorText ?? '')
-				: outputText(part.output)
+				: withoutCallTrace(outputText(part.output))
 			: ''
 	);
+
+	/** The model's summary of a script's tool calls; the list above already shows them. */
+	function withoutCallTrace(text: string): string {
+		if (name !== CODE_EXEC_TOOL || !text) return text;
+		return text.replace(/\n*Tool calls \(\d+\): [^\n]*$/, '').trimEnd();
+	}
 	const resultTruncated = $derived(resultText.length > TOOL_BODY_LIMIT);
 	// Terminal output keeps its end, where the summary or error is.
 	const resultBody = $derived(
@@ -251,8 +262,13 @@
 		const cause = line.replace(/^The coding agent reported an error:\s*/i, '');
 		return cause ? cause.charAt(0).toUpperCase() + cause.slice(1) : line;
 	}
-	const hasBody = $derived(showInput || hasResult || running);
-	const labelled = $derived(showInput && hasResult);
+	/** The tools a code_exec script called, live while it runs. */
+	const nestedCalls = $derived(name === CODE_EXEC_TOOL ? readNestedToolCalls(part.output) : []);
+	const nestedSummary = $derived(nestedCallsSummary(nestedCalls, running));
+	const hasBody = $derived(showInput || hasResult || running || nestedCalls.length > 0);
+	const labelled = $derived(
+		(showInput && hasResult) || (nestedCalls.length > 0 && (showInput || hasResult))
+	);
 </script>
 
 {#snippet brandMark()}
@@ -339,8 +355,13 @@
 					{/if}
 				</span>
 				<!-- Labels can be long (e.g. a secret request's prompt); truncate instead of overflowing. -->
-				<span class="min-w-0 truncate font-medium text-foreground/90" title={display.label}
-					>{display.label}</span
+				<span
+					class={cn(
+						'min-w-0 truncate font-medium text-foreground/90',
+						// A short label of our own; the summary beside it shouldn't squeeze it.
+						nestedSummary && 'shrink-0'
+					)}
+					title={display.label}>{display.label}</span
 				>
 				{#if detail}
 					<span
@@ -369,6 +390,8 @@
 						{/if}
 					{:else if diffStat}
 						<DiffStat diff={diffStat} />
+					{:else if nestedSummary}
+						<span class="max-w-36 truncate sm:max-w-64" title={nestedSummary}>{nestedSummary}</span>
 					{/if}
 					<ChevronRightIcon
 						aria-hidden="true"
@@ -385,6 +408,9 @@
 		{/if}
 		{#if open && hasBody && !subagent}
 			<div class="mt-1 mb-2 ml-1 flex flex-col gap-2 sm:ml-9">
+				{#if nestedCalls.length > 0}
+					<NestedToolCalls calls={nestedCalls} active={running} />
+				{/if}
 				{#if showInput}
 					<div>
 						{#if labelled}
