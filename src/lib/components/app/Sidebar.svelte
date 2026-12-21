@@ -44,6 +44,12 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { syncAnimation } from '$lib/sync-animation.js';
+	import {
+		highlightTerms,
+		queryTerms,
+		type HighlightSegment,
+		type SearchMatch
+	} from '$lib/search-highlight.js';
 	import UserAvatar from './UserAvatar.svelte';
 	import { activeChats } from '$lib/state/active-chats.svelte.js';
 	import { serverActiveChats } from '$lib/state/chat-status.svelte.js';
@@ -502,6 +508,9 @@
 
 	let query = $state('');
 	let searchResults = $state<Conversation[] | null>(null);
+	/** Why each result matched in its messages, and the words to mark in titles. */
+	let searchMatchesById = $state<Record<string, SearchMatch>>({});
+	let searchTerms = $state<string[]>([]);
 	let activeResultId = $state<string | null>(null);
 	let renameTarget = $state<Conversation | null>(null);
 	let renameText = $state('');
@@ -804,7 +813,7 @@
 	// earlier response can't replace them (and Enter can't open a stale match).
 	let searchSeq = 0;
 	/** The query the shown results answer; while a newer one is loading, keys wait. */
-	let resultsQuery = '';
+	let resultsQuery = $state('');
 	async function search() {
 		const seq = ++searchSeq;
 		const q = query.trim();
@@ -815,9 +824,14 @@
 		}
 		const res = await fetch(`/api/conversations/search?q=${encodeURIComponent(q)}`);
 		if (!res.ok) return;
-		const data = (await res.json()) as { conversations: Conversation[] };
+		const data = (await res.json()) as {
+			conversations: Conversation[];
+			matches?: Record<string, SearchMatch>;
+		};
 		if (seq !== searchSeq) return;
 		searchResults = data.conversations;
+		searchMatchesById = data.matches ?? {};
+		searchTerms = queryTerms(q);
 		resultsQuery = q;
 		activeResultId = null;
 	}
@@ -826,6 +840,8 @@
 		searchSeq++;
 		query = '';
 		searchResults = null;
+		searchMatchesById = {};
+		searchTerms = [];
 		activeResultId = null;
 	}
 
@@ -1165,8 +1181,16 @@
 	{@const status = rowStatus(c, state)}
 	{@const leads = state === 'working' || state === 'waiting' || attention}
 	{@const source = c.coding ? c.coding.projectTitle : chatSource(c)}
-	<!-- The newest message says what the row is about; without one, where it runs. -->
-	{@const summary = c.preview || source}
+	<!-- In search results: the query's words marked in the title, and when only a
+	     message matched, a snippet of it, so every result shows why it's there. -->
+	{@const titleParts = searchResults ? highlightTerms(displayTitle(c), searchTerms) : null}
+	{@const match = searchResults ? searchMatchesById[c.id] : undefined}
+	{@const snippet = match && !titleParts?.some((p) => p.hit) ? match : undefined}
+	{@const matchCount = match && match.count > 1 ? match.count : 0}
+	<!-- The newest message says what the row is about; without one, where it runs. A
+	     search result that matched in a message shows that message instead, so the
+	     line below keeps to where it runs. -->
+	{@const summary = snippet ? source : c.preview || source}
 	<!-- The type icon takes the title's emphasis: full strength on rows that need you. -->
 	{@const iconTone =
 		attention || c.id === currentId
@@ -1225,7 +1249,8 @@
 							? 'font-semibold'
 							: state === 'idle' && !settled && c.id !== currentId && !selected.has(c.id)
 								? 'text-foreground/85 group-focus-within:text-foreground group-hover:text-foreground dark:text-foreground/80'
-								: ''}">{displayTitle(c)}</span
+								: ''}"
+						>{#if titleParts}{@render highlighted(titleParts)}{:else}{displayTitle(c)}{/if}</span
 					>
 					{#if showPrivate && c.private}
 						{@render privateMark()}
@@ -1277,8 +1302,16 @@
 						>
 					{/if}
 				</span>
+				{#if snippet}
+					<span class="mt-1 line-clamp-2 text-xs leading-4 text-foreground/75">
+						<span class="sr-only">, matched:</span>
+						{#if snippet.role === 'user'}<span class="font-medium text-muted-foreground"
+								>You:&#32;</span
+							>{/if}{@render highlighted(snippet.snippet)}
+					</span>
+				{/if}
 				<!-- Nothing to say (no message, model or status on record): one line. -->
-				{#if summary || status || snoozedUntil || c.coding?.pullRequest}
+				{#if summary || status || snoozedUntil || matchCount || c.coding?.pullRequest}
 					<span
 						class="mt-1 flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
 					>
@@ -1293,6 +1326,12 @@
 							{#if summary}<span class="shrink-0" aria-hidden="true">·</span>{/if}
 						{/if}
 						{#if summary}<span class="min-w-0 truncate">{summary}</span>{/if}
+						{#if matchCount}
+							<span class="ml-auto shrink-0 pl-2 tabular-nums">
+								<span class="sr-only">,</span>
+								{matchCount} matches
+							</span>
+						{/if}
 						{#if c.coding?.pullRequest}
 							<span class="ml-auto flex shrink-0 items-center pl-2">
 								{#if c.coding?.pullRequest}
@@ -1395,6 +1434,14 @@
 			{@render rowActions(c, state, '')}
 		{/if}
 	</div>
+{/snippet}
+
+<!-- Search text with the matched words marked: a tint plus an underline, so it isn't colour alone. -->
+{#snippet highlighted(parts: HighlightSegment[])}
+	{#each parts as part, i (i)}{#if part.hit}<mark
+				class="rounded-[3px] bg-warning/25 px-px font-semibold text-foreground shadow-[inset_0_-2px_0_var(--color-warning)] dark:bg-warning/30"
+				>{part.text}</mark
+			>{:else}{part.text}{/if}{/each}
 {/snippet}
 
 <!-- A row's checkbox while picking chats. -->
@@ -1949,7 +1996,7 @@
 			{:else}
 				<p class="px-2 pt-4 text-sm text-muted-foreground">
 					{searchResults
-						? 'No matches.'
+						? `No chats match “${resultsQuery}”.`
 						: filter === 'unread'
 							? 'Nothing unread.'
 							: filter === 'later'

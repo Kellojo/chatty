@@ -4,6 +4,7 @@ import {
 	type CodingConversationSummary,
 	type CodingTaskStatus
 } from '$lib/coding-environments.js';
+import type { HighlightSegment, SearchMatch } from '$lib/search-highlight.js';
 import type { AgentRunStatus, ConversationOrigin } from '$lib/types.js';
 import type { Db } from '../index.js';
 import { inFlightChatChecks } from '../../privacy/in-flight.js';
@@ -763,6 +764,66 @@ export function searchConversations(
 	return db
 		.prepare(searchConversationsSql(ftsQuery !== null, options.scope))
 		.all(...params) as ConversationRow[];
+}
+
+const SNIPPET_OPEN = '\u0001';
+const SNIPPET_CLOSE = '\u0002';
+/** About how many words a result's snippet shows around the match. */
+const SNIPPET_TOKENS = 16;
+
+/**
+ * Why each of these conversations matched in its messages, for the sidebar's
+ * search results: how many messages matched, and a snippet of the latest one
+ * with the matched words marked. Conversations that matched only by title are
+ * left out. Like the search, it skips system messages; unlike it, it doesn't
+ * walk the shown version, so the count may include other branches.
+ */
+export function searchMatches(
+	db: Db,
+	conversationIds: string[],
+	query: string
+): Map<string, SearchMatch> {
+	const ftsQuery = toFtsQuery(query.trim());
+	const result = new Map<string, SearchMatch>();
+	if (!ftsQuery || conversationIds.length === 0) return result;
+	const marks = conversationIds.map(() => '?').join(', ');
+	const counts = db
+		.prepare(
+			`SELECT m.conversation_id AS id, count(*) AS n, max(f.rowid) AS last
+			 FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
+			 WHERE messages_fts MATCH ? AND m.conversation_id IN (${marks}) AND m.role != 'system'
+			 GROUP BY m.conversation_id`
+		)
+		.all(ftsQuery, ...conversationIds) as { id: string; n: number; last: number }[];
+	if (counts.length === 0) return result;
+	const snippets = db
+		.prepare(
+			`SELECT f.rowid AS rowid, m.role AS role,
+			   snippet(messages_fts, 1, char(1), char(2), '…', ${SNIPPET_TOKENS}) AS text
+			 FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
+			 WHERE messages_fts MATCH ? AND f.rowid IN (${counts.map(() => '?').join(', ')})`
+		)
+		.all(ftsQuery, ...counts.map((c) => c.last)) as { rowid: number; role: string; text: string }[];
+	const byRowid = new Map(snippets.map((s) => [s.rowid, s]));
+	for (const { id, n, last } of counts) {
+		const snippet = byRowid.get(last);
+		if (!snippet) continue;
+		result.set(id, { role: snippet.role, count: n, snippet: parseSnippet(snippet.text) });
+	}
+	return result;
+}
+
+/** Splits FTS snippet text at its match marks, folding line breaks into spaces. */
+function parseSnippet(text: string): HighlightSegment[] {
+	const segments: HighlightSegment[] = [];
+	const flat = text.replace(/\s+/g, ' ').trim();
+	let hit = false;
+	for (const part of flat.split(new RegExp(`([${SNIPPET_OPEN}${SNIPPET_CLOSE}])`))) {
+		if (part === SNIPPET_OPEN) hit = true;
+		else if (part === SNIPPET_CLOSE) hit = false;
+		else if (part) segments.push({ text: part, hit });
+	}
+	return segments;
 }
 
 /** How many matching conversations relevance ranking considers before it sorts. */

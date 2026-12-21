@@ -14,6 +14,7 @@ import {
 	searchConversations,
 	searchConversationsRanked,
 	searchConversationsSql,
+	searchMatches,
 	listSnoozedConversations,
 	settleConversation,
 	snoozeConversation,
@@ -142,6 +143,32 @@ describe('conversations repo', () => {
 		createConversation(db, 'u1', { title: 'unrelated' });
 		const hits = searchConversations(db, 'u1', 'quarterly');
 		expect(new Set(hits.map((c) => c.id))).toEqual(new Set([byTitle.id, byContent.id]));
+	});
+
+	it('searchMatches counts message hits and snippets the latest one', () => {
+		const chat = createConversation(db, 'u1', { title: 'random' });
+		createMessage(db, {
+			conversationId: chat.id,
+			role: 'user',
+			parts: [{ type: 'text', text: 'which voices sound\nleast robotic?' }]
+		});
+		createMessage(db, {
+			conversationId: chat.id,
+			role: 'assistant',
+			parts: [{ type: 'text', text: 'Kokoro voices load on the first request.' }]
+		});
+		const titleOnly = createConversation(db, 'u1', { title: 'voice notes' });
+		const matches = searchMatches(db, [chat.id, titleOnly.id], 'voic');
+		expect(matches.has(titleOnly.id)).toBe(false);
+		expect(matches.get(chat.id)).toEqual({
+			role: 'assistant',
+			count: 2,
+			snippet: [
+				{ text: 'Kokoro ', hit: false },
+				{ text: 'voices', hit: true },
+				{ text: ' load on the first request.', hit: false }
+			]
+		});
 	});
 
 	it('searchConversations treats LIKE wildcards literally', () => {

@@ -5,6 +5,7 @@ import {
 	MAX_SEARCH_PAGE_SIZE,
 	SEARCH_PAGE_SIZE,
 	searchConversations,
+	searchMatches,
 	toPublic
 } from '$lib/server/db/repo/conversations.js';
 import type { RequestHandler } from './$types';
@@ -12,11 +13,19 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = ({ locals, url }) => {
 	const user = requireUser(locals);
 	const q = url.searchParams.get('q')?.trim() ?? '';
-	if (!q) return json({ conversations: [] });
+	if (!q) return json({ conversations: [], matches: {} });
 	const limit = intParam(url, 'limit', SEARCH_PAGE_SIZE, 1, MAX_SEARCH_PAGE_SIZE);
 	const offset = intParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+	const db = getDb();
+	const conversations = searchConversations(db, user.id, q, { limit, offset });
+	const matches = searchMatches(
+		db,
+		conversations.map((c) => c.id),
+		q
+	);
 	return json({
-		conversations: searchConversations(getDb(), user.id, q, { limit, offset }).map(toPublic)
+		conversations: conversations.map(toPublic),
+		matches: Object.fromEntries(matches)
 	});
 };
 
