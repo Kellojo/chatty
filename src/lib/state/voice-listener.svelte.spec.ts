@@ -102,10 +102,14 @@ describe('createVoiceListener (server speech to text)', () => {
 		listener.listen();
 		mic.speak();
 
+		const shown = new Set<string>();
 		const deadline = performance.now() + 15_000;
 		while (turns.length === 0 && performance.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 50));
+			shown.add(listener.interim);
+			await new Promise((r) => setTimeout(r, 20));
 		}
+		// The first part's words show while the turn goes on.
+		expect(shown).toContain('Plan a trip');
 		// Nothing else arrives afterwards as a second turn.
 		await new Promise((r) => setTimeout(r, 300));
 		listener.close();

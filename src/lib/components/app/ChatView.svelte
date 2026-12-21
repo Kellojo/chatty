@@ -82,6 +82,7 @@
 	import { haptic } from '$lib/haptics.svelte.js';
 	import MicButton from '$lib/components/app/MicButton.svelte';
 	import { createSpeechRecognition } from '$lib/state/speech-recognition.svelte.js';
+	import { createDictation } from '$lib/state/dictation.svelte.js';
 	import { createServerSpeechRecognition } from '$lib/state/server-speech-recognition.svelte.js';
 	import { createSpeechPlayback } from '$lib/state/speech-playback.svelte.js';
 	import { createVoiceMode, voiceModeSupported } from '$lib/state/voice-mode.svelte.js';
@@ -261,12 +262,15 @@
 	// The unsent text survives switching chats (this view remounts per chat).
 	let input = $state(drafts.get(untrack(() => initialConversation.id)));
 	const initialSttModel = untrack(() => sttModel);
-	const speech = initialSttModel
-		? createServerSpeechRecognition(initialSttModel, { privacy: speechPrivacy })
-		: createSpeechRecognition({ private: () => conversation.private });
-	// Turned private mid-dictation: stop listening rather than keep sending audio out.
-	$effect(() => {
-		if (micBlocked && (speech.recording || speech.busy)) untrack(() => speech.stop());
+	const dictation = createDictation({
+		speech: initialSttModel
+			? createServerSpeechRecognition(initialSttModel, { privacy: speechPrivacy })
+			: createSpeechRecognition({ private: () => conversation.private }),
+		getInput: () => input,
+		setInput: (value) => (input = value),
+		textarea: () => composerTextarea(),
+		blocked: () => micBlocked !== undefined,
+		onerror: (message) => toast.error(message)
 	});
 	const playback = createSpeechPlayback({
 		serverTts: serverTtsUsable,
@@ -309,9 +313,6 @@
 	});
 	onMount(() => voice.stop);
 
-	/** Dictation is recording or transcribing: Voice mode isn't offered meanwhile. */
-	const dictating = $derived(speech.recording || speech.busy);
-
 	// Ending voice mode brings the composer back: focus goes to it, as it was
 	// on the Voice button when voice mode started (desktop only, so phones
 	// don't throw up the keyboard).
@@ -333,25 +334,13 @@
 	});
 
 	function startVoice() {
-		speech.stop();
-		speech.reset();
+		dictation.cancel();
 		playback.stop();
 		haptic('light');
 		void voice.start();
 	}
 	let selectedFiles = $state<File[]>([]);
 	let fileInput: HTMLInputElement | undefined = $state();
-
-	const displayInput = $derived(speech.recording ? (input + ' ' + speech.display).trim() : input);
-
-	$effect(() => {
-		if (!speech.recording && speech.finalTranscript) {
-			input = (input + ' ' + speech.finalTranscript).trim();
-			speech.reset();
-		}
-	});
-
-	$effect(() => () => speech.destroy());
 
 	function createChat(): Chat<UIMessage> {
 		return new Chat({
@@ -685,7 +674,7 @@
 	// The run ended but resumes by itself once its background work reports back
 	// (the sidebar's "Waiting"): said at the end of the log too.
 	const backgroundWaiting = $derived(coding?.status === 'waiting' && !waiting && !streaming);
-	const hasContent = $derived(displayInput.trim().length > 0 || selectedFiles.length > 0);
+	const hasContent = $derived(dictation.value.trim().length > 0 || selectedFiles.length > 0);
 
 	let scroll = $state<ChatContainerContext>();
 	// Only new output glides into view. Everything else that resizes the log —
@@ -1094,7 +1083,10 @@
 	 * message it becomes, or into the queue. (Not for edits or typed answers to a
 	 * coding task, which don't add a message.)
 	 */
-	async function sendFromComposer(text: string) {
+	async function sendFromComposer() {
+		// Mid-dictation the last words are still on their way: they belong to the message.
+		const text = await dictation.finish();
+		if (text === null) return;
 		const trimmed = text.trim();
 		const plain = !editing && !(codingAnswerTarget && trimmed && selectedFiles.length === 0);
 		const flight = plain
@@ -1107,8 +1099,6 @@
 
 	/** Sends the composer's message, or queues it while the chat is busy. Resolves true once it's on its way. */
 	async function send(text: string): Promise<boolean> {
-		speech.stop();
-		speech.reset();
 		const trimmed = text.trim();
 		if (trimmed || selectedFiles.length > 0 || editing?.keptFiles.length) haptic('light');
 		if (editing) {
@@ -1648,6 +1638,10 @@
 					voice.stop();
 					return true;
 				}
+				if (dictation.active) {
+					dictation.dismiss();
+					return true;
+				}
 				if (streaming) {
 					void stop();
 					return true;
@@ -1692,7 +1686,7 @@
 							run: () => voice.stop()
 						}
 					]
-				: voiceSupported && !isCoding && !editing && !sending && !dictating
+				: voiceSupported && !isCoding && !editing && !sending && !dictation.active
 					? [
 							{
 								id: 'chat:voice',
@@ -2037,9 +2031,9 @@
 		{:else}
 			<PromptInput
 				class="launch-composer"
-				value={displayInput}
-				onValueChange={(v) => (input = v)}
-				onSubmit={() => sendFromComposer(displayInput)}
+				value={dictation.value}
+				onValueChange={dictation.edit}
+				onSubmit={sendFromComposer}
 			>
 				{#if canvasSession}
 					<CanvasChips chips={canvasSession.chips} onremove={(id) => canvasSession?.deselect(id)} />
@@ -2062,7 +2056,7 @@
 						<Button variant="ghost" size="icon" aria-label="Attach files" onclick={pickFiles}>
 							<PaperclipIcon class="size-4" />
 						</Button>
-						<MicButton {speech} blockedReason={micBlocked} />
+						<MicButton {dictation} blockedReason={micBlocked} />
 					</div>
 					{#if streaming && !canSend}
 						<Button
@@ -2085,10 +2079,10 @@
 							<RotateCcwIcon class="size-4" />
 							{recovery.label}
 						</Button>
-					{:else if voiceSupported && !isCoding && !canSend && !editing && !sending && !dictating}
+					{:else if voiceSupported && !isCoding && !canSend && !editing && !sending && !dictation.active}
 						<!-- An empty composer offers voice mode where Send would be (Send needs text anyway). -->
 						<VoiceModeButton onclick={startVoice} />
-					{:else if dictating && !canSend}
+					{:else if dictation.active && !canSend}
 						<!-- Nothing to send yet: the recording pill is the action while dictating. -->
 						{#if voiceSupported && !isCoding && !editing}
 							<VoiceModeButton blockedReason="Finish dictating first" onclick={startVoice} />
@@ -2101,7 +2095,7 @@
 							disabled={!canSend}
 							aria-label={queues ? 'Queue message' : sendAnswers ? 'Send answer' : 'Send'}
 							title={queues ? 'Queue — sends when the reply finishes' : undefined}
-							onclick={() => sendFromComposer(displayInput)}
+							onclick={sendFromComposer}
 						>
 							{#if queues}
 								<ListEndIcon class="size-4" />

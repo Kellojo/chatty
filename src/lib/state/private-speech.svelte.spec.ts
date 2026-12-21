@@ -50,7 +50,7 @@ describe('browser speech recognition in a private chat', () => {
 		expect(publicChat.supported).toBe(true);
 		await publicChat.start();
 		expect(constructed).toHaveBeenCalledTimes(1);
-		publicChat.destroy();
+		publicChat.cancel();
 	});
 
 	it('voice mode cannot listen with browser recognition in a private chat', async () => {

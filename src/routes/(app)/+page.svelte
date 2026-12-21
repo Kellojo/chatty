@@ -39,6 +39,8 @@
 		type SpeechPrivacy
 	} from '$lib/private-speech.js';
 	import { createSpeechRecognition } from '$lib/state/speech-recognition.svelte.js';
+	import { createDictation } from '$lib/state/dictation.svelte.js';
+	import { registerChatShortcuts } from '$lib/state/shortcuts.js';
 	import { createServerSpeechRecognition } from '$lib/state/server-speech-recognition.svelte.js';
 	import { decodeModelRef } from '$lib/model-ref.js';
 	import { pickerModelGroups, syncModelCatalog } from '$lib/state/model-catalog.svelte.js';
@@ -64,19 +66,26 @@
 	let input = $state('');
 	// Read when dictation is sent: an unsaved chat says whether it will be private.
 	const speechPrivacy = (): SpeechPrivacy => ({ private: isPrivate });
-	const speech = data.sttModel
-		? createServerSpeechRecognition(data.sttModel, { privacy: speechPrivacy })
-		: createSpeechRecognition({ private: () => isPrivate });
-	const displayInput = $derived(speech.recording ? (input + ' ' + speech.display).trim() : input);
-
-	$effect(() => {
-		if (!speech.recording && speech.finalTranscript) {
-			input = (input + ' ' + speech.finalTranscript).trim();
-			speech.reset();
-		}
+	const dictation = createDictation({
+		speech: data.sttModel
+			? createServerSpeechRecognition(data.sttModel, { privacy: speechPrivacy })
+			: createSpeechRecognition({ private: () => isPrivate }),
+		getInput: () => input,
+		setInput: (value) => (input = value),
+		textarea: () => promptTextarea(),
+		blocked: () => micBlocked !== undefined,
+		onerror: (message) => toast.error(message)
 	});
-
-	$effect(() => () => speech.destroy());
+	onMount(() =>
+		registerChatShortcuts({
+			escape: () => {
+				if (!dictation.active) return false;
+				dictation.dismiss();
+				return true;
+			},
+			lastReply: () => null
+		})
+	);
 	let busy = $state(false);
 	let picked = $state('');
 	let personaId = $state('');
@@ -103,10 +112,14 @@
 		data.codingSuggestions.length > 0 ? data.codingSuggestions : DEFAULT_CODING_SUGGESTIONS
 	);
 
-	function focusPrompt(): HTMLTextAreaElement | null {
-		const textarea = document.querySelector<HTMLTextAreaElement>(
+	function promptTextarea(): HTMLTextAreaElement | null {
+		return document.querySelector<HTMLTextAreaElement>(
 			'[role=region][aria-label="New chat"] textarea'
 		);
+	}
+
+	function focusPrompt(): HTMLTextAreaElement | null {
+		const textarea = promptTextarea();
 		textarea?.focus();
 		return textarea;
 	}
@@ -257,8 +270,8 @@
 	);
 	const canSend = $derived(
 		coding
-			? displayInput.trim().length > 0 && !busy && codingDraft !== null
-			: (displayInput.trim().length > 0 || selectedFiles.length > 0) &&
+			? dictation.value.trim().length > 0 && !busy && codingDraft !== null
+			: (dictation.value.trim().length > 0 || selectedFiles.length > 0) &&
 					!busy &&
 					!modelMissing &&
 					!untrustedModel
@@ -333,10 +346,6 @@
 			? PRIVATE_MIC_HINT
 			: undefined
 	);
-	// Turned private mid-dictation: stop listening rather than keep sending audio out.
-	$effect(() => {
-		if (micBlocked && (speech.recording || speech.busy)) untrack(() => speech.stop());
-	});
 	const voiceSupported = $derived(
 		voiceModeSupported(
 			data.sttModel,
@@ -357,17 +366,15 @@
 			!coding &&
 			!modelMissing &&
 			!untrustedModel &&
-			displayInput.trim() === '' &&
+			dictation.value.trim() === '' &&
 			selectedFiles.length === 0 &&
-			!speech.recording &&
-			!speech.busy
+			!dictation.active
 	);
 
 	/** Opens a new chat in voice mode. */
 	async function startVoiceChat() {
 		if (busy || modelMissing || untrustedModel) return;
-		speech.stop();
-		speech.reset();
+		dictation.cancel();
 		// Unlocked by this click, for the chat page that voice mode runs on.
 		unlockVoiceAudio();
 		busy = true;
@@ -386,9 +393,14 @@
 		}
 	}
 
+	async function startFromComposer() {
+		// Mid-dictation the last words are still on their way: they belong to the message.
+		const text = await dictation.finish();
+		if (text !== null) await startChat(text);
+	}
+
 	async function startChat(text: string) {
-		speech.stop();
-		speech.reset();
+		dictation.cancel();
 		const trimmed = text.trim();
 		const draft = coding ? codingDraft : null;
 		if (
@@ -487,9 +499,9 @@
 	<div class="w-full max-w-2xl center-in-viewport">
 		<PromptInput
 			class="launch-composer"
-			value={displayInput}
-			onValueChange={(v) => (input = v)}
-			onSubmit={() => startChat(displayInput)}
+			value={dictation.value}
+			onValueChange={dictation.edit}
+			onSubmit={startFromComposer}
 		>
 			{#if selectedFiles.length > 0}
 				<!-- Lifts off with the message when a chat starts (launch.css). -->
@@ -547,11 +559,11 @@
 							/>
 						{/if}
 					{/if}
-					<MicButton {speech} blockedReason={micBlocked} />
+					<MicButton {dictation} blockedReason={micBlocked} />
 				</div>
 				{#if offerVoice}
 					<VoiceModeButton disabled={busy} onclick={startVoiceChat} />
-				{:else if (speech.recording || speech.busy) && !canSend}
+				{:else if dictation.active && !canSend}
 					<!-- Nothing to send yet: the recording pill is the action while dictating. -->
 					{#if voiceSupported && !coding && !modelMissing}
 						<VoiceModeButton blockedReason="Finish dictating first" onclick={startVoiceChat} />
@@ -571,7 +583,7 @@
 								: untrustedModel
 									? 'Pick a trusted model for a private chat'
 									: 'Send'}
-						onclick={() => startChat(displayInput)}
+						onclick={startFromComposer}
 					>
 						<ArrowUpIcon class="size-4" />
 					</Button>

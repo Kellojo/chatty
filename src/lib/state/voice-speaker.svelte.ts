@@ -7,7 +7,8 @@ import {
 	privateBrowserVoice,
 	utteranceLang
 } from './speech-playback.svelte.js';
-import { voicePlayers } from './voice-audio.js';
+import type { LoudnessEnvelope } from '$lib/loudness.js';
+import { measureLoudness, voicePlayers } from './voice-audio.js';
 
 /** The first piece is kept short so the voice starts quickly; later ones batch up. */
 const FIRST_CHUNK = 200;
@@ -50,6 +51,8 @@ export function createVoiceSpeaker(options: {
 	let wake: (() => void) | null = null;
 	let ondone: (() => void) | null = null;
 	let controller: AbortController | null = null;
+	/** The clip playing now and how loud it is over time (see readLevel). */
+	let playing: { el: HTMLAudioElement; loudness: LoudnessEnvelope } | null = null;
 	/** Object URLs of fetched audio, revoked once played or on stop. */
 	const urls: string[] = [];
 
@@ -111,6 +114,7 @@ export function createVoiceSpeaker(options: {
 		ended = false;
 		running = false;
 		speaking = false;
+		playing = null;
 		wake = null;
 		ondone = null;
 	}
@@ -180,16 +184,25 @@ export function createVoiceSpeaker(options: {
 				const audio = fetchSpeech(text, signal, undefined, privacy());
 				const before = played[i - 1] ?? Promise.resolve();
 				const playback = (async () => {
-					const url = await audio;
-					urls.push(url);
-					// Loads into an idle element while an earlier batch is still playing.
+					const clip = await audio;
 					if (gen !== generation) return;
+					const url = URL.createObjectURL(clip);
+					urls.push(url);
+					// Only for the orb: playback never waits for it.
+					const loudness = measureLoudness(clip);
+					// Loads into an idle element while an earlier batch is still playing.
 					el.preload = 'auto';
 					el.src = url;
 					el.load();
 					await before;
 					if (gen !== generation) return;
+					playing = null;
+					void loudness.then((measured) => {
+						if (gen === generation && measured && !finished) playing = { el, loudness: measured };
+					});
+					let finished = false;
 					await play(el, signal);
+					finished = true;
 					URL.revokeObjectURL(url);
 					urls.splice(urls.indexOf(url), 1);
 				})();
@@ -231,6 +244,10 @@ export function createVoiceSpeaker(options: {
 	return {
 		get speaking() {
 			return speaking;
+		},
+		/** How loud the reply is right now (0–1); null when that isn't known (browser voices). */
+		readLevel(): number | null {
+			return playing ? playing.loudness.at(playing.el.currentTime) : null;
 		},
 		begin,
 		push,

@@ -6,8 +6,20 @@
 	import VoiceBar from '$lib/components/app/VoiceBar.svelte';
 	import type { VoiceMode, VoicePhase } from '$lib/state/voice-mode.svelte.js';
 
-	const idleSpeech = { supported: true, recording: false, start() {}, stop() {} };
-	const recordingSpeech = { ...idleSpeech, recording: true };
+	const idle = {
+		supported: true,
+		starting: false,
+		recording: false,
+		busy: false,
+		failed: false,
+		start() {},
+		stop() {},
+		retry() {},
+		dismiss() {},
+		readFrequencyData: () => new Uint8Array(0)
+	};
+	const recording = { ...idle, recording: true };
+	const failed = { ...idle, failed: true };
 
 	function fakeVoice(phase: VoicePhase, extra: Partial<VoiceMode> = {}): VoiceMode {
 		return {
@@ -17,6 +29,7 @@
 			lastHeard: '',
 			readLevel: () => 0.04,
 			readPause: () => 0,
+			readReply: () => null,
 			tap() {},
 			stop() {},
 			setMuted() {},
@@ -29,14 +42,17 @@
 	<section class="flex flex-col gap-2">
 		<p class="text-xs text-muted-foreground">Composer, empty: dictation mic · voice mode button</p>
 		<div class="flex items-center justify-between rounded-3xl border bg-card p-3">
-			<MicButton speech={idleSpeech} />
+			<MicButton dictation={idle} />
 			<VoiceModeButton onclick={() => {}} />
 		</div>
 	</section>
 	<section class="flex flex-col gap-2">
-		<p class="text-xs text-muted-foreground">Composer, dictating</p>
+		<p class="text-xs text-muted-foreground">Composer, dictating · a part failed</p>
 		<div class="flex items-center justify-between rounded-3xl border bg-card p-3">
-			<MicButton speech={recordingSpeech} />
+			<div class="flex items-center gap-1">
+				<MicButton dictation={recording} />
+				<MicButton dictation={failed} />
+			</div>
 			<VoiceModeButton blockedReason="Finish dictating first" onclick={() => {}} />
 		</div>
 	</section>

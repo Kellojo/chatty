@@ -58,7 +58,11 @@ export function createSpeechRecognition(
 	let busy = $state(false);
 	let finalTranscript = $state('');
 	let interim = $state('');
-	const display: string = $derived((finalTranscript + ' ' + interim).trim());
+	/** How many words were already handed over (see take). */
+	let taken = $state(0);
+	const display: string = $derived(
+		(finalTranscript + ' ' + interim).split(/\s+/).filter(Boolean).slice(taken).join(' ')
+	);
 
 	let recognition: SpeechRecognitionInstance | null = null;
 	let audioCtx: AudioContext | null = null;
@@ -104,17 +108,16 @@ export function createSpeechRecognition(
 		} else {
 			message = 'Speech recognition failed';
 		}
-		recording = false;
-		busy = false;
-		cleanupAudio();
-		interim = '';
+		finish();
 		return message;
 	}
 
-	function onEnd() {
+	/** Recognition is over; words it never settled on are kept as they were shown. */
+	function finish() {
 		recording = false;
 		busy = false;
 		cleanupAudio();
+		finalTranscript = `${finalTranscript} ${interim}`.trim();
 		interim = '';
 	}
 
@@ -127,7 +130,7 @@ export function createSpeechRecognition(
 
 	async function start(options?: { onError?: (message: string) => void }) {
 		const Ctor = recognitionCtor();
-		if (!Ctor || !allowed() || recording) return;
+		if (!Ctor || !allowed() || recording || busy) return;
 		const r = new Ctor();
 		r.continuous = true;
 		r.interimResults = true;
@@ -136,6 +139,7 @@ export function createSpeechRecognition(
 		recognition = r;
 		finalTranscript = '';
 		interim = '';
+		taken = 0;
 
 		r.onresult = onResult;
 		const errHandler = (event: SpeechRecognitionEvent) => {
@@ -145,7 +149,7 @@ export function createSpeechRecognition(
 			}
 		};
 		r.onerror = errHandler;
-		r.onend = onEnd;
+		r.onend = finish;
 
 		try {
 			recording = true;
@@ -166,6 +170,11 @@ export function createSpeechRecognition(
 				// fine — waveform just won't render
 			}
 
+			// Cancelled while the browser was asking for the microphone.
+			if (recognition !== r) {
+				if (!recognition) cleanupAudio();
+				return;
+			}
 			r.start();
 		} catch (e) {
 			console.error('Speech recognition start failed:', e);
@@ -181,20 +190,24 @@ export function createSpeechRecognition(
 		}
 	}
 
-	function reset() {
-		finalTranscript = '';
-		interim = '';
-	}
-
-	function destroy() {
+	/** Drops everything dictated since `start` that wasn't taken yet. */
+	function cancel() {
 		if (recognition) {
+			recognition.onresult = null;
+			recognition.onerror = null;
+			recognition.onend = null;
 			try {
 				recognition.abort();
 			} catch {
 				// isolate already destroyed
 			}
+			recognition = null;
 		}
 		cleanupAudio();
+		recording = false;
+		busy = false;
+		finalTranscript = '';
+		interim = '';
 	}
 
 	return {
@@ -207,19 +220,19 @@ export function createSpeechRecognition(
 		get busy() {
 			return busy;
 		},
-		get finalTranscript() {
-			return finalTranscript;
-		},
-		get interim() {
-			return interim;
-		},
+		/** The text so far that wasn't taken yet. */
 		get display() {
 			return display;
 		},
 		start,
 		stop,
-		reset,
-		destroy,
+		cancel,
+		/** Hands over the text so far; `display` goes on with what follows. */
+		take(): string {
+			const text = display;
+			taken += text ? text.split(' ').length : 0;
+			return text;
+		},
 		readFrequencyData
 	};
 }

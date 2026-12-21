@@ -5,21 +5,21 @@
 	let {
 		phase,
 		muted,
-		interim,
 		pressed,
 		readLevel,
-		readPause
+		readPause,
+		readReply
 	}: {
 		phase: VoicePhase;
 		muted: boolean;
-		/** Live words while the user talks: each new one flows into the orb as a droplet. */
-		interim: string;
 		/** The orb is being pressed: it squashes and sprays its droplets. */
 		pressed: boolean;
-		/** Microphone loudness (RMS, 0–1). */
+		/** Microphone loudness (RMS, 0–1): syllables flow into the orb as droplets. */
 		readLevel: () => number;
 		/** End-of-turn pause progress (0–1): drawn as a ring closing around the orb. */
 		readPause: () => number;
+		/** Loudness of the reply being read (0–1); null when unknown, then it is made up. */
+		readReply: () => number | null;
 	} = $props();
 
 	/*
@@ -44,6 +44,38 @@
 		'speaking',
 		'muted'
 	];
+
+	type Rgb = [number, number, number];
+	type Shades = { top: Rgb; main: Rgb; edge: Rgb; line: Rgb };
+	type Palette = Partial<Record<Look, Shades>> & { default: Shades };
+
+	function rgb(h: number, s: number, l: number): Rgb {
+		const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+		const channel = (n: number) => {
+			const k = (n + (((h % 360) + 360) % 360) / 30) % 12;
+			return 255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+		};
+		return [channel(0), channel(8), channel(4)];
+	}
+	/** The orb's gradient for one colour, and its rings in a shade that stands out. */
+	const shades = (h: number, s: number, l: number, dark: boolean): Shades => ({
+		top: rgb(h - 14, s, Math.min(90, l + 24)),
+		main: rgb(h, s, l),
+		edge: rgb(h + 8, s, l - 5),
+		line: rgb(h, s, dark ? l + 10 : l - 8)
+	});
+	const palette = (dark: boolean): Palette => ({
+		default: shades(222, 88, 58, dark),
+		thinking: shades(262, 78, 63, dark),
+		speaking: shades(205, 90, 55, dark),
+		muted: { ...shades(36, 60, 58, dark), line: rgb(32, 80, dark ? 68 : 40) },
+		off: shades(220, 6, dark ? 60 : 50, dark),
+		transcribing: shades(176, 68, 46, dark),
+		starting: shades(222, 60, 60, dark)
+	});
+	const LIGHT = palette(false);
+	const DARK = palette(true);
+
 	const DROPS = 8;
 	const WORDS = 6;
 	const C = 150;
@@ -67,7 +99,8 @@
 		const stops = [...root.querySelectorAll('stop')];
 		const circles = [...root.querySelectorAll<SVGCircleElement>('.d')];
 		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-		const mo = reduce ? 0.35 : 1;
+		// Reduced motion: a calm, nearly still orb; colour, glow and rings carry the state.
+		const mo = reduce ? 0.1 : 1;
 
 		const drops = circles.slice(0, DROPS).map((e, i) => ({
 			e,
@@ -102,7 +135,10 @@
 		// effect (and the droplets' state) isn't rebuilt on every phase change.
 		let prev: VoicePhase = untrack(() => phase);
 		let prevPressed = false;
-		let wordCount = 0;
+		let prevMuted = untrack(() => muted);
+		/** The level a moment ago: rising well above it is a new syllable. */
+		let recent = 0;
+		let lastSyllable = 0;
 		let level = 0;
 		let pause = 0;
 		let press = 0;
@@ -120,22 +156,21 @@
 			for (const k of LOOKS) if (w[k] > 1e-4) out += (vals[k] ?? vals.default) * w[k];
 			return out;
 		};
-		const mix3 = (
-			vals: Partial<Record<Look, [number, number, number]>> & { default: [number, number, number] }
-		) => {
+		// Mixed as RGB: easing the hue itself would take blue to amber through green.
+		const mixColor = (palette: Palette, part: keyof Shades) => {
 			const out = [0, 0, 0];
 			for (const k of LOOKS) {
 				if (w[k] < 1e-4) continue;
-				const v = vals[k] ?? vals.default;
-				for (let i = 0; i < 3; i++) out[i] += v[i] * w[k];
+				const c = (palette[k] ?? palette.default)[part];
+				for (let i = 0; i < 3; i++) out[i] += c[i] * w[k];
 			}
-			return out;
+			return `rgb(${out.map((v) => Math.round(v)).join(' ')})`;
 		};
 		const freeWord = () => words.find((x) => !x.on);
 		const wordIn = () => {
-			const x = freeWord();
+			const x = reduce ? undefined : freeWord();
 			if (!x) return;
-			const a = Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+			const a = Math.PI / 2 + (Math.random() - 0.5) * 1.5;
 			Object.assign(x, {
 				on: true,
 				out: false,
@@ -147,7 +182,7 @@
 			});
 		};
 		const bud = () => {
-			if (t - lastBud < 0.38) return;
+			if (reduce || t - lastBud < 0.38) return;
 			const x = freeWord();
 			if (!x) return;
 			lastBud = t;
@@ -163,7 +198,7 @@
 				ph: Math.random() * 6
 			});
 		};
-		/** A cheap speech-like envelope for while the reply is read (there's no output level). */
+		/** A cheap speech-like envelope for replies whose loudness isn't known (browser voices). */
 		let syl = { next: 0, start: 0, dur: 0.15, amp: 0.7 };
 		const talk = () => {
 			if (t >= syl.next) {
@@ -191,7 +226,7 @@
 			// Moments that get an instant reaction.
 			if (p !== prev) {
 				if (p === 'hearing') {
-					spray = Math.max(spray, 0.5);
+					spray = Math.max(spray, 0.3);
 					gulpV += 6;
 				}
 				if (p === 'transcribing') {
@@ -204,9 +239,24 @@
 					for (const x of words)
 						if (x.on) Object.assign(x, { out: true, vx: (x.x - C) * 3, vy: (x.y - C) * 3 });
 				}
-				if (p !== 'hearing') wordCount = 0;
+				// The reply's first word, or the microphone going live: a small pop outwards.
+				if (p === 'speaking') {
+					spray = Math.max(spray, 0.35);
+					gulpV += 9;
+				}
+				if (p === 'thinking') gulpV -= 8;
+				if (p === 'listening' && prev === 'starting') {
+					spray = 0.4;
+					gulpV += 8;
+				}
 				prev = p;
 				phaseT = 0;
+			}
+			// Muting lets the air out, unmuting puts it back.
+			if (muted !== prevMuted) {
+				gulpV += muted ? -10 : 10;
+				spray = muted ? -0.3 : 0.45;
+				prevMuted = muted;
 			}
 			if (pressed && !prevPressed) {
 				for (let i = 0; i < DROPS; i++)
@@ -215,20 +265,19 @@
 				gulpV -= 5;
 			}
 			prevPressed = pressed;
-			if (p === 'hearing') {
-				const n = interim.trim() ? interim.trim().split(/\s+/).length : 0;
-				for (let i = wordCount; i < Math.min(n, wordCount + 3); i++) wordIn();
-				wordCount = n;
-			}
-
 			// Levels: the microphone while it's the user's turn, a speech-like pulse while replying.
 			let target = 0;
 			if ((p === 'listening' || p === 'hearing') && !muted)
 				target = Math.min(1, Math.sqrt(readLevel()) * 3);
 			else if (p === 'speaking') {
-				target = talk();
+				target = readReply() ?? talk();
 				if (target > 0.55) bud();
 			}
+			if (p === 'hearing' && target > 0.3 && target > recent * 1.25 && t - lastSyllable > 0.17) {
+				lastSyllable = t;
+				wordIn();
+			}
+			recent += (target - recent) * (1 - Math.exp(-dt * 8));
 			level += (target - level) * (1 - Math.exp(-dt * (target > level ? 35 : 9)));
 			pause += ((p === 'hearing' ? readPause() : 0) - pause) * Math.min(1, dt * 20);
 			for (let i = 0; i < 32; i++) {
@@ -246,34 +295,27 @@
 			orbit += dt * mo * mix({ thinking: 1.1, speaking: 0.5, hearing: 0.35, default: 0.15 });
 
 			const dark = document.documentElement.classList.contains('dark');
-			const [h, sa, l] = mix3({
-				default: [222, 88, 58],
-				thinking: [262, 78, 63],
-				speaking: [205, 90, 55],
-				muted: [36, 55, 58],
-				off: [220, 6, dark ? 60 : 50],
-				transcribing: [176, 68, 46],
-				starting: [222, 60, 60]
-			});
-			stops[0].setAttribute('stop-color', `hsl(${h - 14} ${sa}% ${Math.min(90, l + 24)}%)`);
-			stops[1].setAttribute('stop-color', `hsl(${h} ${sa}% ${l}%)`);
-			stops[2].setAttribute('stop-color', `hsl(${h + 8} ${sa}% ${l - 5}%)`);
-			halo.setAttribute('fill', `hsl(${h} ${sa}% ${l}%)`);
+			const colors = dark ? DARK : LIGHT;
+			const main = mixColor(colors, 'main');
+			stops[0].setAttribute('stop-color', mixColor(colors, 'top'));
+			stops[1].setAttribute('stop-color', main);
+			stops[2].setAttribute('stop-color', mixColor(colors, 'edge'));
+			halo.setAttribute('fill', main);
 
 			const cr =
 				(mix({
 					listening: 58 + 2 * Math.sin(t * 1.5 * mo) + level * 8 * mo,
 					hearing: 57 + level * 9 * mo,
 					speaking: 56 + level * 8 * mo,
-					thinking: 52 + 4.5 * Math.sin(t * 2.6),
-					transcribing: 55 + 2 * Math.sin(t * 5),
-					muted: 50 + 1.2 * Math.sin(t * 0.9),
+					thinking: 52 + 4.5 * Math.sin(t * 2.6) * mo,
+					transcribing: 55 + 2 * Math.sin(t * 5) * mo,
+					muted: 50 + 1.2 * Math.sin(t * 0.9) * mo,
 					off: 42,
 					starting: 40 + 16 * clamp(phaseT * 1.4),
 					default: 56
 				}) +
-					gulp) *
-				(1 - press * 0.1) *
+					gulp * mo) *
+				(1 - press * 0.1 * mo) *
 				(1 - pause * 0.08);
 			core.setAttribute('r', cr.toFixed(2));
 			halo.setAttribute('r', (cr + 2 + level * 14).toFixed(2));
@@ -294,18 +336,18 @@
 			const rr = cr + 24;
 			const ro = clamp(pause * 5);
 			ring.setAttribute('r', rr.toFixed(2));
-			ring.setAttribute('stroke', `hsl(${h} ${sa}% ${dark ? l + 10 : l - 8}%)`);
+			ring.setAttribute('stroke', mixColor(colors, 'line'));
 			ring.setAttribute('stroke-dasharray', `${(pause * 100).toFixed(1)} 100`);
 			ring.setAttribute('opacity', (ro * 0.9).toFixed(3));
 			track.setAttribute('r', rr.toFixed(2));
 			if (w.muted > 0.02) {
-				track.setAttribute('stroke', `hsl(${h} ${sa}% ${dark ? l + 12 : l}%)`);
-				track.setAttribute('stroke-dasharray', '3 7');
-				track.setAttribute('stroke-width', '2');
+				track.setAttribute('stroke', mixColor(colors, 'line'));
+				track.setAttribute('stroke-dasharray', '4 8');
+				track.setAttribute('stroke-width', '3');
 				track.setAttribute('opacity', (w.muted * 0.9).toFixed(3));
 				track.setAttribute('transform', `rotate(${(t * 8 * mo) % 360} 150 150)`);
 			} else {
-				track.setAttribute('stroke', `hsl(${h} ${sa}% ${l}%)`);
+				track.setAttribute('stroke', main);
 				track.removeAttribute('stroke-dasharray');
 				track.setAttribute('stroke-width', '3');
 				track.setAttribute('opacity', (ro * 0.12).toFixed(3));
@@ -326,20 +368,20 @@
 				const satellite = i === DROPS - 1;
 				const grown = p === 'starting' ? clamp((phaseT - d.born) * 3) : 1;
 				let reach = mix({
-					listening: cr - 12 + 6 * Math.sin(t * 1.2 * mo + i) + band * 30 * mo,
+					listening: cr - 12 + 6 * mo * Math.sin(t * 1.2 * mo + i) + band * 30 * mo,
 					hearing: cr - 8 + band * 28 * mo,
 					speaking: cr - 12 + band * 32 * mo + 9 * mo * Math.sin(t * (1.1 + i * 0.29) + i * 2.3),
-					thinking: satellite ? cr + 20 : cr + 1 + 3.5 * Math.sin(t * 1.3 + lobe * 2.1),
-					transcribing: cr - 15 + 4 * Math.sin(t * 3 + i * 1.9),
-					muted: cr - 17 + 4 * Math.sin(t * 0.8 + i * 1.3),
+					thinking: satellite ? cr + 20 : cr + 1 + 3.5 * mo * Math.sin(t * 1.3 + lobe * 2.1),
+					transcribing: cr - 15 + 4 * mo * Math.sin(t * 3 + i * 1.9),
+					muted: cr - 17 + 4 * mo * Math.sin(t * 0.8 + i * 1.3),
 					off: cr - 26,
 					starting: cr - 22 + grown * 8,
 					default: cr - 12
 				});
-				reach = reach * (1 - pause) + (cr - 22) * pause + spray * 50 * mo * amp[i];
+				reach = reach * (1 - pause) + (cr - 22) * pause + spray * 42 * mo * amp[i];
 				d.v += ((reach - d.d) * 125 - d.v * 12) * dt;
 				d.d += d.v * dt;
-				const lobeAngle = satellite ? t * 2.3 : (lobe * TAU) / 3 + ((i % 3) - 1) * 0.3;
+				const lobeAngle = satellite ? t * 2.3 * mo : (lobe * TAU) / 3 + ((i % 3) - 1) * 0.3;
 				const wth = w.thinking;
 				const a =
 					d.a * (1 - wth) +
@@ -419,8 +461,8 @@
 			<feSpecularLighting
 				in="height"
 				surfaceScale="5"
-				specularConstant=".9"
-				specularExponent="26"
+				specularConstant=".72"
+				specularExponent="34"
 				lighting-color="#fff"
 				result="spec"
 			>
@@ -440,7 +482,13 @@
 			<circle class="d" cx="150" cy="150" r="0" />
 		{/each}
 	</g>
-	<line class="slash" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity="0" />
+	<line
+		class="slash"
+		stroke="hsl(28 65% 26%)"
+		stroke-width="8"
+		stroke-linecap="round"
+		opacity="0"
+	/>
 	<circle class="track" cx="150" cy="150" fill="none" stroke-width="3" opacity="0" />
 	<circle
 		class="ring"

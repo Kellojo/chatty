@@ -1,3 +1,4 @@
+import { loudnessEnvelope, type LoudnessEnvelope } from '$lib/loudness.js';
 import { SILENT_WAV } from './speech-playback.svelte.js';
 
 /**
@@ -27,6 +28,16 @@ export function unlockVoiceAudio() {
 export function voicePlayers(): HTMLAudioElement[] {
 	players ??= createPlayers();
 	return players;
+}
+
+/** How loud a fetched clip is over time; null if this browser can't decode it. */
+export async function measureLoudness(audio: Blob): Promise<LoudnessEnvelope | null> {
+	try {
+		const decoded = await voiceAudioContext().decodeAudioData(await audio.arrayBuffer());
+		return loudnessEnvelope(decoded.getChannelData(0), decoded.sampleRate);
+	} catch {
+		return null;
+	}
 }
 
 /** The AudioContext the microphone is measured with. */

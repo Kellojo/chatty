@@ -23,7 +23,7 @@ export async function fetchSpeech(
 	signal: AbortSignal,
 	voice?: string,
 	privacy: SpeechPrivacy = PRIVATE_SPEECH
-): Promise<string> {
+): Promise<Blob> {
 	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT);
 	const res = await fetch('/api/speech/synthesize', {
 		method: 'POST',
@@ -37,7 +37,7 @@ export async function fetchSpeech(
 		const payload = (await res.json().catch(() => null)) as { message?: string } | null;
 		throw new Error(payload?.message ?? `Speech failed (${res.status})`);
 	}
-	return URL.createObjectURL(await res.blob());
+	return res.blob();
 }
 
 export type SpeechPlayback = ReturnType<typeof createSpeechPlayback>;
@@ -137,7 +137,7 @@ export function createSpeechPlayback(options: {
 	 * which is why it is kept short (see serverChunks).
 	 */
 	async function fetchChunk(text: string, signal: AbortSignal): Promise<string> {
-		const url = await fetchSpeech(text, signal, voiceOverride, playPrivacy);
+		const url = URL.createObjectURL(await fetchSpeech(text, signal, voiceOverride, playPrivacy));
 		objectUrls.push(url);
 		return url;
 	}

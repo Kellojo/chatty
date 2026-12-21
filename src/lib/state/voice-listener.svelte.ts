@@ -11,7 +11,8 @@ import {
 	PRIVATE_SPEECH,
 	type SpeechPrivacy
 } from '$lib/private-speech.js';
-import { recordingMimeType, transcribeRecording } from './server-speech-recognition.svelte.js';
+import { recordSegment, type AudioSegment } from './audio-segment.js';
+import { transcribeRecording } from './server-speech-recognition.svelte.js';
 import { voiceAudioContext } from './voice-audio.js';
 
 /** How often the microphone level is measured. */
@@ -97,7 +98,7 @@ export function createVoiceListener(options: {
 	let hearing = $state(false);
 	let transcribing = $state(false);
 	let muted = $state(false);
-	/** What browser recognition has made out so far. */
+	/** What has been made out of this turn so far: live words, or its transcribed parts. */
 	let interim = $state('');
 
 	let mode: 'off' | 'idle' | 'turn' | 'barge' = 'off';
@@ -128,9 +129,7 @@ export function createVoiceListener(options: {
 	let commitSeq = 0;
 
 	// Server speech to text: the turn is recorded and transcribed once it ends.
-	let recorder: MediaRecorder | null = null;
-	/** The current recording's data. */
-	let chunks: Blob[] = [];
+	let recorder: AudioSegment | null = null;
 	/** Transcripts of this turn's finished parts (split at pauses), in order. */
 	let segments: Promise<string>[] = [];
 	/** Cancels this turn's transcriptions when voice mode closes. */
@@ -331,6 +330,7 @@ export function createVoiceListener(options: {
 			transcribing = false;
 			commitSeq++;
 			segments = [];
+			interim = '';
 			stopCapture();
 		} else if (!value && mode === 'turn') {
 			listen();
@@ -345,12 +345,8 @@ export function createVoiceListener(options: {
 	}
 
 	function stopCapture() {
-		if (recorder) {
-			recorder.onstop = null;
-			if (recorder.state !== 'inactive') recorder.stop();
-			recorder = null;
-		}
-		chunks = [];
+		recorder?.discard();
+		recorder = null;
 		if (recognition) {
 			recognition.onend = null;
 			recognition.onresult = null;
@@ -387,16 +383,16 @@ export function createVoiceListener(options: {
 
 	/** Stops the current recording and queues its transcription as part of the turn. */
 	function cutSegment() {
-		const rec = recorder;
-		if (!rec) return;
+		if (!recorder) return;
+		const turn = segments;
+		turn.push(recorder.cut().then(transcribeSegment));
 		recorder = null;
-		const parts = chunks;
-		segments.push(
-			new Promise<Blob>((resolve) => {
-				rec.onstop = () => resolve(new Blob(parts, { type: rec.mimeType }));
-				rec.stop();
-			}).then(transcribeSegment)
-		);
+		// Shown once the parts before it are in too, so words never jump around.
+		void Promise.all(turn.slice()).then((texts) => {
+			if (turn !== segments) return;
+			const text = texts.filter(Boolean).join(' ');
+			if (text.length > interim.length) interim = text;
+		});
 	}
 
 	/**
@@ -446,15 +442,7 @@ export function createVoiceListener(options: {
 
 	function startRecorder() {
 		if (!stream) return;
-		// Its own buffer: the last data of a stopped recording arrives after the next one started.
-		const parts: Blob[] = [];
-		const rec = new MediaRecorder(stream, { mimeType: recordingMimeType() });
-		rec.ondataavailable = (event) => {
-			if (event.data.size > 0) parts.push(event.data);
-		};
-		rec.start();
-		recorder = rec;
-		chunks = parts;
+		recorder = recordSegment(stream);
 	}
 
 	/** One part of the turn as text; empty if it couldn't be transcribed (reported once). */

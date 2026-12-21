@@ -23,24 +23,18 @@
 	/** Kept short: they share a narrow column with the controls on phones. */
 	const HINTS: Record<VoicePhase, string> = {
 		off: '',
-		starting: 'Allow the mic if asked',
-		listening: 'Talk, then pause',
-		hearing: 'Pause or tap Send when done',
+		starting: 'Allow the mic',
+		listening: 'Just talk',
+		hearing: 'Pause to send',
 		transcribing: 'One moment',
 		thinking: 'Working on it',
-		speaking: 'Talk to interrupt'
+		speaking: 'Talk to cut in'
 	};
 
 	const phase = $derived(voice.phase);
 	const answering = $derived(phase === 'thinking' || phase === 'speaking');
 	const talking = $derived(phase === 'hearing' && !voice.muted);
 	const mutedTurn = $derived(voice.muted && (phase === 'listening' || phase === 'hearing'));
-	/**
-	 * The bar grows into a composer while the user talks and until what they
-	 * said is sent, so their words show at composer size; it settles back to a
-	 * slim bar for the reply.
-	 */
-	const expanded = $derived(talking || phase === 'transcribing');
 
 	/** The user paused: the turn is about to be sent. Polled, since the pause isn't reactive. */
 	let sending = $state(false);
@@ -60,14 +54,26 @@
 	});
 
 	const label = $derived(mutedTurn ? 'Muted' : sending ? 'Sending…' : LABELS[phase]);
-	const hint = $derived(mutedTurn ? 'Unmute to keep talking' : HINTS[phase]);
+	const hint = $derived(mutedTurn ? 'Mic is off' : HINTS[phase]);
 	const caption = $derived(
-		phase === 'hearing'
+		phase === 'hearing' || phase === 'transcribing'
 			? voice.interim
-			: phase === 'transcribing' || phase === 'thinking'
+			: phase === 'thinking'
 				? voice.lastHeard
 				: ''
 	);
+	const words = $derived(caption.split(/\s+/).filter(Boolean));
+	/**
+	 * The bar grows into a composer once there are words to show and until they
+	 * are sent; it settles back to a slim bar for the reply. Without words (a
+	 * server model has none until the first pause) it stays slim.
+	 */
+	const expanded = $derived((talking || phase === 'transcribing') && words.length > 0);
+	/** Heights of the words and of the room they get: more words than fit fade out. */
+	let textHeight = $state(0);
+	let roomHeight = $state(0);
+	/** Lines of words the expanded bar makes room for. */
+	const rows = $derived(Math.min(3, Math.max(1, Math.round(textHeight / 24))));
 	const orbLabel = $derived(
 		phase === 'speaking'
 			? 'Interrupt the reply'
@@ -129,24 +135,35 @@
 	<div
 		class="voice-bar absolute inset-x-0 bottom-0 rounded-3xl border bg-card shadow-xs"
 		data-expanded={expanded || undefined}
+		style:--rows={rows}
+		data-talking={talking || undefined}
 		role="group"
 		aria-label="Voice mode"
 	>
 		<div class="status flex min-w-0 flex-col justify-center gap-0.5">
 			<span
 				class={['label font-medium', caption && !expanded && 'text-muted-foreground']}
-				role="status"
-				aria-live="polite"
-				>{label}<span class="sr-only"
-					>{phase === 'thinking' && voice.lastHeard ? `. You said: ${voice.lastHeard}` : ''}</span
-				></span
+				aria-hidden="true"
+				>{#key mutedTurn || phase}<span class="label-text">{label}</span>{/key}</span
 			>
-			{#if caption}
-				<p class={['caption', phase === 'hearing' ? 'text-foreground' : 'text-foreground/80']}>
-					{caption}
-				</p>
+			<!-- Its own text: "Sending…" comes and goes with every pause, too often to announce. -->
+			<span class="sr-only" role="status" aria-live="polite"
+				>{mutedTurn ? 'Muted' : LABELS[phase]}{phase === 'thinking' && voice.lastHeard
+					? ` You said: ${voice.lastHeard}`
+					: ''}</span
+			>
+			{#if words.length > 0}
+				<div
+					class={['caption', phase === 'thinking' ? 'text-foreground/80' : 'text-foreground']}
+					data-overflows={textHeight > roomHeight + 1 || undefined}
+					bind:clientHeight={roomHeight}
+				>
+					<p bind:clientHeight={textHeight}>
+						{#each words as word, i (i)}<span class="word">{word + ' '}</span>{/each}
+					</p>
+				</div>
 			{:else}
-				<span class="hint text-muted-foreground">{hint}</span>
+				{#key hint}<span class="hint text-muted-foreground">{hint}</span>{/key}
 			{/if}
 		</div>
 
@@ -173,7 +190,7 @@
 					undefined,
 					true
 				)}
-			{:else}
+			{:else if phase !== 'transcribing' && phase !== 'starting'}
 				{@render control(
 					'Mute microphone',
 					voice.muted ? 'Unmute' : 'Mute',
@@ -201,7 +218,7 @@
 		<button
 			bind:this={orb}
 			type="button"
-			class="orb-button cursor-pointer rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-default"
+			class="orb-button cursor-pointer rounded-full outline-offset-8 outline-foreground focus-visible:outline-2 aria-disabled:cursor-default"
 			aria-label={orbLabel}
 			aria-disabled={orbIdle || undefined}
 			onpointerdown={() => (pressed = true)}
@@ -215,31 +232,25 @@
 			<GooOrb
 				{phase}
 				muted={voice.muted}
-				interim={voice.interim}
 				{pressed}
 				readLevel={voice.readLevel}
 				readPause={voice.readPause}
+				readReply={voice.readReply}
 			/>
 		</button>
 	</div>
 </div>
 
 <style>
-	@property --d {
-		syntax: '<length>';
-		inherits: true;
-		initial-value: 56px;
-	}
-
 	/*
 	 * One element, two arrangements. Compact: orb left, status, controls right.
-	 * Expanded: the bar grows upward, the words get composer-sized, the orb
-	 * glides into the top-right corner (poking out) and the controls drop to the
-	 * bottom row. It grows fast with a little overshoot and settles back slower.
+	 * Expanded: the bar grows upward, the words get composer-sized and the
+	 * controls drop to the bottom row. The orb never moves, so the eye can stay
+	 * on it. It grows fast with a little overshoot and settles back slower.
 	 */
 	.voice-bar {
 		--grow: 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.12);
-		--shrink: 0.42s cubic-bezier(0.3, 0.7, 0.2, 1);
+		--shrink: 0.36s cubic-bezier(0.3, 0.7, 0.2, 1);
 		--t: var(--shrink);
 		--d: 56px;
 		height: 114px;
@@ -248,11 +259,10 @@
 		align-items: center;
 		align-content: center;
 		gap: 0.5rem 0.75rem;
-		padding: 0.625rem 0.75rem 0.625rem calc(var(--d) + 28px);
+		padding: 0.625rem 0.75rem 0.625rem calc(var(--d) + 46px);
 		animation: voice-in 160ms ease-out;
 		transition:
 			height var(--t),
-			padding var(--t),
 			border-color 300ms;
 	}
 	.status {
@@ -260,23 +270,41 @@
 	}
 	.label {
 		font-size: 0.875rem;
-		transition: font-size var(--t);
 	}
-	.caption,
-	.hint {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		overflow: hidden;
-		line-height: 1.35;
+	.label-text {
+		display: inline-block;
+		animation: text-in 180ms ease-out;
 	}
 	.caption {
+		--lines: 2;
+		display: flex;
+		flex-direction: column;
+		max-height: calc(var(--lines) * 1.35em);
+		overflow: hidden;
 		font-size: 0.875rem;
+		line-height: 1.35;
 		transition: font-size var(--t);
+	}
+	.caption > p {
+		flex: none;
+	}
+	.voice-bar:not([data-expanded]) .caption > p {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: var(--lines);
+		line-clamp: var(--lines);
+		overflow: hidden;
+	}
+	[data-expanded] .caption[data-overflows] {
+		mask-image: linear-gradient(to bottom, transparent, #000 1.35em);
+	}
+	.word {
+		animation: word-in 160ms ease-out backwards;
 	}
 	.hint {
 		font-size: 13px;
+		line-height: 1.35;
+		animation: text-in 180ms ease-out;
 	}
 	.controls {
 		flex: none;
@@ -284,29 +312,25 @@
 	}
 	.orb-button {
 		position: absolute;
-		left: 14px;
-		top: 50%;
+		left: 22px;
+		/* Centred in the slim bar, and staying there while it grows upward. */
+		bottom: calc((112px - var(--d)) / 2);
 		width: var(--d);
 		height: var(--d);
-		transform: translateY(-50%);
-		transition:
-			--d var(--t),
-			left var(--t),
-			top var(--t),
-			transform var(--t);
 	}
 
 	.voice-bar[data-expanded] {
 		--t: var(--grow);
-		--d: 60px;
-		height: 172px;
+		height: calc(103px + var(--rows) * 23px);
 		align-content: space-between;
-		padding: 0.875rem 0.75rem 0.625rem 1.125rem;
+		padding-top: 0.875rem;
+	}
+	.voice-bar[data-talking] {
 		border-color: color-mix(in srgb, var(--info) 40%, var(--border));
 	}
 	[data-expanded] .status {
 		flex-basis: 100%;
-		padding-right: 72px;
+		padding-right: 0.375rem;
 		justify-content: flex-start;
 	}
 	[data-expanded] .label {
@@ -315,14 +339,23 @@
 	}
 	[data-expanded] .caption {
 		font-size: 1.0625rem;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
+		--lines: 3;
+		/* While talking the newest words stay in view: longer text runs out at the top. */
+		justify-content: flex-end;
 		margin-top: 0.125rem;
 	}
-	[data-expanded] .orb-button {
-		left: calc(100% - var(--d) - 16px);
-		top: -24px;
-		transform: none;
+	@media (max-width: 639px) {
+		.voice-bar {
+			column-gap: 0.5rem;
+			padding-left: calc(var(--d) + 40px);
+		}
+		.voice-bar:not([data-expanded]) .caption {
+			--lines: 4;
+			font-size: 13px;
+		}
+		.orb-button {
+			left: 17px;
+		}
 	}
 
 	@media (min-width: 640px) {
@@ -330,11 +363,22 @@
 			--d: 64px;
 		}
 		.voice-bar[data-expanded] {
-			--d: 64px;
-			height: 180px;
+			height: calc(107px + var(--rows) * 24.3px);
 		}
 		[data-expanded] .caption {
 			font-size: 1.125rem;
+		}
+	}
+
+	@keyframes text-in {
+		from {
+			opacity: 0;
+			transform: translateY(3px);
+		}
+	}
+	@keyframes word-in {
+		from {
+			opacity: 0;
 		}
 	}
 

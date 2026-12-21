@@ -6,6 +6,7 @@
 	 * microphone for the level. Recognised words come from a script.
 	 */
 	import { onMount } from 'svelte';
+	import DictationDemo from './DictationDemo.svelte';
 	import VoiceBar from '$lib/components/app/VoiceBar.svelte';
 	import type { VoiceMode, VoicePhase } from '$lib/state/voice-mode.svelte.js';
 
@@ -35,6 +36,9 @@
 	]);
 	let held = $state(false);
 	let micOn = $state(false);
+	/** Words show up as they're said (browser recognition) or after a pause (server model). */
+	let liveWords = $state(false);
+	let said = 0;
 	let turn = 0;
 	let level = 0;
 	let pausedAt = 0;
@@ -49,11 +53,11 @@
 	};
 
 	function send() {
-		const words = interim || SCRIPT[turn % SCRIPT.length].q;
+		const words = SCRIPT[turn % SCRIPT.length].q;
+		said = 0;
 		held = false;
 		pausedAt = 0;
 		lastHeard = words;
-		interim = '';
 		phase = 'transcribing';
 		messages.push({ role: 'user', text: words });
 		later(600, () => {
@@ -74,6 +78,7 @@
 		);
 		later(reply.length * 270 + 500, () => {
 			turn++;
+			interim = '';
 			phase = 'listening';
 		});
 	}
@@ -96,11 +101,13 @@
 		},
 		readLevel: () => level,
 		readPause: () => (pausedAt ? Math.min(1, (performance.now() - pausedAt) / SETTLE_MS) : 0),
+		readReply: () => null,
 		tap() {
 			if (phase === 'hearing') send();
 			else if (phase === 'thinking' || phase === 'speaking') {
 				clearTimers();
 				turn++;
+				interim = '';
 				phase = 'listening';
 			}
 		},
@@ -199,14 +206,16 @@
 					quietSince = 0;
 					wordClock += dt;
 					const words = SCRIPT[turn % SCRIPT.length].q.split(' ');
-					const have = interim ? interim.split(' ').length : 0;
-					if (wordClock > 0.26 && have < words.length) {
+					if (wordClock > 0.26 && said < words.length) {
 						wordClock = 0;
-						interim = words.slice(0, have + 1).join(' ');
+						said++;
+						if (liveWords) interim = words.slice(0, said).join(' ');
 					}
 				} else {
 					quietSince ||= now;
 					if (now - quietSince > 150 && !pausedAt) pausedAt = now;
+					if (now - quietSince > 400)
+						interim = SCRIPT[turn % SCRIPT.length].q.split(' ').slice(0, said).join(' ');
 					if (pausedAt && now - pausedAt >= SETTLE_MS) {
 						quietSince = 0;
 						send();
@@ -264,6 +273,13 @@
 		>
 			{micOn ? 'Real mic on' : 'Use real mic'}
 		</button>
+		<button
+			type="button"
+			class="h-9 rounded-full border px-4 text-sm"
+			onclick={() => (liveWords = !liveWords)}
+		>
+			Words: {liveWords ? 'live' : 'after a pause'}
+		</button>
 	</header>
 
 	<div class="flex flex-1 flex-col gap-4 overflow-y-auto py-6">
@@ -278,7 +294,8 @@
 		{/each}
 	</div>
 
-	<div class="pb-4">
+	<div class="flex flex-col gap-4 pb-4">
+		<DictationDemo />
 		{#if phase !== 'off'}
 			<VoiceBar {voice} />
 		{:else}

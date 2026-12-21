@@ -1,31 +1,18 @@
 import { browser } from '$app/environment';
 import { appendSpeechPrivacy, PRIVATE_SPEECH, type SpeechPrivacy } from '$lib/private-speech.js';
+import { rms, TURN_DETECTION, VoiceActivity } from '$lib/voice-activity.js';
+import { recordSegment, type AudioSegment } from './audio-segment.js';
 
-interface MediaRecorderLike {
-	start(timeslice?: number): void;
-	stop(): void;
-	state: string;
-	ondataavailable: ((event: { data: Blob }) => void) | null;
-	onerror: ((event: Event) => void) | null;
-	onstop: (() => void) | null;
-}
-
-/**
- * Server-backed speech recognition. Records audio via MediaRecorder and sends
- * the full recording to the server-side transcription endpoint once when the
- * user stops or when the 120-second hard limit is reached.
- */
-const MAX_RECORDING_DURATION = 120_000; // hard stop after 120s
-const REQUEST_TIMEOUT = 30_000; // max time to wait for transcription response
-
-/** The best recording format this browser's MediaRecorder offers for speech. */
-export function recordingMimeType(): string {
-	return MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-		? 'audio/webm;codecs=opus'
-		: MediaRecorder.isTypeSupported('audio/webm')
-			? 'audio/webm'
-			: 'audio/mp4';
-}
+/** How often the microphone level is measured, to find the pauses. */
+const TICK_MS = 30;
+/** Someone who never pauses is cut here anyway, to keep uploads small. */
+const MAX_PART_MS = 120_000;
+/** A forgotten microphone is switched off after this long. */
+const MAX_DICTATION_MS = 600_000;
+/** Max time to wait for a transcription response. */
+const REQUEST_TIMEOUT = 30_000;
+/** A part that couldn't be transcribed is tried once more after this long. */
+const RETRY_DELAY_MS = 800;
 
 /**
  * Sends a recording to the server's speech to text endpoint and returns the
@@ -62,6 +49,19 @@ export async function transcribeRecording(
 	return text;
 }
 
+/** One stretch of speech between two pauses. */
+type Part = {
+	state: 'pending' | 'done' | 'failed';
+	text: string;
+	/** Kept until it is transcribed, so a failed part can be tried again. */
+	audio: Blob | null;
+};
+
+/**
+ * Dictation through the server's speech to text model. Each pause ends a part,
+ * which is transcribed while the next one records, so the text appears as the
+ * user goes. A part that fails keeps its audio for `retry`.
+ */
 export function createServerSpeechRecognition(
 	sttModel: { providerId: string; modelId: string },
 	options: {
@@ -70,185 +70,241 @@ export function createServerSpeechRecognition(
 	} = {}
 ) {
 	const privacy = options.privacy ?? (() => PRIVATE_SPEECH);
+	let starting = $state(false);
 	let recording = $state(false);
-	let busy = $state(false);
-	let finalTranscript = $state('');
-	let interim = $state('');
-	let errorMessage = $state<string | null>(null);
-	const display: string = $derived(finalTranscript.trim());
+	/** The microphone is off and the last part is being wrapped up. */
+	let stopping = $state(false);
+	let parts = $state<Part[]>([]);
+	const pending = $derived(parts.some((p) => p.state === 'pending'));
+	const busy = $derived(!recording && (stopping || pending));
+	const failed = $derived(!recording && !busy && parts.some((p) => p.state === 'failed'));
+	const display = $derived(
+		parts
+			.map((p) => p.text)
+			.filter(Boolean)
+			.join(' ')
+	);
 
-	let mediaRecorder: MediaRecorderLike | null = null;
+	let onError: ((message: string) => void) | undefined;
+	/** Changes with every dictation, so late results of a cancelled one are dropped. */
+	let session = new AbortController();
 	let stream: MediaStream | null = null;
 	let audioCtx: AudioContext | null = null;
-	let analyser: AnalyserNode | null = null;
-	let freqData = new Uint8Array(0);
-	let chunks: Blob[] = [];
-	let maxDurationTimer: ReturnType<typeof setTimeout> | undefined;
-	const supported = $state(browser && !!navigator.mediaDevices?.getUserMedia);
+	let spectrum: AnalyserNode | null = null;
+	let spectrumData = new Uint8Array(0);
+	let segment: AudioSegment | null = null;
+	let segmentStartedAt = 0;
+	/** The current recording got louder than the room at some point. */
+	let segmentVoiced = false;
+	/** Any speech was detected at all; if not, detection isn't trusted to skip anything. */
+	let heard = false;
+	let timer: ReturnType<typeof setInterval> | undefined;
 
-	let mimeType = 'audio/webm';
-
-	async function start(options?: { onError?: (message: string) => void }) {
-		if (!supported || recording) return;
-
+	async function start(startOptions?: { onError?: (message: string) => void }) {
+		if (starting || recording || busy || failed) return;
+		onError = startOptions?.onError;
+		session = new AbortController();
+		const { signal } = session;
+		starting = true;
+		let opened: MediaStream;
 		try {
-			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-			// Wire up AudioContext for real-time frequency data (live spectrogram)
-			audioCtx = new AudioContext();
-			const source = audioCtx.createMediaStreamSource(stream);
-			analyser = audioCtx.createAnalyser();
-			analyser.fftSize = 256;
-			analyser.smoothingTimeConstant = 0.7;
-			source.connect(analyser);
-			freqData = new Uint8Array(analyser.frequencyBinCount);
+			opened = await navigator.mediaDevices.getUserMedia({ audio: true });
 		} catch (e) {
-			const msg =
+			if (signal.aborted) return;
+			starting = false;
+			onError?.(
 				e instanceof DOMException && e.name === 'NotAllowedError'
 					? 'Microphone access denied'
-					: 'Failed to access microphone';
-			options?.onError?.(msg);
+					: 'Failed to access microphone'
+			);
 			return;
 		}
+		// Cancelled while the browser was asking for the microphone.
+		if (signal.aborted) {
+			opened.getTracks().forEach((t) => t.stop());
+			return;
+		}
+		stream = opened;
+		audioCtx = new AudioContext();
+		const source = audioCtx.createMediaStreamSource(stream);
+		spectrum = audioCtx.createAnalyser();
+		spectrum.fftSize = 256;
+		spectrum.smoothingTimeConstant = 0.7;
+		source.connect(spectrum);
+		spectrumData = new Uint8Array(spectrum.frequencyBinCount);
+		const analyser = audioCtx.createAnalyser();
+		analyser.fftSize = 1024;
+		source.connect(analyser);
 
-		finalTranscript = '';
-		interim = '';
-		chunks = [];
-		errorMessage = null;
+		parts = [];
+		heard = false;
+		starting = false;
+		recording = true;
+		try {
+			startSegment();
+		} catch {
+			cancel();
+			onError?.('Could not start recording');
+			return;
+		}
+		listenForPauses(analyser);
+	}
 
-		mimeType = recordingMimeType();
+	function listenForPauses(analyser: AnalyserNode) {
+		const vad = new VoiceActivity(TURN_DETECTION);
+		const samples = new Float32Array(analyser.fftSize);
+		const startedAt = performance.now();
+		let last = startedAt;
+		timer = setInterval(() => {
+			const now = performance.now();
+			const dt = Math.min(500, now - last);
+			last = now;
+			analyser.getFloatTimeDomainData(samples);
+			const level = rms(samples);
+			if (level > vad.threshold) segmentVoiced = true;
+			const event = vad.update(level, dt);
+			if (event === 'start') heard = true;
+			if (event === 'end' || (now - segmentStartedAt > MAX_PART_MS && heard)) {
+				void cutPart();
+				startSegment();
+			}
+			if (now - startedAt > MAX_DICTATION_MS) {
+				onError?.('Dictation stops after 10 minutes');
+				stop();
+			}
+		}, TICK_MS);
+	}
 
-		mediaRecorder = new MediaRecorder(stream, { mimeType }) as unknown as MediaRecorderLike;
-		mediaRecorder.ondataavailable = (event: { data: Blob }) => {
-			if (event.data.size > 0) chunks.push(event.data);
-		};
+	function startSegment() {
+		if (!stream) return;
+		segment = recordSegment(stream);
+		segmentStartedAt = performance.now();
+		segmentVoiced = false;
+	}
 
-		mediaRecorder.onerror = () => {
-			const msg = 'Recording error';
-			errorMessage = msg;
-			options?.onError?.(msg);
-			teardown();
-		};
+	/** Ends the current recording and has it transcribed as the next part of the text. */
+	async function cutPart() {
+		const ended = segment;
+		if (!ended) return;
+		segment = null;
+		const { signal } = session;
+		parts.push({ state: 'pending', text: '', audio: null });
+		const part = parts[parts.length - 1];
+		part.audio = await ended.cut();
+		if (!signal.aborted) await transcribe(part);
+	}
 
-		mediaRecorder.onstop = async () => {
-			teardownStream();
-
-			if (chunks.length === 0) {
-				recording = false;
-				busy = false;
-				cleanupAudio();
+	async function transcribe(part: Part) {
+		const { signal } = session;
+		const { audio } = part;
+		if (!audio?.size) {
+			part.state = 'done';
+			return;
+		}
+		part.state = 'pending';
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const text = await transcribeRecording(audio, sttModel, signal, privacy());
+				if (signal.aborted) return;
+				part.text = text.trim();
+				part.audio = null;
+				part.state = 'done';
+				return;
+			} catch (e) {
+				if (signal.aborted) return;
+				if (attempt === 0) {
+					await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+					if (signal.aborted) return;
+					continue;
+				}
+				part.state = 'failed';
+				onError?.(e instanceof Error ? e.message : 'Transcription failed');
 				return;
 			}
-
-			busy = true;
-			const blob = new Blob(chunks, { type: mimeType });
-			chunks = [];
-
-			try {
-				const text = await transcribeRecording(blob, sttModel, undefined, privacy());
-				if (text) {
-					finalTranscript = text;
-				}
-			} catch (e) {
-				const msg = e instanceof Error ? e.message : 'Transcription failed';
-				errorMessage = msg;
-				options?.onError?.(msg);
-			} finally {
-				recording = false;
-				busy = false;
-				cleanupAudio();
-			}
-		};
-
-		mediaRecorder.start();
-		recording = true;
-		busy = false;
-
-		maxDurationTimer = setTimeout(() => {
-			stop();
-		}, MAX_RECORDING_DURATION);
-	}
-
-	function teardownStream() {
-		if (stream) {
-			stream.getTracks().forEach((t) => t.stop());
-			stream = null;
-		}
-		if (maxDurationTimer) {
-			clearTimeout(maxDurationTimer);
-			maxDurationTimer = undefined;
 		}
 	}
 
-	function readFrequencyData(): Uint8Array {
-		if (analyser) {
-			analyser.getByteFrequencyData(freqData);
-		}
-		return freqData;
-	}
-
-	function cleanupAudio() {
-		if (audioCtx) {
-			audioCtx.close().catch(() => {});
-			audioCtx = null;
-			analyser = null;
-			freqData = new Uint8Array(0);
-		}
-	}
-
-	function teardown() {
-		recording = false;
-		busy = false;
-		teardownStream();
-		cleanupAudio();
-	}
-
+	/** Ends dictation; what was said last is still transcribed (see `busy`). */
 	function stop() {
-		if (mediaRecorder && mediaRecorder.state === 'recording') {
-			recording = false;
-			busy = true;
-			mediaRecorder.stop();
+		if (starting) return cancel();
+		if (!recording) return;
+		const { signal } = session;
+		recording = false;
+		stopping = true;
+		// Only silence since the last pause: models tend to make words up for it.
+		if (heard && !segmentVoiced) {
+			segment?.discard();
+			segment = null;
 		}
+		void cutPart().finally(() => {
+			if (!signal.aborted) stopping = false;
+		});
+		releaseMicrophone();
 	}
 
-	function reset() {
-		finalTranscript = '';
-		interim = '';
-		errorMessage = null;
+	/** Drops everything dictated since `start` that wasn't taken yet. */
+	function cancel() {
+		session.abort();
+		segment?.discard();
+		segment = null;
+		releaseMicrophone();
+		starting = false;
+		recording = false;
+		stopping = false;
+		parts = [];
 	}
 
-	function destroy() {
-		if (mediaRecorder && mediaRecorder.state === 'recording') {
-			mediaRecorder.stop();
-		}
-		teardown();
+	function releaseMicrophone() {
+		clearInterval(timer);
+		stream?.getTracks().forEach((t) => t.stop());
+		stream = null;
+		void audioCtx?.close().catch(() => {});
+		audioCtx = null;
+		spectrum = null;
+		spectrumData = new Uint8Array(0);
 	}
 
 	return {
 		get supported() {
-			return supported;
+			return browser && !!navigator.mediaDevices?.getUserMedia;
+		},
+		/** Waiting for the microphone. */
+		get starting() {
+			return starting;
 		},
 		get recording() {
 			return recording;
 		},
+		/** Recording has ended and text is still on its way. */
 		get busy() {
 			return busy;
 		},
-		readFrequencyData,
-		get finalTranscript() {
-			return finalTranscript;
+		/** Part of it couldn't be transcribed: `retry` or `dropFailed`. */
+		get failed() {
+			return failed;
 		},
-		get interim() {
-			return interim;
-		},
+		/** The text so far that wasn't taken yet. */
 		get display() {
 			return display;
 		},
-		get error() {
-			return errorMessage;
-		},
 		start,
 		stop,
-		reset,
-		destroy
+		cancel,
+		/** Hands over the text so far; `display` goes on with what follows. */
+		take(): string {
+			const text = display;
+			parts = parts.filter((p) => p.state !== 'done');
+			return text;
+		},
+		retry() {
+			for (const part of parts) if (part.state === 'failed') void transcribe(part);
+		},
+		dropFailed() {
+			parts = parts.filter((p) => p.state !== 'failed');
+		},
+		readFrequencyData(): Uint8Array {
+			spectrum?.getByteFrequencyData(spectrumData as Uint8Array<ArrayBuffer>);
+			return spectrumData;
+		}
 	};
 }

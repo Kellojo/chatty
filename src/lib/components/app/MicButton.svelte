@@ -1,29 +1,45 @@
 <script lang="ts">
-	import { toast } from 'svelte-sonner';
 	import MicIcon from '@lucide/svelte/icons/mic';
 	import MicOffIcon from '@lucide/svelte/icons/mic-off';
-
-	type SpeechState = {
-		supported: boolean;
-		recording: boolean;
-		busy?: boolean;
-		start: (options?: { onError?: (msg: string) => void }) => void;
-		stop: () => void;
-		readFrequencyData?: () => Uint8Array;
-	};
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import XIcon from '@lucide/svelte/icons/x';
+	import type { Dictation } from '$lib/state/dictation.svelte.js';
 
 	let {
-		speech,
+		dictation,
 		blockedReason
 	}: {
-		speech: SpeechState;
+		dictation: Pick<
+			Dictation,
+			| 'supported'
+			| 'starting'
+			| 'recording'
+			| 'busy'
+			| 'failed'
+			| 'start'
+			| 'stop'
+			| 'retry'
+			| 'dismiss'
+			| 'readFrequencyData'
+		>;
 		/** Dictation isn't allowed here (e.g. a private chat without trusted speech to text): why. */
 		blockedReason?: string;
 	} = $props();
 
-	const recording = $derived(speech.recording);
-	const transcribing = $derived(!speech.recording && (speech.busy ?? false));
-	const active = $derived(recording || transcribing);
+	const starting = $derived(dictation.starting);
+	const recording = $derived(dictation.recording);
+	const transcribing = $derived(dictation.busy);
+	const failed = $derived(dictation.failed);
+	const active = $derived(recording || transcribing || failed);
+	const label = $derived(
+		recording
+			? 'Stop recording'
+			: transcribing
+				? 'Transcribing…'
+				: failed
+					? 'Try transcribing again'
+					: 'Dictate (speech to text)'
+	);
 
 	// Live level meter: five bars, each driven by its own slice of the voice
 	// band. Low frequencies sit in the middle so the shape reads as a
@@ -65,7 +81,7 @@
 			const secs = Math.floor((now - startedAt) / 1000);
 			if (secs !== elapsed) elapsed = secs;
 
-			const data = speech.readFrequencyData?.();
+			const data = dictation.readFrequencyData();
 			const targets: number[] = Array(BARS).fill(FLOOR);
 			if (data && data.length > 0) {
 				// ~0–4 kHz of a 128-bin analyser at 48 kHz covers the speech range.
@@ -113,7 +129,7 @@
 	>
 		<MicOffIcon class="size-4" />
 	</button>
-{:else if speech.supported}
+{:else if dictation.supported}
 	<button
 		type="button"
 		class={[
@@ -121,23 +137,25 @@
 			recording &&
 				'w-auto gap-2 bg-destructive/10 pr-3 pl-2.5 text-red-700 hover:bg-destructive/15 focus-visible:ring-destructive/30 dark:text-destructive',
 			transcribing && 'w-auto cursor-default gap-2 bg-muted pr-3 pl-2.5 text-muted-foreground',
-			!active && 'w-9 hover:bg-accent hover:text-accent-foreground'
+			failed &&
+				'w-auto gap-2 bg-warning/15 pr-3 pl-2.5 text-warning-foreground hover:bg-warning/20 dark:text-warning',
+			!active && 'w-9 hover:bg-accent hover:text-accent-foreground',
+			starting && 'motion-safe:animate-pulse'
 		]}
 		title={recording
 			? 'Stop recording'
 			: transcribing
 				? undefined
-				: 'Dictate: type what you say into the message'}
-		aria-label={recording
-			? 'Stop recording'
-			: transcribing
-				? 'Transcribing…'
-				: 'Dictate (speech to text)'}
+				: failed
+					? "Some of it couldn't be transcribed. The recording is kept: try again"
+					: 'Dictate: type what you say into the message'}
+		aria-label={label}
 		aria-disabled={transcribing || undefined}
 		onclick={() => {
 			if (transcribing) return;
-			if (recording) speech.stop();
-			else speech.start({ onError: (m) => toast.error(m) });
+			if (failed) dictation.retry();
+			else if (recording || starting) dictation.stop();
+			else dictation.start();
 		}}
 	>
 		{#if recording}
@@ -172,13 +190,34 @@
 				/>
 			</svg>
 			<span class="text-xs font-medium" aria-hidden="true">Transcribing…</span>
+		{:else if failed}
+			<RotateCcwIcon class="size-3.5" />
+			<span class="text-xs font-medium" aria-hidden="true">Retry</span>
 		{:else}
 			<MicIcon class="size-4" />
 		{/if}
 	</button>
+	{#if active}
+		<button
+			type="button"
+			class="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+			title={failed ? 'Keep only what was transcribed' : 'Discard what you said (Esc)'}
+			aria-label={failed ? 'Keep only what was transcribed' : 'Discard dictation'}
+			aria-keyshortcuts="Escape"
+			onclick={dictation.dismiss}
+		>
+			<XIcon class="size-4" />
+		</button>
+	{/if}
 	<!-- Always mounted so state changes are announced; live regions inside a labelled button are not. -->
 	<span class="sr-only" role="status" aria-live="polite">
-		{recording ? 'Recording' : transcribing ? 'Transcribing' : ''}
+		{recording
+			? 'Recording'
+			: transcribing
+				? 'Transcribing'
+				: failed
+					? "Some of it couldn't be transcribed"
+					: ''}
 	</span>
 {/if}
 

@@ -221,7 +221,7 @@ export function createVoiceMode(options: {
 		get muted() {
 			return listener.muted;
 		},
-		/** Live words from browser recognition while the user talks. */
+		/** The words made out so far while the user talks (after each pause with a server model). */
 		get interim() {
 			return listener.interim;
 		},
@@ -230,6 +230,8 @@ export function createVoiceMode(options: {
 		},
 		readLevel: () => listener.readLevel(),
 		readPause: () => listener.readPause(),
+		/** How loud the reply being read is (0–1), or null when that isn't known. */
+		readReply: () => speaker.readLevel(),
 		start,
 		stop,
 		tap,
