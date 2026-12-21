@@ -8,6 +8,7 @@ import { estimateTokens, summaryTarget } from '../chat/compact.js';
 import { resolveModel } from '../llm/registry.js';
 import { createLogger } from '../logger.js';
 import { cacheTokens, computeUsageCostUsd } from '../proxy/pricing.js';
+import { shrinkJson } from './shrinkJson.js';
 
 /**
  * In-turn context compaction for tool loops (agent runs and plain chats).
@@ -19,7 +20,8 @@ import { cacheTokens, computeUsageCostUsd } from '../proxy/pricing.js';
  *
  * 1. elide the outputs of older tool results (the model can re-run a tool),
  * 2. truncate any single recent tool result that alone eats the budget, and the
- *    recent ones together when parallel calls overflow it jointly,
+ *    recent ones together when parallel calls overflow it jointly (JSON is
+ *    re-encoded compactly first, see shrinkJson, and only cut if still too big),
  * 3. fold older steps into an LLM-written progress summary.
  *
  * Each pass compacts well below the trigger point so the prompt cache is not
@@ -102,6 +104,11 @@ function truncateMiddle(text: string, max: number): string {
 	const head = Math.floor(max * 0.7);
 	const tail = max - head;
 	return `${text.slice(0, head)}\n… [${text.length - max} chars truncated to save context] …\n${text.slice(-tail)}`;
+}
+
+/** Fits a tool output into `max` chars: compact JSON first, then a middle cut. */
+function shrinkOutput(text: string, max: number): string {
+	return truncateMiddle(shrinkJson(text, max) ?? text, max);
 }
 
 function elidedOutput(output: ToolResultOutput): ToolResultOutput {
@@ -300,7 +307,7 @@ export async function compactStepMessages(input: CompactStepInput): Promise<Comp
 		const part = (messages[ref.message].content as Exclude<ModelMessage['content'], string>)[
 			ref.part
 		] as Extract<Exclude<ModelMessage['content'], string>[number], { type: 'tool-result' }>;
-		const text = truncateMiddle(outputText(part.output), maxChars);
+		const text = shrinkOutput(outputText(part.output), maxChars);
 		messages = replaceOutput(messages, ref, { type: 'text', value: text });
 		tokens -= ref.tokens - estimateTokens(text);
 		result.truncated++;
@@ -320,7 +327,7 @@ export async function compactStepMessages(input: CompactStepInput): Promise<Comp
 			const part = (messages[ref.message].content as Exclude<ModelMessage['content'], string>)[
 				ref.part
 			] as Extract<Exclude<ModelMessage['content'], string>[number], { type: 'tool-result' }>;
-			const text = truncateMiddle(outputText(part.output), limit);
+			const text = shrinkOutput(outputText(part.output), limit);
 			messages = replaceOutput(messages, ref, { type: 'text', value: text });
 			tokens -= ref.tokens - estimateTokens(text);
 			result.truncated++;

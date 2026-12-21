@@ -138,6 +138,29 @@ describe('compactStepMessages', () => {
 		expect(text).toContain('chars truncated');
 	});
 
+	it('re-encodes an oversized JSON output compactly instead of cutting it', async () => {
+		const rows = Array.from({ length: 150 }, (_, i) => ({
+			id: i,
+			name: `item ${i}`,
+			status: 'open',
+			project: 'acme/web',
+			created_at: '2026-01-01T00:00:00Z',
+			note: null
+		}));
+		// Still too big minified, so it takes the table form.
+		expect(JSON.stringify(rows).length).toBeGreaterThan(10_000);
+		const json = JSON.stringify(rows, null, 2);
+		expect(json.length).toBeGreaterThan(10_000);
+		const result = await compactStepMessages({
+			messages: run('small', json),
+			promptTokens: 26_000,
+			thresholdTokens: 10_000
+		});
+		const text = outputOf(result.messages, 4);
+		expect(text).not.toContain('chars truncated');
+		expect(JSON.parse(text)).toMatchObject({ count: 150, same_for_all: { status: 'open' } });
+	});
+
 	it('shrinks parallel results that only overflow together to an equal share', async () => {
 		const ids = ['p0', 'p1', 'p2', 'p3'];
 		const messages: ModelMessage[] = [
