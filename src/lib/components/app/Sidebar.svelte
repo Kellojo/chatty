@@ -65,6 +65,8 @@
 	import CodingRunTimer from './CodingRunTimer.svelte';
 	import WaitingMark from './WaitingMark.svelte';
 	import PullRequestIcon from './PullRequestIcon.svelte';
+	import { PlanLimits } from './usage/plan-limits.svelte.js';
+	import RailLimits from './usage/RailLimits.svelte';
 	import SidebarPlanLimits from './usage/SidebarPlanLimits.svelte';
 	import AnimatedNumber from './AnimatedNumber.svelte';
 	import SnoozeMenuItems from './SnoozeMenuItems.svelte';
@@ -522,7 +524,8 @@
 	let memoryCount = $state<number | null>(null);
 	let skillCount = $state<number | null>(null);
 	let requestStats = $state<{ running: number; total: number } | null>(null);
-	/** The worst usage limit running low, which tints the Usage row. */
+	const planLimits = new PlanLimits(() => user.role === 'admin');
+	/** A low limit the rail has no room to show, which the Usage item flags instead. */
 	let usageAlert = $state<'warning' | 'critical' | null>(null);
 
 	function refreshAgentStats() {
@@ -576,6 +579,8 @@
 		for (const [id, startedAt] of next) serverActiveChats.set(id, startedAt);
 		if (completed) await invalidateWhenIdle(CONVERSATIONS_KEY);
 	}
+
+	onMount(() => planLimits.start());
 
 	onMount(() => {
 		try {
@@ -1714,7 +1719,7 @@
 				<span class="sr-only">, a limit is running low</span>
 			{/if}
 		</a>
-		<div class="flex-1"></div>
+		<RailLimits limits={planLimits} bind:uncovered={usageAlert} onnavigate={handleNavigate} />
 		<!-- Keys and Settings are about the app, not places to work in. -->
 		<div class="mb-2 h-px w-10 bg-border" aria-hidden="true"></div>
 		<!-- Touch screens have no keyboard to use them with. -->
@@ -2080,7 +2085,7 @@
 		</nav>
 
 		<!-- Phones: a compact 4-up row, so the drawer's room goes to conversations. Desktop has
-	     the rail instead; the tiles stay mounted there, hidden, for the usage alert they bind. -->
+	     the rail instead. -->
 		<div
 			class="px-2 pt-2 pb-2 max-md:grid max-md:grid-cols-[repeat(4,minmax(0,1fr))_auto] max-md:gap-1 max-md:border-t max-md:px-3 max-md:pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden"
 		>
@@ -2167,11 +2172,7 @@
 			</a>
 			<a
 				href={resolve('/usage')}
-				class="{tileClass('/usage')} {usageAlert && !isCurrent('/usage')
-					? usageAlert === 'critical'
-						? 'md:bg-destructive/8 md:shadow-[inset_2px_0_0_var(--destructive)]'
-						: 'md:bg-amber-500/8 md:shadow-[inset_2px_0_0_var(--color-amber-500)]'
-					: ''}"
+				class={tileClass('/usage')}
 				aria-current={isCurrent('/usage') ? 'page' : undefined}
 				onclick={handleNavigate}
 			>
@@ -2188,12 +2189,7 @@
 						></span>
 					{/if}
 					<span class="ml-auto inline-flex items-center {tileBadge}">
-						<!-- The tightest plan as one quiet value, or a chip naming a limit running low. -->
-						<SidebarPlanLimits
-							admin={user.role === 'admin'}
-							requests={user.role === 'admin' ? requestStats : null}
-							bind:alert={usageAlert}
-						/>
+						<SidebarPlanLimits limits={planLimits} />
 					</span>
 				</span>
 			</a>

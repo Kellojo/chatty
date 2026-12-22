@@ -2,7 +2,7 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import type { CodingUsageLimitWindow } from '$lib/coding-environments.js';
 	import AnimatedNumber from '../AnimatedNumber.svelte';
-	import { isExpiredWindow, remainingPercent, resetLabel } from './usage.js';
+	import { limitLevel, remainingPercent, resetLabel } from './usage.js';
 
 	let {
 		window: w,
@@ -21,11 +21,9 @@
 	const left = $derived(remainingPercent(w));
 	const reset = $derived(resetLabel(w.resetsAt, now));
 	// Past its reset time the stored percentage is stale: show it muted, without warnings.
-	const expired = $derived(isExpiredWindow(w, now));
-	// Warn at 20% left, critical at 5% left; always with text and icon, never color alone.
-	const level = $derived(
-		expired ? 'stale' : left <= 5 ? 'critical' : left <= 20 ? 'warning' : 'ok'
-	);
+	const level = $derived(limitLevel(w, now));
+	const expired = $derived(level === 'stale');
+	// Low levels always come with text and icon, never color alone.
 	const tone = $derived(
 		level === 'critical'
 			? 'text-destructive'

@@ -344,6 +344,15 @@ export function remainingPercent(window: CodingUsageLimitWindow): number {
 	return Math.min(100, Math.max(0, Math.round(100 - window.usedPercent)));
 }
 
+export type LimitLevel = 'ok' | 'warning' | 'critical' | 'stale';
+
+/** Warning from 20% left, critical from 5%; `stale` once the reading predates a reset. */
+export function limitLevel(window: CodingUsageLimitWindow, now: number): LimitLevel {
+	if (isExpiredWindow(window, now)) return 'stale';
+	const left = remainingPercent(window);
+	return left <= 5 ? 'critical' : left <= 20 ? 'warning' : 'ok';
+}
+
 /** Limit windows grouped per provider account of each environment, in input order. */
 export function groupUsageAccounts(
 	windows: CodingUsageLimitWindow[],

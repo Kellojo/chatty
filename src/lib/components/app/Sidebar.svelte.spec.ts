@@ -364,3 +364,160 @@ describe('Sidebar paging', () => {
 		]);
 	});
 });
+
+describe('Sidebar usage limits', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.documentElement.classList.remove('dark');
+	});
+
+	const HOUR = 3_600_000;
+	type Windows = [label: string, used: number, resetsIn: number][];
+	const account = (provider: string, email: string, windows: Windows) => ({
+		key: `env:${provider}:${email}`,
+		environmentId: 'env',
+		environmentName: 'Workstation',
+		provider,
+		accountLabel: provider,
+		accountEmail: email,
+		accountPlan: 'Max',
+		checkedAt: now - 4 * 60_000,
+		resetCredits: null,
+		windows: windows.map(([windowLabel, usedPercent, resetsIn]) => ({
+			environmentId: 'env',
+			accountId: email,
+			provider,
+			accountLabel: provider,
+			accountEmail: email,
+			accountPlan: 'Max',
+			windowId: windowLabel,
+			windowKind: 'other',
+			windowLabel,
+			usedPercent,
+			resetsAt: now + resetsIn,
+			checkedAt: now - 4 * 60_000
+		}))
+	});
+	const claude = account('claudeAgent', 'ada@example.com', [
+		['5-hour session', 38, 2.2 * HOUR],
+		['Weekly', 29, 50 * HOUR]
+	]);
+	const codex = account('codex', 'ada@example.com', [['Weekly', 56, 70 * HOUR]]);
+
+	async function renderRail(
+		accounts: unknown[],
+		remaining: number,
+		{ role = 'admin', height = 820, dark = true } = {}
+	) {
+		const fetched: string[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				fetched.push(url);
+				if (url === '/api/coding-environments/limits') return Response.json({ accounts });
+				if (url === '/api/providers/balances')
+					return Response.json({
+						budgets: [{ providerId: 'or', name: 'OpenRouter', scope: 'account', remaining }]
+					});
+				return new Response('{}', { status: 404 });
+			})
+		);
+		await browserPage.viewport(1000, height);
+		document.documentElement.classList.toggle('dark', dark);
+		document.body.className = 'bg-background text-foreground';
+		const screen = render(Sidebar, {
+			user: { name: 'Ada Lovelace', email: 'ada@example.com', image: null, role },
+			conversations,
+			hasMore: false,
+			unreadIds,
+			settledCount: 0,
+			autoSettleDays: 14,
+			onclose: () => {},
+			onshowshortcuts: () => {}
+		});
+		screen.container.style.height = `${height}px`;
+		const labels = () =>
+			[...screen.container.querySelectorAll('[data-rail-limits] a')].map((a) =>
+				a.getAttribute('aria-label')
+			);
+		return { screen, labels, fetched };
+	}
+
+	/** Run with `--browser.ui=false`, so the page isn't scaled and the pointer stays put. */
+	async function shoot(name: string) {
+		if (!SHOTS) return;
+		await new Promise((r) => setTimeout(r, 700));
+		// The cards open over the inbox, so the sidebar's box includes them.
+		await browserPage.screenshot({
+			path: `${SHOTS}/limits-${name}.png`,
+			scale: 'css',
+			element: document.querySelector('aside') as HTMLElement
+		});
+	}
+
+	for (const dark of [true, false]) {
+		it(`shows each plan and the balance, with a card on hover (${dark ? 'dark' : 'light'})`, async () => {
+			const { screen, labels } = await renderRail([claude, codex], 12.4, { dark });
+			await expect
+				.poll(labels)
+				.toEqual([
+					expect.stringMatching(/^Codex: 44% left, resets/),
+					expect.stringMatching(/^Claude: 62% left, resets in 2h/),
+					'OpenRouter: $12.40 left'
+				]);
+			await screen.getByRole('link', { name: /^Claude: 62%/ }).hover();
+			await expect.element(browserPage.getByText('5-hour session')).toBeVisible();
+			await expect.element(browserPage.getByText('71% left')).toBeVisible();
+			await shoot(`hover-${dark ? 'dark' : 'light'}`);
+		});
+	}
+
+	it('keeps tiles inside the rail and collapses them in a short window', async () => {
+		const low = account('codex', 'ada@example.com', [['Weekly', 82, 70 * HOUR]]);
+		const { screen, labels } = await renderRail([claude, low], 0.64, { height: 640 });
+		await expect.poll(() => labels().length).toBe(2);
+		expect(labels()[0]).toContain('Codex: 18% left');
+		expect(labels()[1]).toContain('OpenRouter: $0.64 left, running low');
+		const rail = screen.container.querySelector('nav[aria-label="Workspace"]')!;
+		expect(rail.scrollHeight).toBeLessThanOrEqual(rail.clientHeight);
+		await shoot('short');
+	});
+
+	it('marks used-up and outdated plans, and folds extra ones into "+N"', async () => {
+		const { screen, labels } = await renderRail(
+			[
+				account('codex', 'ada@example.com', [['5-hour session', 100, 0.62 * HOUR]]),
+				account('claudeAgent', 'work@example.com', [['Weekly', 85, 30 * HOUR]]),
+				claude,
+				account('cursor', 'ada@example.com', [['Monthly', 19, 300 * HOUR]]),
+				account('grok', 'ada@example.com', [['Weekly', 91, -0.2 * HOUR]])
+			],
+			140,
+			{ height: 900 }
+		);
+		await expect.poll(() => labels().length).toBe(5);
+		expect(labels()[0]).toMatch(/^Codex: 0% left, resets in 3\dm/);
+		expect(labels()[1]).toContain('Claude (work@example.com): 15% left');
+		expect(labels()[4]).toMatch(/^2 more\. .*Grok: outdated/);
+		const rail = screen.container.querySelector('nav[aria-label="Workspace"]')!;
+		expect(rail.scrollHeight).toBeLessThanOrEqual(rail.clientHeight);
+		await screen.getByRole('link', { name: /^2 more/ }).hover();
+		await expect.element(browserPage.getByText('Waiting for sync')).toBeVisible();
+		await shoot('many');
+	});
+
+	it('never asks for balances as a regular user', async () => {
+		const { labels, fetched } = await renderRail([claude], 12.4, { role: 'user' });
+		await expect.poll(() => labels().length).toBe(1);
+		expect(fetched).not.toContain('/api/providers/balances');
+	});
+
+	it('flags the Usage item when there is no room for any tile', async () => {
+		const low = account('codex', 'ada@example.com', [['Weekly', 82, 70 * HOUR]]);
+		const { screen, labels } = await renderRail([low], 12, { height: 480 });
+		const usage = screen.container.querySelector('nav[aria-label="Workspace"] a[href="/usage"]');
+		await expect.poll(() => usage?.getAttribute('title')).toBe('Usage · a limit is running low');
+		expect(labels()).toEqual([]);
+	});
+});
