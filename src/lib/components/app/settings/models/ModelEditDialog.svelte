@@ -271,7 +271,10 @@
 {/snippet}
 
 <Dialog.Root open={model !== null} onOpenChange={(open) => !open && onClose()}>
-	<Dialog.Content class="gap-5 sm:max-w-lg">
+	<!-- The form scrolls on short screens, so the title and Save stay in reach. -->
+	<Dialog.Content
+		class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-5 sm:max-w-lg"
+	>
 		<Dialog.Header class="flex-row items-center gap-3 pr-8 text-left">
 			<div
 				class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground"
@@ -287,7 +290,12 @@
 			</div>
 		</Dialog.Header>
 
-		<form id="model-edit-form" onsubmit={save} novalidate>
+		<form
+			id="model-edit-form"
+			onsubmit={save}
+			novalidate
+			class="-mx-6 min-h-0 overflow-y-auto px-6"
+		>
 			<Tabs.Root bind:value={tab} class="gap-4">
 				<Tabs.List class="w-full">
 					<Tabs.Trigger value="capabilities" class="flex-1 data-[state=inactive]:text-foreground/70"

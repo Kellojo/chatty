@@ -113,7 +113,7 @@
 
 <SettingsSection
 	title="Response instructions"
-	description="Tell the assistant how to respond, e.g. “never use emojis”. Added to every chat, on top of any per-conversation system prompt."
+	description="Added to every chat, on top of any per-conversation system prompt."
 >
 	<div class="flex flex-col gap-1.5">
 		<Textarea
@@ -123,8 +123,7 @@
 			placeholder="e.g. Answer concisely and never use emojis."
 			aria-label="Response instructions"
 		/>
-		<div class="flex justify-between gap-4 text-xs text-muted-foreground">
-			<span>Leave empty for no global instructions.</span>
+		<div class="flex justify-end text-xs text-muted-foreground">
 			<AnimatedNumber
 				class="shrink-0 tabular-nums"
 				value={instructions.length}
@@ -197,11 +196,33 @@
 	</div>
 </SettingsSection>
 
-<SettingsSection
-	title="Read aloud"
-	description="How replies sound when you use the read-aloud button."
->
-	<SettingsRow label="Volume" for="speech-volume" stack>
+<SuggestionsEditor
+	title="Start screen suggestions"
+	description="Quick-start chips on the home page. Choosing a chat one sends it; a coding one fills in the task so you can add details."
+	lists={[
+		{
+			id: 'suggestions',
+			label: 'Chat',
+			initial: data.settings.suggestions,
+			defaults: DEFAULT_SUGGESTIONS
+		},
+		{
+			id: 'codingSuggestions',
+			label: 'Code',
+			initial: data.settings.codingSuggestions,
+			defaults: DEFAULT_CODING_SUGGESTIONS
+		}
+	]}
+	save={putSettings}
+/>
+
+<SettingsSection>
+	<SettingsRow
+		label="Read-aloud volume"
+		for="speech-volume"
+		description="Used when you play a reply."
+		stack
+	>
 		<div class="flex w-full items-center gap-3 sm:w-auto">
 			<input
 				id="speech-volume"
@@ -227,19 +248,3 @@
 		</div>
 	</SettingsRow>
 </SettingsSection>
-
-<SuggestionsEditor
-	title="Chat suggestions"
-	description="Quick-start chips on the home page in Chat mode; choosing one sends it."
-	initial={data.settings.suggestions}
-	defaults={DEFAULT_SUGGESTIONS}
-	save={(suggestions) => putSettings({ suggestions })}
-/>
-
-<SuggestionsEditor
-	title="Coding suggestions"
-	description="Quick-start chips on the home page in Code mode; choosing one fills in the task so you can add details."
-	initial={data.settings.codingSuggestions}
-	defaults={DEFAULT_CODING_SUGGESTIONS}
-	save={(codingSuggestions) => putSettings({ codingSuggestions })}
-/>

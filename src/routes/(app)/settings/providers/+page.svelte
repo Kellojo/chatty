@@ -20,8 +20,9 @@
 	import RowMenu from '$lib/components/app/settings/RowMenu.svelte';
 	import ProviderPrivacyField from '$lib/components/app/settings/ProviderPrivacyField.svelte';
 	import ProviderTrustBanner from '$lib/components/app/settings/ProviderTrustBanner.svelte';
+	import EmptyState from '$lib/components/app/EmptyState.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
-	import { resolveProviderBrand } from '$lib/provider-brand.js';
+	import { resolveProviderBrand, type Brand } from '$lib/provider-brand.js';
 	import { LOW_BALANCE_USD } from '$lib/components/app/usage/usage.js';
 	import { PROVIDER_PRESETS, type ProviderPreset } from '$lib/provider-presets.js';
 	import type { PageData } from './$types';
@@ -36,8 +37,8 @@
 	const LOAD_FAILED: Balance = { scope: 'error', message: "couldn't load", keyProblem: false };
 
 	let addOpen = $state(false);
+	let addPreset = $state(PROVIDER_PRESETS[0]);
 	let addName = $state('');
-	let addType = $state<ProviderType>('anthropic');
 	let addBaseUrl = $state('');
 	let addApiKey = $state('');
 	let addAllowPrivate = $state(false);
@@ -51,6 +52,7 @@
 	let editAllowPrivate = $state(false);
 	let editWasAllowed = $state(false);
 	let editBusy = $state(false);
+	const editing = $derived(data.providers.find((p) => p.id === editId));
 
 	let deleteId = $state<string | null>(null);
 	let syncingIds = $state<string[]>([]);
@@ -66,33 +68,28 @@
 	const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 	const typeLabels: Record<ProviderType, string> = {
-		anthropic: 'Anthropic',
-		'openai-compatible': 'OpenAI-compatible'
+		anthropic: 'Anthropic API',
+		'openai-compatible': 'OpenAI-compatible API'
 	};
 
-	// The dialog's type select covers Anthropic; presets fill in OpenAI-compatible URLs.
-	const presets: Record<string, ProviderPreset> = Object.fromEntries(
-		[...PROVIDER_PRESETS]
-			.filter((preset) => preset.type === 'openai-compatible')
-			.sort((a, b) => Number(b.id === 'custom') - Number(a.id === 'custom'))
-			.map((preset) => [preset.id, preset])
-	);
+	/** Where the Anthropic API goes unless a provider sets its own URL. */
+	const ANTHROPIC_URL = 'https://api.anthropic.com';
 
-	let addPreset = $state('custom');
+	/** Servers on the user's own machine work without a key, so a missing one isn't a problem. */
+	const KEYLESS_BRANDS: ReadonlySet<Brand> = new Set(['lmstudio', 'ollama']);
 
-	function applyPreset(presetKey: string) {
-		addPreset = presetKey;
-		if (presetKey !== 'custom') {
-			addBaseUrl = presets[presetKey].baseUrl;
-			if (!addName) addName = presets[presetKey].label;
-		}
+	/** Fills in what the preset knows; a name the user typed is kept. */
+	function applyPreset(preset: ProviderPreset) {
+		if (!addName || addName === presetName(addPreset)) addName = presetName(preset);
+		addBaseUrl = preset.baseUrl;
+		addPreset = preset;
 	}
+
+	const presetName = (preset: ProviderPreset) => (preset.id === 'custom' ? '' : preset.label);
 
 	function openAdd() {
 		addName = '';
-		addType = 'anthropic';
-		addPreset = 'custom';
-		addBaseUrl = '';
+		applyPreset(PROVIDER_PRESETS[0]);
 		addApiKey = '';
 		addAllowPrivate = false;
 		addOpen = true;
@@ -117,7 +114,7 @@
 		try {
 			await api('/api/providers', 'POST', {
 				name: addName,
-				type: addType,
+				type: addPreset.type,
 				baseUrl: addBaseUrl || null,
 				apiKey: addApiKey || null,
 				allowPrivate: addAllowPrivate
@@ -240,16 +237,11 @@
 
 <svelte:head><title>Providers · Settings · Chatty</title></svelte:head>
 
-<!-- Svelte trims whitespace at block edges, so a bare " · " would lose its trailing space: the
-	space before comes from the surrounding markup, the margin stands in for the one after. On
-	phones each item gets its own line instead, so no line starts with a stray "·". -->
-{#snippet separator()}<span class="mr-1 max-sm:hidden" aria-hidden="true">·</span>{/snippet}
-
 {#snippet balanceLabel(balance: Balance)}
 	{#if balance.scope === 'error'}
 		<!-- Amber only when the key needs fixing; an outage or timeout passes on its own. -->
 		<span class={balance.keyProblem ? 'text-amber-700 dark:text-amber-400' : undefined}
-			>Balance unavailable: {balance.message}</span
+			>Balance: {balance.message}</span
 		>
 	{:else if balance.remaining !== null}
 		<!-- "Low" means the account running dry; a key's own limit is a cap the admin chose. -->
@@ -265,6 +257,17 @@
 		<span class="text-foreground tabular-nums">{usd.format(balance.used)} used</span>
 		<span>(key has no limit)</span>
 	{/if}
+{/snippet}
+
+{#snippet presetLabel(preset: ProviderPreset)}
+	<span class="flex min-w-0 items-center gap-2">
+		{#if preset.brand}<ProviderIcon
+				brand={preset.brand}
+				decorative
+				class="size-4 shrink-0"
+			/>{:else}<PlugIcon class="size-4 shrink-0" />{/if}
+		{preset.label}
+	</span>
 {/snippet}
 
 <SettingsHeader title="Providers">
@@ -288,85 +291,68 @@
 
 <SettingsSection flush>
 	{#if data.providers.length === 0}
-		<div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
-			<div
-				class="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
-			>
-				<PlugIcon class="size-5" />
-			</div>
-			<div class="flex flex-col gap-1">
-				<p class="text-sm font-medium">No providers yet</p>
-				<p class="text-sm text-muted-foreground">
-					Connect Anthropic, OpenAI, OpenRouter or a local server to start chatting.
-				</p>
-			</div>
+		<EmptyState
+			icon={PlugIcon}
+			title="No providers yet"
+			description="Connect a cloud service or a local server to start chatting."
+		>
 			<Button size="sm" onclick={openAdd}><PlusIcon class="size-4" />Add provider</Button>
-		</div>
+		</EmptyState>
 	{:else}
 		<ul class="divide-y divide-border/60" aria-label="Providers">
 			{#each data.providers as provider (provider.id)}
 				{@const brand = resolveProviderBrand(provider)}
+				{@const endpoint =
+					provider.baseUrl ?? (provider.type === 'anthropic' ? ANTHROPIC_URL : undefined)}
 				<SettingsListItem
 					title={provider.name}
 					muted={!provider.enabled}
 					onclick={() => openEdit(provider)}
 				>
-					{#snippet badges()}
-						{#if provider.allowPrivate}
-							<span class="text-emerald-700 dark:text-emerald-400" title="Can process private data"
-								><ShieldCheckIcon class="size-3.5" /><span class="sr-only"
-									>Can process private data</span
-								></span
-							>
-						{/if}
-					{/snippet}
 					{#snippet leading()}
 						{#if brand}<ProviderIcon {brand} class="size-4" />{:else}<PlugIcon
 								class="size-4"
 							/>{/if}
 					{/snippet}
 					{#snippet meta()}
-						{@const hasBalance = data.balanceIds.includes(provider.id)}
-						<!-- Phones have room for two meta lines: an OpenRouter row spends them on the balance
-							(its icon and URL already say what it is), so an error's reason isn't cut off. -->
-						<span class={hasBalance ? 'max-sm:hidden' : undefined}>{typeLabels[provider.type]}</span
-						>
-						{#if !provider.hasApiKey}
-							<span class="inline-block max-sm:block"
-								>{@render separator()}<span class="text-amber-700 dark:text-amber-400"
-									>No API key</span
-								></span
+						<span class="flex min-w-0 items-center gap-1">
+							{#if provider.allowPrivate}
+								<span
+									class="shrink-0 text-emerald-700 dark:text-emerald-400"
+									title="Can process private data"
+									><ShieldCheckIcon class="size-3.5" /><span class="sr-only"
+										>Can process private data</span
+									></span
+								>
+							{/if}
+							<span class="truncate" title={endpoint}
+								>{endpoint?.replace(/^https:\/\//, '') ?? typeLabels[provider.type]}</span
 							>
-						{/if}
-						{#if hasBalance}
-							<!-- inline-block: when the line wraps, the "·" moves down with its item. -->
-							<span class="inline-block max-sm:block" aria-live="polite"
-								>{@render separator()}{#await data.balances}
-									<span class="inline-block h-3 w-16 animate-pulse rounded bg-muted align-middle"
-										><span class="sr-only">Loading balance</span></span
-									>
-								{:then balances}
-									{@render balanceLabel(balances[provider.id] ?? LOAD_FAILED)}
-								{:catch}
-									{@render balanceLabel(LOAD_FAILED)}
-								{/await}</span
-							>
-						{/if}
+						</span>
 					{/snippet}
-					<p
-						class="min-w-0 truncate text-xs text-muted-foreground {provider.baseUrl
-							? 'font-mono'
-							: ''}"
-						title={provider.baseUrl ?? undefined}
-					>
-						{provider.baseUrl ?? 'Default endpoint'}
-					</p>
+					<!-- Only rows with something to report get this line, so they stand out in the list. -->
+					{#if data.balanceIds.includes(provider.id)}
+						<p class="text-xs text-muted-foreground" aria-live="polite">
+							{#await data.balances}
+								<span class="inline-block h-3 w-16 animate-pulse rounded bg-muted align-middle"
+									><span class="sr-only">Loading balance</span></span
+								>
+							{:then balances}
+								{@render balanceLabel(balances[provider.id] ?? LOAD_FAILED)}
+							{:catch}
+								{@render balanceLabel(LOAD_FAILED)}
+							{/await}
+						</p>
+					{:else if !provider.hasApiKey && !(brand && KEYLESS_BRANDS.has(brand))}
+						<p class="text-xs text-amber-700 dark:text-amber-400">No API key</p>
+					{/if}
 					{#snippet trailing()}
+						<!-- Phones sync from the row's menu, which leaves the name more room. -->
 						{@const syncing = syncingIds.includes(provider.id)}
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							class="text-muted-foreground"
+							class="text-muted-foreground max-sm:hidden"
 							title={provider.enabled ? 'Sync models' : 'Enable the provider to sync models'}
 							aria-label="Sync models from {provider.name}"
 							disabled={!provider.enabled || syncing}
@@ -415,49 +401,60 @@
 		</Dialog.Header>
 		<form onsubmit={submitAdd} class="flex flex-col gap-4">
 			<div class="flex flex-col gap-2">
-				<Label for="add-name">Name</Label>
-				<Input id="add-name" bind:value={addName} required maxlength={100} />
-			</div>
-			<div class="flex flex-col gap-2">
-				<Label>Type</Label>
-				<Select.Root type="single" bind:value={addType}>
-					<Select.Trigger class="w-full">{typeLabels[addType]}</Select.Trigger>
+				<Label for="add-preset">Provider</Label>
+				<Select.Root
+					type="single"
+					value={addPreset.id}
+					onValueChange={(id) => {
+						const preset = PROVIDER_PRESETS.find((p) => p.id === id);
+						if (preset) applyPreset(preset);
+					}}
+				>
+					<Select.Trigger id="add-preset" class="w-full">
+						{@render presetLabel(addPreset)}
+					</Select.Trigger>
 					<Select.Content>
-						<Select.Item value="anthropic">{typeLabels.anthropic}</Select.Item>
-						<Select.Item value="openai-compatible">{typeLabels['openai-compatible']}</Select.Item>
+						{#each PROVIDER_PRESETS as preset (preset.id)}
+							<Select.Item value={preset.id} label={preset.label}>
+								{@render presetLabel(preset)}
+							</Select.Item>
+						{/each}
 					</Select.Content>
 				</Select.Root>
 			</div>
-			{#if addType === 'openai-compatible'}
-				<div class="flex flex-col gap-2">
-					<Label>Preset</Label>
-					<Select.Root type="single" value={addPreset} onValueChange={applyPreset}>
-						<Select.Trigger class="w-full">{presets[addPreset].label}</Select.Trigger>
-						<Select.Content>
-							{#each Object.entries(presets) as [key, preset] (key)}
-								<Select.Item value={key}>{preset.label}</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</div>
+			{#if addPreset.type === 'openai-compatible'}
 				<div class="flex flex-col gap-2">
 					<Label for="add-baseurl">Base URL</Label>
 					<Input
 						id="add-baseurl"
 						bind:value={addBaseUrl}
-						placeholder="https://api.openai.com/v1"
+						placeholder="https://api.example.com/v1"
 						required
 					/>
 				</div>
 			{/if}
 			<div class="flex flex-col gap-2">
-				<Label for="add-apikey">API key {addType === 'anthropic' ? '' : '(optional)'}</Label>
+				<div class="flex items-baseline justify-between gap-2">
+					<Label for="add-apikey">API key {addPreset.keyUrl ? '' : '(optional)'}</Label>
+					{#if addPreset.keyUrl}
+						<a
+							class="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+							href={addPreset.keyUrl}
+							target="_blank"
+							rel="external noreferrer">Get a key</a
+						>
+					{/if}
+				</div>
 				<Input id="add-apikey" type="password" bind:value={addApiKey} autocomplete="off" />
+			</div>
+			<div class="flex flex-col gap-2">
+				<Label for="add-name">Name</Label>
+				<Input id="add-name" bind:value={addName} required maxlength={100} />
 			</div>
 			<ProviderPrivacyField
 				id="add-allow-private"
 				bind:checked={addAllowPrivate}
-				type={addType}
+				type={addPreset.type}
 				baseUrl={addBaseUrl}
 				name={addName}
 			/>
@@ -476,16 +473,10 @@
 <Dialog.Root open={editId !== null} onOpenChange={(open) => !open && (editId = null)}>
 	<Dialog.Content>
 		<Dialog.Header>
-			<Dialog.Title
-				>Edit {data.providers.find((p) => p.id === editId)?.name ?? 'provider'}</Dialog.Title
-			>
-			<Dialog.Description>Leave the API key blank to keep the current one.</Dialog.Description>
+			<Dialog.Title>Edit {editing?.name ?? 'provider'}</Dialog.Title>
+			<Dialog.Description>{typeLabels[editType]}. Keys are encrypted at rest.</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={submitEdit} class="flex flex-col gap-4">
-			<div class="flex flex-col gap-2">
-				<Label for="edit-name">Name</Label>
-				<Input id="edit-name" bind:value={editName} required maxlength={100} />
-			</div>
 			{#if editType === 'openai-compatible'}
 				<div class="flex flex-col gap-2">
 					<Label for="edit-baseurl">Base URL</Label>
@@ -499,8 +490,12 @@
 					type="password"
 					bind:value={editApiKey}
 					autocomplete="off"
-					placeholder="Leave empty to keep the current key"
+					placeholder={editing?.hasApiKey ? 'Leave empty to keep the current key' : 'No key set'}
 				/>
+			</div>
+			<div class="flex flex-col gap-2">
+				<Label for="edit-name">Name</Label>
+				<Input id="edit-name" bind:value={editName} required maxlength={100} />
 			</div>
 			<ProviderPrivacyField
 				id="edit-allow-private"

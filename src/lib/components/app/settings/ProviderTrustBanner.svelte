@@ -82,7 +82,7 @@
 
 {#each asking as provider (provider.id)}
 	<div
-		class="mb-4 flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm sm:flex-row sm:items-center"
+		class="flex flex-col gap-3 rounded-2xl border bg-card p-4 text-sm sm:flex-row sm:items-center"
 		role="region"
 		aria-label="Allow {provider.name} to process private data"
 	>
@@ -91,8 +91,8 @@
 			<div class="flex min-w-0 flex-col gap-0.5">
 				<p class="font-medium">Allow {provider.name} to process private data?</p>
 				<p class="text-muted-foreground">
-					It looks like a local server. Private chats, notes and documents only reach providers you
-					trust; if it forwards requests to a cloud service, that service sees them too.
+					Looks like a local server. If it forwards to a cloud service, that service sees your
+					private data too.
 				</p>
 			</div>
 		</div>

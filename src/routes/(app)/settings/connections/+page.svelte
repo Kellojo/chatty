@@ -84,27 +84,28 @@
 	});
 </script>
 
-<SettingsHeader
-	title="Connected apps"
-	description="Sign in to MCP servers that act on your own account, so the assistant can use their tools as you. Each person connects separately."
-/>
+<svelte:head><title>Connected apps · Settings · Chatty</title></svelte:head>
 
-<SettingsSection title="MCP servers" flush>
+<SettingsHeader title="Connected apps">
+	{#snippet description()}
+		Sign in so the assistant can use these apps as you. Add more under
+		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('/settings/mcp')}
+			>MCP servers</a
+		>.
+	{/snippet}
+</SettingsHeader>
+
+<SettingsSection flush>
 	{#if data.connections.length === 0}
-		<div class="border-t border-border/60">
-			<EmptyState
-				icon={PlugIcon}
-				title="Nothing to connect"
-				description="Add an MCP server with OAuth sign-in under MCP servers, and it shows up here."
-				compact
-			>
-				<Button variant="outline" size="sm" href={resolve('/settings/mcp')}>
-					Manage MCP servers
-				</Button>
-			</EmptyState>
-		</div>
+		<EmptyState
+			icon={PlugIcon}
+			title="Nothing to connect yet"
+			description="Add an MCP server with OAuth sign-in, and it shows up here."
+		>
+			<Button size="sm" href={resolve('/settings/mcp')}>Manage MCP servers</Button>
+		</EmptyState>
 	{:else}
-		<ul class="divide-y divide-border/60 border-t border-border/60" aria-label="MCP servers">
+		<ul class="divide-y divide-border/60" aria-label="Connected apps">
 			{#each data.connections as server (server.id)}
 				<SettingsListItem title={server.name}>
 					{#snippet leading()}
@@ -126,23 +127,30 @@
 						{#if server.connected}
 							<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
 						{:else}
-							<Badge variant="outline">Not connected</Badge>
+							<span class="sr-only">Not connected</span>
 						{/if}
 					{/snippet}
 					{#snippet meta()}{host(server.url)}{/snippet}
 					{#snippet trailing()}
 						{#if server.connected}
 							<Button
-								variant="ghost"
+								variant="outline"
 								size="sm"
 								disabled={busyId !== null}
+								aria-label="Disconnect {server.name}"
 								onclick={() => disconnect(server)}
 							>
 								{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
 								Disconnect
 							</Button>
 						{:else}
-							<Button size="sm" disabled={busyId !== null} onclick={() => connect(server)}>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={busyId !== null}
+								aria-label="Connect {server.name}"
+								onclick={() => connect(server)}
+							>
 								{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
 								Connect
 							</Button>

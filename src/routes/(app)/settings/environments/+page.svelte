@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -15,6 +16,8 @@
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DefaultCodingModelSection from '$lib/components/app/settings/DefaultCodingModelSection.svelte';
+	import EmptyState from '$lib/components/app/EmptyState.svelte';
+	import CodeBlock from '$lib/components/app/settings/CodeBlock.svelte';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
@@ -23,7 +26,6 @@
 	import { formatTimeAgo } from '$lib/datetime.js';
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import HistoryIcon from '@lucide/svelte/icons/history';
-	import XIcon from '@lucide/svelte/icons/x';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -48,6 +50,8 @@
 	let formToken = $state('');
 	/** One-time code split off a pasted `…/pair#token=…` link. */
 	let formPairingToken = $state<string | null>(null);
+	/** A new environment asks for a pairing link first; the access token field opens on request. */
+	let formTokenShown = $state(false);
 	let formBusy = $state(false);
 
 	let deleteOpen = $state(false);
@@ -108,6 +112,7 @@
 		formUrl = env?.baseUrl ?? '';
 		formToken = '';
 		formPairingToken = null;
+		formTokenShown = env !== null;
 		formOpen = true;
 	}
 
@@ -136,8 +141,27 @@
 		return ((await res.json()) as { environment: CodingEnvironment }).environment;
 	}
 
+	/** Swaps the pairing link for an access token and moves the focus to its field. */
+	async function useAccessToken() {
+		formPairingToken = null;
+		formTokenShown = true;
+		await tick();
+		document.getElementById('env-token')?.focus();
+	}
+
+	function usePairingLink() {
+		formToken = '';
+		formTokenShown = false;
+		document.getElementById('env-url')?.focus();
+	}
+
 	async function submitForm(event: SubmitEvent) {
 		event.preventDefault();
+		// A plain server URL needs a token: ask for it instead of sending a request that must fail.
+		if (!formTarget && !formPairingToken && !formTokenShown) {
+			await useAccessToken();
+			return;
+		}
 		formBusy = true;
 		try {
 			if (formTarget) {
@@ -197,6 +221,11 @@
 		} finally {
 			syncBusyId = null;
 		}
+	}
+
+	function syncLabel(env: CodingEnvironment): string {
+		if (syncBusyId === env.id) return 'Syncing…';
+		return env.lastSyncedAt ? `Synced ${formatTimeAgo(env.lastSyncedAt)}` : 'Never synced';
 	}
 
 	async function openHistory(env: CodingEnvironment) {
@@ -315,23 +344,15 @@
 
 <SettingsSection flush>
 	{#if data.environments.length === 0}
-		<div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
-			<div
-				class="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
-			>
-				<ServerIcon class="size-5" />
-			</div>
-			<div class="flex max-w-sm flex-col gap-1">
-				<p class="text-sm font-medium">No environments connected</p>
-				<p class="text-sm text-muted-foreground">
-					Run <code class="rounded bg-muted px-1 py-0.5 text-xs">t3 serve</code> on a machine and paste
-					its pairing link to run coding tasks there.
-				</p>
-			</div>
+		<EmptyState
+			icon={ServerIcon}
+			title="No environments connected"
+			description="Run “t3 serve” on a machine and paste its pairing link to run coding tasks there."
+		>
 			<Button size="sm" onclick={() => openForm(null)}>
 				<PlusIcon class="size-4" />Connect environment
 			</Button>
-		</div>
+		</EmptyState>
 	{:else}
 		<ul class="divide-y divide-border/60" aria-label="Coding environments">
 			{#each data.environments as env (env.id)}
@@ -346,19 +367,20 @@
 							href={env.baseUrl}
 							target="_blank"
 							rel="noopener noreferrer"
-							class="relative z-10 rounded-sm hover:text-foreground hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+							class="relative z-10 rounded-sm hover:text-foreground hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:block max-sm:w-fit max-sm:max-w-full max-sm:truncate"
 							title="Open {env.name} in T3 Code">{env.baseUrl}</a
 						>
 						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						<!-- Phones put this on its own line, so neither part is cut mid-way. -->
+						<span class="max-sm:block"
+							><span class="mr-1 max-sm:hidden" aria-hidden="true">·</span>{[
+								env.serverVersion ? `v${env.serverVersion}` : null,
+								syncLabel(env)
+							]
+								.filter(Boolean)
+								.join(' · ')}</span
+						>
 					{/snippet}
-					<p class="text-xs text-muted-foreground">
-						{#if env.serverVersion}T3 Code {env.serverVersion} ·{/if}
-						{syncBusyId === env.id
-							? 'Syncing…'
-							: env.lastSyncedAt
-								? `Synced ${formatTimeAgo(env.lastSyncedAt)}`
-								: 'Never synced'}
-					</p>
 					{#if environmentFailed(env.status) && env.lastError && enabled}
 						<p class="line-clamp-2 text-xs text-destructive" title={env.lastError}>
 							{env.lastError}
@@ -421,20 +443,23 @@
 	{/key}
 {/if}
 
+{#snippet switchLink(text: string, onclick: () => void)}<button
+		type="button"
+		class="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+		{onclick}>{text}</button
+	>{/snippet}
+
 <Dialog.Root bind:open={formOpen}>
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>{formTarget ? `Edit ${formTarget.name}` : 'Connect environment'}</Dialog.Title>
 			<Dialog.Description>
-				Point Chatty at a T3 Code server (<code>t3 serve</code>). Use HTTPS or a private network
-				such as Tailscale; the token is encrypted at rest.
+				{formTarget
+					? 'Update how Chatty reaches this T3 Code server.'
+					: 'Connect a T3 Code server. Credentials are encrypted at rest.'}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={submitForm} class="flex flex-col gap-4">
-			<div class="flex flex-col gap-2">
-				<Label for="env-name">Name</Label>
-				<Input id="env-name" bind:value={formName} required maxlength={64} placeholder="devbox" />
-			</div>
 			<div class="flex flex-col gap-2">
 				<Label for="env-url">Server URL or pairing link</Label>
 				<Input
@@ -443,8 +468,24 @@
 					bind:value={formUrl}
 					oninput={onUrlInput}
 					required
-					placeholder="https://devbox.tailnet.ts.net/pair#token=…"
+					placeholder="https://devbox.ts.net/pair#token=…"
+					aria-describedby={formPairingToken ? undefined : 'env-url-hint'}
 				/>
+				{#if !formPairingToken}
+					<p id="env-url-hint" class="text-xs text-pretty text-muted-foreground">
+						{#if formTokenShown}
+							Use HTTPS or a private network such as Tailscale.
+							{#if !formTarget}{@render switchLink(
+									'Use a pairing link instead',
+									usePairingLink
+								)}{/if}
+						{:else}
+							Run <code>t3 auth pairing create</code> on the server and paste the link, or
+							{@render switchLink('use an access token', useAccessToken)}. Use HTTPS or a private
+							network such as Tailscale.
+						{/if}
+					</p>
+				{/if}
 			</div>
 			{#if formPairingToken}
 				<div
@@ -453,20 +494,11 @@
 					<LinkIcon class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
 					<p class="flex-1 text-muted-foreground">
 						<span class="font-medium text-foreground">Pairing link detected.</span>
-						Chatty will exchange it for a token that can read usage, start coding tasks and show images
-						the agent saves. The link works once.
+						It works once and lets Chatty read usage, start coding tasks and show images the agent saves.
+						{@render switchLink('Use an access token instead', useAccessToken)}
 					</p>
-					<button
-						type="button"
-						class="rounded p-0.5 text-muted-foreground hover:text-foreground"
-						aria-label="Use an access token instead"
-						title="Use an access token instead"
-						onclick={() => (formPairingToken = null)}
-					>
-						<XIcon class="size-3.5" />
-					</button>
 				</div>
-			{:else}
+			{:else if formTokenShown}
 				<div class="flex flex-col gap-2">
 					<Label for="env-token">Access token</Label>
 					<Input
@@ -477,15 +509,14 @@
 						autocomplete="off"
 						placeholder={formTarget ? 'Leave empty to keep current token' : ''}
 					/>
-					<p class="text-xs text-muted-foreground">
-						Paste a pairing link above (<code>t3 auth pairing create</code>), or issue a token on
-						the server with:
-						<code class="mt-1 block rounded bg-muted px-2 py-1 font-mono text-[11px] break-all"
-							>{tokenCommand}</code
-						>
-					</p>
+					<p class="text-xs text-muted-foreground">Issue one on the server with:</p>
+					<CodeBlock code={tokenCommand} label="Shell" />
 				</div>
 			{/if}
+			<div class="flex flex-col gap-2">
+				<Label for="env-name">Name</Label>
+				<Input id="env-name" bind:value={formName} required maxlength={64} placeholder="devbox" />
+			</div>
 			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}

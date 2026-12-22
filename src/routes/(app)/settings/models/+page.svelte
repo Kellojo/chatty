@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { resolve } from '$app/paths';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
@@ -21,7 +22,7 @@
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
-	import RowMenu from '$lib/components/app/settings/RowMenu.svelte';
+	import RowMenu, { type RowMenuItem } from '$lib/components/app/settings/RowMenu.svelte';
 	import ModelEditDialog, {
 		type ModelEditTab
 	} from '$lib/components/app/settings/models/ModelEditDialog.svelte';
@@ -34,6 +35,7 @@
 	import type { ModelRole } from '$lib/types.js';
 	import { formatCount } from '$lib/formats.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
+	import EmptyState from '$lib/components/app/EmptyState.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
 	import { resolveBrand, resolveProviderBrand, type Brand } from '$lib/provider-brand.js';
 	import type { PageData } from './$types';
@@ -90,6 +92,12 @@
 	type SortKey = 'name' | 'intelligence';
 	let sort = $state<SortKey>('name');
 
+	/** Models on when the page opened are listed first, so a long provider's fold never hides
+	 *  them. Fixed at that point: switching a model must not move its row. */
+	const enabledAtOpen = untrack(
+		() => new Set(data.models.filter((m) => m.enabled).map((m) => m.id))
+	);
+
 	function modelsFor(providerId: string): Model[] {
 		const list = data.models.filter(
 			(m) =>
@@ -99,7 +107,11 @@
 					m.displayName.toLowerCase().includes(needle) ||
 					m.modelId.toLowerCase().includes(needle))
 		);
-		if (sort !== 'intelligence' || !hasScores) return list;
+		if (sort !== 'intelligence' || !hasScores)
+			return [
+				...list.filter((m) => enabledAtOpen.has(m.id)),
+				...list.filter((m) => !enabledAtOpen.has(m.id))
+			];
 		// Best first; unscored models keep their name order at the end.
 		const score = (m: Model) => data.scores[m.id]?.index ?? -1;
 		return [...list].sort((a, b) => score(b) - score(a));
@@ -107,8 +119,16 @@
 
 	const enabledCount = $derived(data.models.filter((m) => m.enabled).length);
 	const visibleProviders = $derived(
-		filtering ? data.providers.filter((p) => modelsFor(p.id).length > 0) : data.providers
+		data.providers
+			.filter((p) => !filtering || modelsFor(p.id).length > 0)
+			// Disabled providers go last; the sort keeps the order otherwise.
+			.sort((a, b) => Number(b.enabled) - Number(a.enabled))
 	);
+
+	function openAdd() {
+		if (data.providers.length === 1) addProviderId = data.providers[0].id;
+		addOpen = true;
+	}
 
 	async function api(path: string, method: string, body?: unknown): Promise<Response> {
 		const res = await fetch(path, {
@@ -319,6 +339,38 @@
 		>{:else}<BoxesIcon class="size-4 opacity-70" />{/if}
 {/snippet}
 
+{#snippet capIcons(caps: string[])}
+	<span class="flex items-center gap-1.5 text-muted-foreground/80">
+		{#each caps.slice(0, MAX_CAP_ICONS) as cap (cap)}
+			{@const Icon = capabilityIcon(cap)}
+			{#if Icon}
+				<span title={capabilityLabel(cap)}
+					><Icon class="size-3.5" /><span class="sr-only">{capabilityLabel(cap)}</span></span
+				>
+			{:else}
+				<Badge variant="secondary" class="font-normal">{capabilityLabel(cap)}</Badge>
+			{/if}
+		{/each}
+		{#if caps.length > MAX_CAP_ICONS}
+			{@const rest = caps.slice(MAX_CAP_ICONS).map(capabilityLabel).join(', ')}
+			<span class="text-[11px] font-medium" title={rest}
+				>+{caps.length - MAX_CAP_ICONS}<span class="sr-only">: {rest}</span></span
+			>
+		{/if}
+	</span>
+{/snippet}
+
+<!-- The purposes the model serves in Defaults. -->
+{#snippet purposes(names: string[])}
+	<span
+		class="inline-flex shrink-0 items-center gap-1 text-primary"
+		title="Used in Defaults for: {names.join(', ')}"
+		><StarIcon class="size-3" />{names.length === 1
+			? names[0]
+			: `Default for ${names.length} purposes`}</span
+	>
+{/snippet}
+
 {#snippet notReported()}
 	<span class="text-muted-foreground/70" aria-hidden="true">—</span><span class="sr-only"
 		>Not reported</span
@@ -329,27 +381,51 @@
 	{#snippet description()}
 		Models offered in the model picker. {#if data.providers.length > 1}{enabledCount} of {data
 				.models.length} enabled.{/if}
-		<span class="max-md:hidden"
-			>Pick the model for each purpose (chat, titles, memory, images…) in
-			<a
-				class="underline underline-offset-4 hover:text-foreground"
-				href={resolve('/settings/defaults')}>Defaults</a
-			>.</span
-		>
+		Pick the one each feature uses in
+		<a
+			class="underline underline-offset-4 hover:text-foreground"
+			href={resolve('/settings/defaults')}>Defaults</a
+		>.
 	{/snippet}
 	{#snippet actions()}
 		<!-- Without providers the empty state points to Providers instead. -->
 		{#if data.providers.length > 0}
-			<Button onclick={() => (addOpen = true)}>
+			<Button onclick={openAdd}>
 				<PlusIcon class="size-4" />Add model
 			</Button>
 		{/if}
 	{/snippet}
 </SettingsHeader>
 
+{#snippet segments(
+	label: string,
+	options: [string, string][],
+	selected: string,
+	onselect: (value: string) => void
+)}
+	<div
+		class="flex h-9 shrink-0 items-stretch rounded-full border p-0.5"
+		role="group"
+		aria-label={label}
+	>
+		{#each options as [value, text] (value)}
+			<button
+				type="button"
+				class="rounded-full px-3 text-xs max-sm:px-2.5 {selected === value
+					? 'bg-accent font-medium text-accent-foreground'
+					: 'text-muted-foreground hover:text-foreground'}"
+				aria-pressed={selected === value}
+				onclick={() => onselect(value)}
+			>
+				{text}
+			</button>
+		{/each}
+	</div>
+{/snippet}
+
 {#if data.models.length > 8}
-	<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-		<div class="relative min-w-0 flex-1">
+	<div class="flex flex-wrap items-center gap-2">
+		<div class="relative min-w-0 flex-1 max-sm:basis-full">
 			<SearchIcon
 				class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
 			/>
@@ -361,43 +437,26 @@
 				class="h-9 pl-9"
 			/>
 		</div>
-		<div
-			class="flex h-9 shrink-0 items-stretch self-start rounded-full border p-0.5 sm:self-auto"
-			role="group"
-			aria-label="Show"
-		>
-			{#each [['all', 'All'], ['enabled', 'Enabled'], ['disabled', 'Disabled']] as [value, label] (value)}
-				<button
-					type="button"
-					class="rounded-full px-3 text-xs {status === value
-						? 'bg-accent font-medium text-accent-foreground'
-						: 'text-muted-foreground hover:text-foreground'}"
-					aria-pressed={status === value}
-					onclick={() => (status = value as StatusFilter)}
-				>
-					{label}
-				</button>
-			{/each}
-		</div>
+		{@render segments(
+			'Show',
+			[
+				['all', 'All'],
+				['enabled', 'Enabled'],
+				['disabled', 'Disabled']
+			],
+			status,
+			(value) => (status = value as StatusFilter)
+		)}
 		{#if hasScores}
-			<div
-				class="flex h-9 shrink-0 items-stretch self-start rounded-full border p-0.5 sm:self-auto"
-				role="group"
-				aria-label="Sort by"
-			>
-				{#each [['name', 'Name'], ['intelligence', 'Intelligence']] as [value, label] (value)}
-					<button
-						type="button"
-						class="rounded-full px-3 text-xs {sort === value
-							? 'bg-accent font-medium text-accent-foreground'
-							: 'text-muted-foreground hover:text-foreground'}"
-						aria-pressed={sort === value}
-						onclick={() => (sort = value as SortKey)}
-					>
-						{label}
-					</button>
-				{/each}
-			</div>
+			{@render segments(
+				'Sort by',
+				[
+					['name', 'Name'],
+					['intelligence', 'Intelligence']
+				],
+				sort,
+				(value) => (sort = value as SortKey)
+			)}
 		{/if}
 	</div>
 {/if}
@@ -415,7 +474,9 @@
 	<SettingsSection
 		title={provider.name}
 		description={provider.enabled
-			? `${models.filter((m) => m.enabled).length} of ${models.length} enabled`
+			? models.length > 0
+				? `${models.filter((m) => m.enabled).length} of ${models.length} enabled`
+				: undefined
 			: 'Provider disabled, so its models are hidden from the picker.'}
 		flush
 		class="{provider.enabled ? '' : 'opacity-70'} {showStats ? 'overflow-visible' : ''}"
@@ -427,10 +488,7 @@
 			{#if models.length > 1}
 				{@const scope = filtering ? `${models.length} shown` : 'all'}
 				{@const busy = bulkBusy !== null}
-				<RowMenu
-					text="Bulk actions"
-					label="Bulk actions for {provider.name} models"
-					items={[
+				{@const items: RowMenuItem[] = [
 						{
 							label: `Enable ${scope}`,
 							icon: ToggleRightIcon,
@@ -444,14 +502,17 @@
 							onSelect: () => setAllEnabled(provider.id, models, false)
 						}
 					]}
-				/>
+				{@const label = `Bulk actions for ${provider.name} models`}
+				<span class="max-sm:hidden"><RowMenu text="Bulk actions" {label} {items} /></span>
+				<!-- Phones: a short label, so it stays beside a long provider name. -->
+				<span class="sm:hidden"><RowMenu text="Bulk" {label} {items} /></span>
 			{/if}
 		{/snippet}
 		{#if models.length === 0}
-			<p class="px-6 pb-4 text-sm text-muted-foreground">
-				No models yet. Use “Sync models” on
+			<p class="px-(--card-spacing) pb-4 text-sm text-muted-foreground">
+				No models yet. Sync them on
 				<a class="underline underline-offset-4" href={resolve('/settings/providers')}>Providers</a>
-				or add one manually.
+				or add one by hand.
 			</p>
 		{:else}
 			{#if showStats}
@@ -491,16 +552,24 @@
 					{@const caps = model.capabilities.filter((c) => !COMMON_CAPS.has(c))}
 					<!-- On phones the stat columns become a short line under the maker. -->
 					{@const score = data.scores[model.id]}
-					{@const mobileStats = [
-						score && `AAI ${formatScore(score.index)}`,
-						context && `${context} ctx`,
-						price
-					]
-						.filter(Boolean)
-						.join(' · ')}
+					{@const mobileStats = [context && `${context} ctx`, price].filter(Boolean).join(' · ')}
+					{@const roles = rolesByModel[model.id]}
+					<!-- Under Anthropic, "Anthropic" on every row says nothing. -->
+					{@const madeBy = maker === provider.name ? null : maker}
 					{#snippet modelIcon()}{@render modelTile(brand, maker)}{/snippet}
 					{#snippet modelMeta()}
-						{#if maker}<span class="block truncate">{maker}</span>{/if}{#if mobileStats}<span
+						<span class="flex min-w-0 items-center gap-1.5">
+							{#if madeBy}<span class="truncate">{madeBy}</span>{/if}
+							{#if roles}<span class="max-sm:hidden">{@render purposes(roles)}</span>{/if}
+							{#if score}<span
+									class="shrink-0 tabular-nums sm:hidden"
+									title="Artificial Analysis Intelligence Index"
+									>{madeBy ? '· ' : ''}AAI {formatScore(score.index)}</span
+								>{/if}
+							{#if caps.length > 0}<span class="shrink-0 sm:hidden">{@render capIcons(caps)}</span
+								>{/if}
+						</span>
+						{#if mobileStats}<span
 								class="block truncate tabular-nums sm:hidden"
 								title="Context window · USD per 1M tokens, input / output">{mobileStats}</span
 							>{/if}
@@ -511,38 +580,14 @@
 						onclick={() => openEdit(model)}
 						muted={!model.enabled}
 						leading={modelIcon}
-						meta={maker || mobileStats ? modelMeta : undefined}
+						meta={madeBy || mobileStats || score || roles || caps.length > 0
+							? modelMeta
+							: undefined}
 					>
 						{#snippet badges()}
-							{#if caps.length > 0}
-								<span class="flex items-center gap-1.5 text-muted-foreground/80">
-									{#each caps.slice(0, MAX_CAP_ICONS) as cap (cap)}
-										{@const Icon = capabilityIcon(cap)}
-										{#if Icon}
-											<span title={capabilityLabel(cap)}
-												><Icon class="size-3.5" /><span class="sr-only">{capabilityLabel(cap)}</span
-												></span
-											>
-										{:else}
-											<Badge variant="secondary" class="font-normal">{capabilityLabel(cap)}</Badge>
-										{/if}
-									{/each}
-									{#if caps.length > MAX_CAP_ICONS}
-										{@const rest = caps.slice(MAX_CAP_ICONS).map(capabilityLabel).join(', ')}
-										<span class="text-[11px] font-medium" title={rest}
-											>+{caps.length - MAX_CAP_ICONS}<span class="sr-only">: {rest}</span></span
-										>
-									{/if}
-								</span>
-							{/if}
-							{#if defaultIds.has(model.id)}
-								<Badge
-									variant="outline"
-									class="border-primary/30 font-normal text-primary"
-									title="Used in Defaults for: {rolesByModel[model.id]?.join(', ')}"
-									><StarIcon class="size-3" />Default</Badge
-								>
-							{/if}
+							<!-- Phones show these beside the maker, so a long name doesn't push them onto a line of
+								their own. -->
+							{#if caps.length > 0}<span class="max-sm:hidden">{@render capIcons(caps)}</span>{/if}
 						{/snippet}
 						{#snippet trailing()}
 							{#if showStats}
@@ -616,11 +661,12 @@
 								]}
 							/>
 						{/snippet}
+						{#if roles}<p class="text-xs sm:hidden">{@render purposes(roles)}</p>{/if}
 					</SettingsListItem>
 				{/each}
 			</ul>
 			{#if collapsed}
-				<div class="border-t border-border/60 px-6 pt-2">
+				<div class="border-t border-border/60 px-(--card-spacing) pt-2">
 					<Button
 						variant="ghost"
 						size="sm"
@@ -635,26 +681,32 @@
 		{/if}
 	</SettingsSection>
 {:else}
-	<SettingsSection>
-		<div class="flex flex-col items-center gap-3 py-6 text-center">
-			<div
-				class="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
+	<SettingsSection flush>
+		{#if filtering}
+			<EmptyState
+				icon={SearchIcon}
+				title={needle
+					? `No ${status === 'all' ? '' : `${status} `}models match “${query.trim()}”`
+					: `No ${status} models`}
 			>
-				<BoxesIcon class="size-5" />
-			</div>
-			{#if filtering}
-				<p class="text-sm text-muted-foreground">
-					{#if needle}No {status === 'all' ? '' : `${status} `}models match “{query.trim()}”.{:else}No
-						{status} models.{/if}
-				</p>
-			{:else}
-				<div class="flex flex-col gap-1">
-					<p class="text-sm font-medium">No providers yet</p>
-					<p class="text-sm text-muted-foreground">Add a provider first, then sync its models.</p>
-				</div>
+				<Button
+					variant="outline"
+					size="sm"
+					onclick={() => {
+						query = '';
+						status = 'all';
+					}}>Show all models</Button
+				>
+			</EmptyState>
+		{:else}
+			<EmptyState
+				icon={BoxesIcon}
+				title="No providers yet"
+				description="Add a provider first, then sync its models."
+			>
 				<Button size="sm" href={resolve('/settings/providers')}>Go to providers</Button>
-			{/if}
-		</div>
+			</EmptyState>
+		{/if}
 	</SettingsSection>
 {/each}
 
@@ -666,13 +718,13 @@
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>Add model</Dialog.Title>
-			<Dialog.Description>Register a model entry manually.</Dialog.Description>
+			<Dialog.Description>For a model the provider's sync doesn't list.</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={submitAdd} class="flex flex-col gap-4">
 			<div class="flex flex-col gap-2">
-				<Label>Provider</Label>
+				<Label for="add-provider">Provider</Label>
 				<Select.Root type="single" bind:value={addProviderId}>
-					<Select.Trigger class="w-full">
+					<Select.Trigger id="add-provider" class="w-full">
 						{addProviderId ? providersById.get(addProviderId)?.name : 'Select a provider'}
 					</Select.Trigger>
 					<Select.Content>

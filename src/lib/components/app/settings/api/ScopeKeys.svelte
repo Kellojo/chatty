@@ -27,22 +27,22 @@
 		: 'border border-dashed border-border'}"
 >
 	<KeyRoundIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-	<p class="min-w-0 flex-1 text-sm text-muted-foreground">
+	<!-- Phones: the text takes the row and the button goes under it. -->
+	<p class="min-w-0 flex-1 text-sm text-muted-foreground max-sm:basis-[calc(100%-2rem)]">
 		{#if matching.length === 0}
 			Needs a key with the <code class="rounded bg-muted px-1 py-0.5 text-xs">{scope}</code> scope. You
 			have none yet.
 		{:else}
 			Works with
-			{#each matching as key, i (key.id)}{#if i > 0},
-				{/if}<button
-					type="button"
-					class="font-medium text-foreground underline-offset-4 hover:underline"
-					title="Edit {key.label}"
-					onclick={() => onEditKey(key)}>{key.label}</button
+			<!-- Each name keeps its comma when the list wraps. -->
+			{#each matching as key, i (key.id)}<span class="mr-1 inline-block"
+					><button
+						type="button"
+						class="rounded-sm text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						title="Edit {key.label}"
+						onclick={() => onEditKey(key)}>{key.label}</button
+					>{i < matching.length - 1 ? ',' : ''}</span
 				>{/each}
-			<span class="whitespace-nowrap"
-				>(<code class="rounded bg-muted px-1 py-0.5 text-xs">{scope}</code>)</span
-			>
 		{/if}
 	</p>
 	<Button

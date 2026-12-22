@@ -74,6 +74,11 @@ describe('Settings → Private data', () => {
 		expect(document.body.textContent).not.toContain('New chats are private');
 	});
 
+	it('tells others that private data is off instead of showing a blank page', async () => {
+		renderPage({ privateDataEnabled: false });
+		await expect.element(page.getByText('Private data is turned off')).toBeInTheDocument();
+	});
+
 	it('lets admins turn the chat check off', async () => {
 		const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
 		vi.stubGlobal('fetch', fetchMock);
@@ -118,6 +123,7 @@ describe('Settings → Private data', () => {
 
 	it('explains to admins how the chat check works, naming the model it runs on', async () => {
 		renderPage({ isAdmin: true });
+		await page.getByText('How the check works').click();
 		const how = page.getByRole('list', { name: 'How the check works' });
 		await expect.element(how).toBeInTheDocument();
 		await expect.element(how.getByText('laya (LM Studio)')).toBeInTheDocument();

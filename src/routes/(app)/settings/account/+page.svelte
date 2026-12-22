@@ -155,10 +155,10 @@
 
 <svelte:head><title>Account · Settings · Chatty</title></svelte:head>
 
-<SettingsHeader title="Account" description="Personal preferences for your account." />
+<SettingsHeader title="Account" description="How you sign in and how Chatty looks for you." />
 
 <!-- Phones have no account row in the sidebar, so this is where they sign out. -->
-<SettingsSection title="Signed in as">
+<SettingsSection>
 	<div class="flex items-center justify-between gap-4">
 		<div class="flex min-w-0 items-center gap-3">
 			<UserAvatar name={data.user.name} image={data.user.image} class="size-10 text-sm" />
@@ -187,9 +187,12 @@
 			{signingOut ? 'Signing out…' : 'Sign out'}
 		</Button>
 	</div>
+	<SettingsRow label="Password">
+		<Button variant="outline" size="sm" onclick={openPasswordDialog}>Change password</Button>
+	</SettingsRow>
 </SettingsSection>
 
-<SettingsSection title="Appearance" description="Choose how the app looks.">
+<SettingsSection title="Preferences">
 	<SettingsRow
 		label="Theme"
 		labelId="pref-theme-label"
@@ -208,7 +211,7 @@
 	<SettingsRow
 		label="Time format"
 		for="pref-time-format"
-		description="How times are shown. Automatic follows your browser locale."
+		description="Automatic follows your browser's language."
 		stack
 	>
 		<Select.Root
@@ -229,35 +232,20 @@
 	<SettingsRow
 		label="Haptic feedback"
 		for="pref-haptics"
-		description="Light vibrations when you send, toggle or swipe, on phones and tablets. Applies to this device only."
+		description="Light vibrations on phones and tablets. This device only."
 	>
 		<Switch id="pref-haptics" checked={hapticsPref.enabled} onCheckedChange={setHaptics} />
 	</SettingsRow>
 </SettingsSection>
 
-<SettingsSection title="Getting started">
-	<SettingsRow
-		label="Welcome tour"
-		description="Walk through setup and the basics of Chatty again."
-		stack
-	>
-		<Button
-			variant="outline"
-			class="w-full sm:w-auto"
-			href="{resolve('/welcome')}?replay&next={encodeURIComponent('/settings/account')}"
-		>
-			<SparklesIcon />Replay tour
-		</Button>
-	</SettingsRow>
-</SettingsSection>
-
-<SettingsSection title="Security" description="How you sign in to Chatty.">
-	<SettingsRow label="Password" description="Change the password you sign in with." stack>
-		<Button variant="outline" class="w-full sm:w-auto" onclick={openPasswordDialog}>
-			Change password
-		</Button>
-	</SettingsRow>
-</SettingsSection>
+<Button
+	variant="ghost"
+	size="sm"
+	class="-ml-3 self-start text-muted-foreground"
+	href="{resolve('/welcome')}?replay&next={encodeURIComponent('/settings/account')}"
+>
+	<SparklesIcon />Replay the welcome tour
+</Button>
 
 <Dialog.Root
 	open={passwordDialogOpen}
