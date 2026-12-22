@@ -48,7 +48,7 @@ describe('QueuedMessages', () => {
 		const on = handlers();
 		const screen = render(QueuedMessages, { items, paused: true, busy: false, ...on });
 		await expect.element(screen.getByText('Paused')).toBeInTheDocument();
-		await screen.getByRole('button', { name: 'Send next' }).click();
+		await screen.getByRole('button', { name: 'Resume queue' }).click();
 		expect(on.onresume).toHaveBeenCalledOnce();
 	});
 });

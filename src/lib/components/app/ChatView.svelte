@@ -1982,6 +1982,11 @@
 				paused={queuePaused}
 				busy={streaming}
 				disabled={sending || queueActing}
+				attached={!editing &&
+					!voice.active &&
+					voice.phase !== 'starting' &&
+					!(draftWaiting && coding)}
+				floating={!!canvas && !drawerOpen}
 				onsendnow={(item) => void sendQueuedNow(item)}
 				onedit={(item) => void editQueued(item)}
 				onremove={(item) => void messageQueue.remove(conversation.id, item.id)}
@@ -1990,7 +1995,7 @@
 		{/if}
 		{#if editing}
 			<div
-				class="mb-2 flex items-center gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-3 text-sm text-muted-foreground"
+				class="mb-2 flex items-center gap-2 rounded-2xl border bg-popover py-1 pr-1 pl-3 text-sm text-foreground/80"
 			>
 				<PencilIcon class="size-3.5 shrink-0" />
 				<span class="min-w-0 flex-1 truncate">Editing message</span>
@@ -2037,7 +2042,9 @@
 			/>
 		{:else}
 			<PromptInput
-				class="launch-composer"
+				class={canvas && !drawerOpen
+					? 'launch-composer shadow-lg dark:shadow-black/60'
+					: 'launch-composer'}
 				value={dictation.value}
 				onValueChange={dictation.edit}
 				onSubmit={sendFromComposer}
