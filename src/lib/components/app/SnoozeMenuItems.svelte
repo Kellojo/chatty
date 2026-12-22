@@ -39,7 +39,7 @@
 	<DropdownMenu.Sub>
 		<DropdownMenu.SubTrigger>
 			<AlarmClockIcon class="size-4" />
-			{snoozed ? 'Snooze until…' : 'Snooze'}
+			{snoozed ? 'Snooze until' : 'Snooze'}
 		</DropdownMenu.SubTrigger>
 		<DropdownMenu.SubContent class="w-auto min-w-60">
 			{#each snoozeOptions() as option (option.label)}

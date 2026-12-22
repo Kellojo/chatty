@@ -574,7 +574,7 @@
 	</div>
 
 	<!-- Phones only (desktop has the rail's Inbox). The same ghost icon button as the
-	     header's ⋯ and the sidebar's close button. -->
+	     sidebar's close button. -->
 	<Button
 		variant="ghost"
 		size="icon-sm"

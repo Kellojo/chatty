@@ -1659,7 +1659,7 @@
 		})
 	);
 
-	// The command palette's entries for what this view owns (the ⋯ menu adds the rest).
+	// The command palette's entries for what this view owns (the title's menu adds the rest).
 	onMount(() =>
 		registerCommands(() => [
 			...(streaming

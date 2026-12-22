@@ -65,7 +65,7 @@ const status = (patch: Partial<PrivateDataStatus> = {}): PrivateDataStatus => ({
 });
 
 async function openMenu() {
-	await page.getByRole('button', { name: 'Conversation actions' }).click();
+	await page.getByRole('button', { name: 'conversation actions' }).click();
 	await expect.element(page.getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument();
 }
 

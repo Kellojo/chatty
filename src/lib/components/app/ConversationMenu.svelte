@@ -10,7 +10,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
@@ -22,6 +22,10 @@
 	import { PRIVATE_DATA_OFF } from '$lib/private-data.js';
 	import type { CodingConversation } from '$lib/coding-environments.js';
 	import CodingTaskDetails from './CodingTaskDetails.svelte';
+	import CodingSettingsMenuItem from './CodingSettingsMenuItem.svelte';
+	import CopyBranchMenuItem from './CopyBranchMenuItem.svelte';
+	import DiffStat from './DiffStat.svelte';
+	import PullRequestIcon from './PullRequestIcon.svelte';
 	import MakePrivateDialog from './MakePrivateDialog.svelte';
 	import SnoozeMenuItems from './SnoozeMenuItems.svelte';
 	import SnoozeDialog from './SnoozeDialog.svelte';
@@ -37,7 +41,10 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import MailOpenIcon from '@lucide/svelte/icons/mail-open';
-	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import BoxIcon from '@lucide/svelte/icons/box';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
+	import FileDiffIcon from '@lucide/svelte/icons/file-diff';
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import GitPullRequestCreateIcon from '@lucide/svelte/icons/git-pull-request-create';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
@@ -54,17 +61,27 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import LockOpenIcon from '@lucide/svelte/icons/lock-open';
 	import { formatCount } from '$lib/formats.js';
+	import { pullRequestNumber } from '$lib/coding-task-details.js';
+	import { CODING_PR_STATE_STYLE } from '$lib/coding-status.js';
 
-	/** The header's "⋯" menu: conversation actions, plus task details for coding tasks. */
+	/**
+	 * The header's title, which opens everything about the chat: its actions, its
+	 * settings and, for coding tasks, the task's details.
+	 */
 	let {
 		conversation,
 		coding = null,
 		environmentName = null,
 		privateData = PRIVATE_DATA_OFF,
 		contextUsage = null,
+		open = $bindable(false),
+		subtitle,
+		modelName = null,
 		onupdated,
 		onhandoff,
 		oncreatepr,
+		onchanges,
+		onmodel,
 		onsettings,
 		onpreview,
 		oncanvas
@@ -74,16 +91,26 @@
 		environmentName?: string | null;
 		/** The app shell's private-data switches: the privacy items follow them. */
 		privateData?: PrivateDataStatus;
-		/** Shown as a read-only meter at the foot of the menu. */
+		/** Shown as a read-only meter in the menu. */
 		contextUsage?: ContextUsage | null;
+		/** Whether the menu is showing; bindable so the header can open it. */
+		open?: boolean;
+		/** Phones: a second line under the title (model, or the task's state and changes). */
+		subtitle?: Snippet;
+		/** The chat's model, named next to "Change model…". */
+		modelName?: string | null;
 		onupdated: (c: Conversation) => void;
-		/** Shown on phones, where the header has no room for the Hand off button. */
+		/** Hands the chat off to a coding agent. */
 		onhandoff?: () => void;
-		/** Shown on phones, where the header keeps only the title and this menu. */
+		/** Shown on phones, where the header has no room for the button. */
 		oncreatepr?: () => void;
-		/** Coding tasks on phones: the header's model/permissions button. */
+		/** Phones: opens the changed files, a button in the header on wider screens. */
+		onchanges?: () => void;
+		/** Phones: opens the model list, a picker in the header on wider screens. */
+		onmodel?: () => void;
+		/** Coding tasks: opens the model and permissions dialog. */
 		onsettings?: () => void;
-		/** Phones: the header's browser preview button (coding tasks, or chats that used the browser). */
+		/** Opens the browser preview (coding tasks, or chats that used the browser). */
 		onpreview?: () => void;
 		/** A chat without a canvas: opens one (the header shows the Chat | Canvas toggle once it has one). */
 		oncanvas?: () => void;
@@ -133,6 +160,28 @@
 	}
 
 	const settled = $derived(conversation.settledAt !== null);
+	const title = $derived(conversation.title || (coding ? 'New task' : 'New chat'));
+	const prNumber = $derived(coding?.prUrl ? pullRequestNumber(coding.prUrl) : null);
+	const taskError = $derived(coding?.status === 'failed' ? coding.lastError : null);
+
+	/** Whether anything leads the menu above the details, so the separator isn't left alone. */
+	const hasChatActions = $derived(
+		!!coding ||
+			!!onpreview ||
+			!!oncanvas ||
+			!!onhandoff ||
+			!!conversation.agentId ||
+			(isPhone.current && !!onmodel)
+	);
+
+	/** The model list opens once this menu has closed, or the menu would take focus back from it. */
+	let pickModelOnClose = false;
+	function onCloseAutoFocus(event: Event) {
+		if (!pickModelOnClose) return;
+		pickModelOnClose = false;
+		event.preventDefault();
+		onmodel?.();
+	}
 
 	/** Share of the context window in use, 0–100; null when the window isn't known. */
 	const contextPercent = $derived(
@@ -391,32 +440,144 @@
 	}
 </script>
 
-<DropdownMenu.DropdownMenu>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon-sm"
-				class="aria-expanded:bg-muted/60 dark:aria-expanded:bg-muted/40"
-				aria-label={coding ? 'Task details and actions' : 'Conversation actions'}
-				title={coding ? 'Task details and actions' : 'Conversation actions'}
-			>
-				<EllipsisIcon />
-			</Button>
-		{/snippet}
-	</DropdownMenu.Trigger>
+<DropdownMenu.DropdownMenu bind:open>
+	<!-- The heading wraps the button, so the title stays a heading for screen readers. -->
+	<h1 class="flex min-w-0">
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<button
+					{...props}
+					type="button"
+					class="-ml-2.5 flex min-w-0 cursor-pointer flex-col justify-center rounded-xl px-2.5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent max-sm:min-h-10 max-sm:py-0.5 sm:h-8 sm:pointer-coarse:h-10"
+					{title}
+				>
+					<span class="flex max-w-full min-w-0 items-center gap-1.5">
+						<span
+							class="truncate text-[15px] leading-5 font-semibold sm:font-medium md:text-base md:leading-5"
+							>{title}</span
+						>
+						<ChevronDownIcon
+							class="size-3.5 shrink-0 transition-transform motion-reduce:transition-none {open
+								? 'rotate-180'
+								: ''}"
+							aria-hidden="true"
+						/>
+					</span>
+					{#if subtitle}
+						<span
+							class="flex max-w-full min-w-0 items-center gap-2 text-xs leading-4 font-normal text-muted-foreground sm:hidden"
+						>
+							{@render subtitle()}
+						</span>
+					{/if}
+					<span class="sr-only"
+						>, {coding ? 'task details and actions' : 'conversation actions'}</span
+					>
+				</button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+	</h1>
 	<DropdownMenu.Content
-		align="end"
+		align="start"
 		collisionPadding={8}
-		class="max-h-(--bits-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] {coding
-			? 'w-80'
-			: 'w-60'}"
+		{onCloseAutoFocus}
+		class="max-h-(--bits-dropdown-menu-content-available-height) w-80 max-w-[calc(100vw-1rem)]"
 	>
+		{#if taskError}
+			<div class="mb-1 flex gap-2.5 rounded-2xl bg-destructive/10 px-3 py-2 text-xs leading-4">
+				<CircleAlertIcon class="size-4 shrink-0 text-destructive" aria-hidden="true" />
+				<div class="min-w-0">
+					<p class="font-medium text-destructive">The last run failed</p>
+					<p class="line-clamp-4 break-words text-muted-foreground" title={taskError}>
+						{taskError}
+					</p>
+				</div>
+			</div>
+		{/if}
+
+		<!--
+			What you do with the chat. The phone-only rows are header buttons on wider screens;
+			they aren't rendered there, where hidden items would still take arrow-key focus.
+		-->
+		{#if isPhone.current}
+			{#if coding?.prUrl}
+				<DropdownMenu.Item>
+					{#snippet child({ props })}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -- external pull request URL -->
+						<a {...props} href={coding.prUrl} target="_blank" rel="noopener noreferrer">
+							<PullRequestIcon state={coding.prState} class="size-4" />
+							{prNumber ? `Open PR ${prNumber}` : 'Open pull request'}
+							{#if coding.prState}
+								<span class="ml-auto font-normal text-muted-foreground">
+									{CODING_PR_STATE_STYLE[coding.prState].label}
+								</span>
+							{/if}
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/snippet}
+				</DropdownMenu.Item>
+			{:else if oncreatepr}
+				<DropdownMenu.Item onSelect={oncreatepr}>
+					<GitPullRequestCreateIcon class="size-4" />
+					Create pull request
+				</DropdownMenu.Item>
+			{/if}
+			{#if onchanges}
+				<DropdownMenu.Item onSelect={onchanges}>
+					<FileDiffIcon class="size-4" />
+					Changes
+					<DiffStat diff={coding?.diff ?? null} class="ml-auto" />
+				</DropdownMenu.Item>
+			{/if}
+			{#if onmodel}
+				<DropdownMenu.Item onSelect={() => (pickModelOnClose = true)}>
+					<BoxIcon class="size-4" />
+					<span class="shrink-0">Change model…</span>
+					{#if modelName}
+						<span class="ml-auto truncate pl-2 font-normal text-muted-foreground">{modelName}</span>
+					{/if}
+				</DropdownMenu.Item>
+			{/if}
+		{/if}
+		{#if coding}
+			<CodingSettingsMenuItem {coding} onselect={onsettings} />
+		{/if}
+		{#if onpreview}
+			<DropdownMenu.Item onSelect={onpreview}>
+				<AppWindowIcon class="size-4" />
+				Browser preview
+			</DropdownMenu.Item>
+		{/if}
+		{#if oncanvas}
+			<DropdownMenu.Item onSelect={oncanvas}>
+				<LayoutDashboardIcon class="size-4" />
+				Open canvas
+			</DropdownMenu.Item>
+		{/if}
+		{#if onhandoff}
+			<DropdownMenu.Item onSelect={onhandoff}>
+				<SquareTerminalIcon class="size-4" />
+				Hand off to coding agent…
+			</DropdownMenu.Item>
+		{/if}
+		{#if conversation.agentId}
+			<!-- The chat runs as (or was started by) an agent: jump to its setup. -->
+			<DropdownMenu.Item onSelect={() => goto(resolve(`/agents/${conversation.agentId}`))}>
+				<BotIcon class="size-4" />
+				Open agent
+			</DropdownMenu.Item>
+		{/if}
+		{#if coding?.branch}
+			<CopyBranchMenuItem branch={coding.branch} />
+		{/if}
+		{#if hasChatActions}
+			<DropdownMenu.Separator />
+		{/if}
+
 		{#if contextUsage}
 			<!-- Read-only: how much of the model's context the chat fills, as of the last reply. -->
 			<div
-				class="px-2 pt-1.5 pb-2 text-xs text-muted-foreground"
+				class="px-3 pt-1.5 pb-2 text-xs text-muted-foreground"
 				title="As of the latest reply from {contextUsage.modelId
 					.split('/')
 					.pop()}{contextUsage.length
@@ -424,7 +585,7 @@
 					: '. Its context window size is unknown, so no percentage is shown.'}"
 			>
 				<div class="flex items-baseline justify-between gap-2">
-					<span class="font-medium text-foreground/80">Context</span>
+					<span class="font-medium">Context</span>
 					<span class="text-foreground tabular-nums">
 						{#if contextUsage.length}
 							{formatCount(contextUsage.tokens)}<span class="text-muted-foreground"
@@ -465,78 +626,15 @@
 			</div>
 			<DropdownMenu.Separator />
 		{/if}
-		<!--
-			Phone-only actions (the header has no room for them) lead the menu. Not
-			rendered on wider screens, where hidden items would still take arrow-key focus.
-		-->
-		{#if isPhone.current}
-			{#if oncreatepr}
-				<DropdownMenu.Item onSelect={oncreatepr}>
-					<GitPullRequestCreateIcon class="size-4" />
-					Create pull request
-				</DropdownMenu.Item>
-			{/if}
-			{#if onsettings}
-				<DropdownMenu.Item onSelect={onsettings}>
-					<SlidersHorizontalIcon class="size-4" />
-					Model and permissions
-				</DropdownMenu.Item>
-			{/if}
-			{#if onpreview}
-				<DropdownMenu.Item onSelect={onpreview}>
-					<AppWindowIcon class="size-4" />
-					Browser preview
-				</DropdownMenu.Item>
-			{/if}
-			{#if onhandoff}
-				<DropdownMenu.Item onSelect={onhandoff}>
-					<SquareTerminalIcon class="size-4" />
-					Hand off to coding agent
-				</DropdownMenu.Item>
-			{/if}
-			{#if oncreatepr || onsettings || onpreview || onhandoff}
-				<DropdownMenu.Separator />
-			{/if}
-		{/if}
-
 		{#if coding}
 			<CodingTaskDetails {coding} {environmentName} />
 			<DropdownMenu.Separator />
 		{/if}
-		{#if oncanvas}
-			<DropdownMenu.Item onSelect={oncanvas}>
-				<LayoutDashboardIcon class="size-4" />
-				Open canvas
-			</DropdownMenu.Item>
-			<DropdownMenu.Separator />
-		{/if}
-		{#if conversation.agentId}
-			<!-- The chat runs as (or was started by) an agent: jump to its setup. -->
-			<DropdownMenu.Item onSelect={() => goto(resolve(`/agents/${conversation.agentId}`))}>
-				<BotIcon class="size-4" />
-				Open agent
-			</DropdownMenu.Item>
-			<DropdownMenu.Separator />
-		{/if}
-		<DropdownMenu.Item onSelect={toggleSettled}>
-			{#if settled}
-				<ArchiveRestoreIcon class="size-4" /> Un-settle
-			{:else}
-				<ArchiveIcon class="size-4" /> Settle
-			{/if}
+
+		<DropdownMenu.Item onSelect={openRename}>
+			<PencilIcon class="size-4" />
+			Rename…
 		</DropdownMenu.Item>
-		<DropdownMenu.Item onSelect={toggleRead}>
-			{#if unread}
-				<MailOpenIcon class="size-4" /> Mark as read
-			{:else}
-				<MailIcon class="size-4" /> Mark as unread
-			{/if}
-		</DropdownMenu.Item>
-		<SnoozeMenuItems
-			{conversation}
-			onchanged={snoozeChanged}
-			oncustom={() => (pickingSnooze = true)}
-		/>
 		{#if !settled}
 			<DropdownMenu.Item onSelect={togglePin}>
 				{#if conversation.pinned}
@@ -546,9 +644,17 @@
 				{/if}
 			</DropdownMenu.Item>
 		{/if}
-		<DropdownMenu.Item onSelect={openRename}>
-			<PencilIcon class="size-4" />
-			Rename
+		<SnoozeMenuItems
+			{conversation}
+			onchanged={snoozeChanged}
+			oncustom={() => (pickingSnooze = true)}
+		/>
+		<DropdownMenu.Item onSelect={toggleRead}>
+			{#if unread}
+				<MailOpenIcon class="size-4" /> Mark as read
+			{:else}
+				<MailIcon class="size-4" /> Mark as unread
+			{/if}
 		</DropdownMenu.Item>
 		<DropdownMenu.Item onSelect={exportConversation}>
 			<DownloadIcon class="size-4" />
@@ -556,9 +662,18 @@
 		</DropdownMenu.Item>
 		{#if showPrivacy}
 			{#if conversation.private}
-				<DropdownMenu.Item disabled={savingPrivacy} onSelect={() => (confirmingPublic = true)}>
-					<LockOpenIcon class="size-4" />
-					Make public…
+				<DropdownMenu.Item
+					disabled={savingPrivacy}
+					class="items-start"
+					onSelect={() => (confirmingPublic = true)}
+				>
+					<LockOpenIcon class="mt-0.5 size-4" />
+					<span class="flex min-w-0 flex-col">
+						<span>Make public…</span>
+						<span class="text-xs font-normal text-muted-foreground">
+							Private: only models trusted with private data can continue this chat.
+						</span>
+					</span>
 				</DropdownMenu.Item>
 			{:else if privateData.available}
 				<DropdownMenu.Item disabled={savingPrivacy} onSelect={() => (confirmingPrivate = true)}>
@@ -585,10 +700,17 @@
 				</DropdownMenu.Item>
 			{/if}
 		{/if}
+		<DropdownMenu.Item onSelect={toggleSettled}>
+			{#if settled}
+				<ArchiveRestoreIcon class="size-4" /> Un-settle
+			{:else}
+				<ArchiveIcon class="size-4" /> Settle
+			{/if}
+		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
 			<Trash2Icon class="size-4" />
-			Delete
+			Delete…
 		</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.DropdownMenu>

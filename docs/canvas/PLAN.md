@@ -23,7 +23,7 @@ Excalidraw/Figma import, presentation mode.
 
 1. **A canvas is a view of a conversation, not a separate object.** `boards.conversation_id` is
    1:1 with a conversation. A conversation that has a canvas gets a **Chat | Canvas** toggle in
-   the topbar; any other chat opens one from its ⋯ menu ("Open canvas", also in the command
+   the topbar; any other chat opens one from its title menu ("Open canvas", also in the command
    palette), so chats that never use a canvas don't carry the toggle. "New canvas" in the
    sidebar creates a conversation and opens it in canvas view. Everything a chat has (model
    picker, memory, attachments, branches, coding mode) just works, and the transcript is
@@ -178,7 +178,7 @@ seeds a frame or two. The chat bar placeholder shows example prompts.
 
 ### 3.5 Mobile — mock `mobile`
 
-Top bar collapses to back · title · icon-only Chat/Canvas toggle · ⋯. The tool strip becomes a
+Top bar collapses to back · title (opens the menu) · icon-only Chat/Canvas toggle. The tool strip becomes a
 horizontal pill above the chat bar (select, hand, note, text, image, comment, + more). One-finger
 drag pans in Hand mode or on empty canvas; pinch zooms; long-press selects. The reply card shrinks
 to one line ("Tap to open chat") and opens the drawer as a bottom sheet. Comment threads also open
@@ -747,7 +747,7 @@ Phase 2 ships projection; gateway tools in Phase 3.
   rules. Revisit if the user finds themselves wanting HTML in whiteboard or collaboration in Chatty.
 - **Prompt cost of `canvas_get_board`** on big boards: `describe.ts` caps to ~150 items and summarises
   frames beyond that.
-- **Decided:** any chat can get a board (⋯ → Open canvas, or the model's first canvas call in
+- **Decided:** any chat can get a board (title menu → Open canvas, or the model's first canvas call in
   coding chats); the board row is created lazily on first open, and only then does the topbar
   show the Chat | Canvas toggle.
 - **Open:** share links — reuse the existing conversation sharing if/when it exists; out of
