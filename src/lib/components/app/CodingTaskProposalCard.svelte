@@ -18,7 +18,7 @@
 	import GitPullRequestIcon from '@lucide/svelte/icons/git-pull-request';
 	import { CODING_STATUS_STYLE } from '$lib/coding-status.js';
 	import { proposedCodingTasks } from '$lib/state/proposed-coding-tasks.svelte.js';
-	import HandoffDialog from './HandoffDialog.svelte';
+	import Lazy from './Lazy.svelte';
 	import { getChatViewContext } from './chat-view-context.js';
 
 	/**
@@ -216,12 +216,16 @@
 </div>
 
 {#if dialogMounted && handoff && proposal}
-	<HandoffDialog
-		bind:open={dialogOpen}
-		conversationId={handoff.conversationId}
-		codingEnvironments={handoff.codingEnvironments}
-		codingAgents={handoff.codingAgents}
-		{proposal}
-		onstarted={() => startedTasks?.refresh()}
-	/>
+	<Lazy when load={() => import('./HandoffDialog.svelte')}>
+		{#snippet children(HandoffDialog)}
+			<HandoffDialog
+				bind:open={dialogOpen}
+				conversationId={handoff.conversationId}
+				codingEnvironments={handoff.codingEnvironments}
+				codingAgents={handoff.codingAgents}
+				{proposal}
+				onstarted={() => startedTasks?.refresh()}
+			/>
+		{/snippet}
+	</Lazy>
 {/if}

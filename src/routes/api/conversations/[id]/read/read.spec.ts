@@ -5,7 +5,7 @@ process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
 
 const { closeDb, getDb } = await import('$lib/server/db/index.js');
-const { createConversation, listUnreadChatIds } =
+const { createConversation, listUnreadChats } =
 	await import('$lib/server/db/repo/conversations.js');
 const { createMessage } = await import('$lib/server/db/repo/messages.js');
 const { POST, DELETE } = await import('./+server.js');
@@ -76,14 +76,14 @@ describe('POST /api/conversations/[id]/read', () => {
 			role: 'assistant',
 			parts: [{ type: 'text', text: 'hello' }]
 		});
-		expect(listUnreadChatIds(db, 'u1')).toContain(conversation.id);
+		expect(listUnreadChats(db, 'u1').ids).toContain(conversation.id);
 		const res = await call<{ ok: boolean }>(POST, {
 			user: u1,
 			params: { id: conversation.id }
 		});
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual({ ok: true });
-		expect(listUnreadChatIds(db, 'u1')).not.toContain(conversation.id);
+		expect(listUnreadChats(db, 'u1').ids).not.toContain(conversation.id);
 	});
 
 	it('does not mark a chat unread when only user messages are new', () => {
@@ -94,7 +94,7 @@ describe('POST /api/conversations/[id]/read', () => {
 			role: 'user',
 			parts: [{ type: 'text', text: 'hi' }]
 		});
-		expect(listUnreadChatIds(db, 'u1')).not.toContain(conversation.id);
+		expect(listUnreadChats(db, 'u1').ids).not.toContain(conversation.id);
 	});
 });
 
@@ -122,9 +122,9 @@ describe('DELETE /api/conversations/[id]/read', () => {
 			parts: [{ type: 'text', text: 'hello' }]
 		});
 		await call(POST, { user: u1, params: { id: conversation.id } });
-		expect(listUnreadChatIds(db, 'u1')).not.toContain(conversation.id);
+		expect(listUnreadChats(db, 'u1').ids).not.toContain(conversation.id);
 		const res = await call(DELETE, { user: u1, params: { id: conversation.id } });
 		expect(res.status).toBe(200);
-		expect(listUnreadChatIds(db, 'u1')).toContain(conversation.id);
+		expect(listUnreadChats(db, 'u1').ids).toContain(conversation.id);
 	});
 });

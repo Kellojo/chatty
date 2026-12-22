@@ -1,7 +1,8 @@
 import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
+import { compressHandle } from '$lib/server/compress.js';
 import { csrfHandle } from '$lib/server/csrf.js';
-import { building } from '$app/environment';
+import { building, dev } from '$app/environment';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { auth } from '$lib/server/auth/index.js';
 import { seedBuiltinAgent, seedMemoryCleanupAgent } from '$lib/server/agents/builtin.js';
@@ -23,6 +24,7 @@ import { seedDefaultSkills } from '$lib/server/skills/defaults.js';
 import { startDraftStarter } from '$lib/server/t3/draft-starter.js';
 import { startCodingEnvironmentSync } from '$lib/server/t3/sync.js';
 import { resumeCodingTasks } from '$lib/server/t3/tasks.js';
+import { warmUpPages } from '$lib/server/warmup.js';
 
 const log = createLogger('server');
 
@@ -97,6 +99,7 @@ if (!building) {
 	resumeCodingTasks(getDb());
 	startDraftStarter(getDb());
 	registerShutdownHandlers();
+	if (!dev) void warmUpPages();
 }
 
 const authRoutes: Handle = ({ event, resolve }) =>
@@ -109,4 +112,4 @@ const sessionHandle: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
-export const handle: Handle = sequence(csrfHandle, authRoutes, sessionHandle);
+export const handle: Handle = sequence(compressHandle, csrfHandle, authRoutes, sessionHandle);

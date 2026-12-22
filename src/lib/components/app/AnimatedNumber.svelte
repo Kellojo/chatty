@@ -11,8 +11,8 @@
 </script>
 
 <script lang="ts">
-	import NumberFlow from '@number-flow/svelte';
 	import { onMount } from 'svelte';
+	import { loadNumberFlow, numberFlow } from './number-flow.svelte.js';
 	import { countParts, formatSpend } from '$lib/formats.js';
 
 	let {
@@ -47,10 +47,15 @@
 	/**
 	 * NumberFlow's element rewrites its own server-rendered children when it
 	 * upgrades, so they can't be hydrated (Svelte would remount the whole page):
-	 * the server and hydration render the formatted text, NumberFlow takes over after.
+	 * the server and hydration render the formatted text, NumberFlow takes over after
+	 * (once it has loaded; it only adds the animation).
 	 */
 	let mounted = $state(false);
-	onMount(() => (mounted = true));
+	onMount(() => {
+		mounted = true;
+		loadNumberFlow();
+	});
+	const NumberFlow = $derived(mounted ? numberFlow()?.default : null);
 
 	/** What NumberFlow animates, or the text to show as-is. */
 	const shown = $derived.by(
@@ -76,7 +81,7 @@
 
 <!-- The wrapper takes layout classes (width, alignment), which the custom element ignores. -->
 <span class={className}>
-	{#if 'text' in shown}{shown.text}{:else if !mounted}{prefix}{new Intl.NumberFormat(
+	{#if 'text' in shown}{shown.text}{:else if !NumberFlow}{prefix}{new Intl.NumberFormat(
 			'en-US',
 			shown.options
 		).format(shown.value)}{shown.unit}{suffix}{:else}<NumberFlow

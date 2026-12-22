@@ -62,7 +62,7 @@ export function contextOverflowMiddleware(opts: OverflowRetryOptions): LanguageM
 	const watch = (
 		head: StreamPart[],
 		reader: ReadableStreamDefaultReader<StreamPart>,
-		promptTokens: number
+		promptTokens: () => number
 	) =>
 		new ReadableStream<StreamPart>({
 			start(controller) {
@@ -84,7 +84,7 @@ export function contextOverflowMiddleware(opts: OverflowRetryOptions): LanguageM
 			}
 		});
 
-	const observe = (part: StreamPart, promptTokens: number) => {
+	const observe = (part: StreamPart, promptTokens: () => number) => {
 		const p = part as {
 			type: string;
 			error?: unknown;
@@ -92,7 +92,7 @@ export function contextOverflowMiddleware(opts: OverflowRetryOptions): LanguageM
 		};
 		if (p.type === 'error' && isContextOverflowError(p.error)) {
 			// Too late to retry (output was already sent), but later calls learn from it.
-			void learn(p.error, promptTokens).catch(() => undefined);
+			void learn(p.error, promptTokens()).catch(() => undefined);
 		} else if (p.type === 'finish' && p.usage) {
 			const tokens = totalOf(p.usage.inputTokens) + totalOf(p.usage.outputTokens);
 			if (tokens > 0) {
@@ -130,22 +130,24 @@ export function contextOverflowMiddleware(opts: OverflowRetryOptions): LanguageM
 	return {
 		specificationVersion: 'v4',
 		wrapStream: async ({ doStream, params, model }) => {
-			const promptTokens =
+			// Serializes the whole prompt, so only once a call was rejected as too long.
+			const promptTokens = () =>
 				estimateValueTokens(params.prompt) + estimateValueTokens(params.tools ?? []);
 
 			const retry = async (error: unknown): Promise<StreamResult> => {
 				opts.onRejected?.(error);
-				const contextLength = await learn(error, promptTokens);
+				const rejectedTokens = promptTokens();
+				const contextLength = await learn(error, rejectedTokens);
 				const messages = await opts.compact({
 					messages: params.prompt as unknown as ModelMessage[],
-					promptTokens,
+					promptTokens: rejectedTokens,
 					contextLength
 				});
 				if (!messages) throw error;
 				log.warn('Prompt overflowed the context window; retrying compacted', {
 					providerId: target.providerId,
 					modelId: target.modelId,
-					promptTokens,
+					promptTokens: rejectedTokens,
 					contextLength
 				});
 				const result = await model.doStream({

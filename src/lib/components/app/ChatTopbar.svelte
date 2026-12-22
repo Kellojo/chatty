@@ -3,8 +3,7 @@
 	import ModelPicker from './ModelPicker.svelte';
 	import CodingTaskBar from './CodingTaskBar.svelte';
 	import ConversationMenu, { type ContextUsage } from './ConversationMenu.svelte';
-	import HandoffDialog from './HandoffDialog.svelte';
-	import CodingBrowserPreview from './CodingBrowserPreview.svelte';
+	import Lazy from './Lazy.svelte';
 	import PrivateChatBadge from './PrivateChatBadge.svelte';
 	import CodingStatusLabel from './CodingStatusLabel.svelte';
 	import DiffStat from './DiffStat.svelte';
@@ -357,20 +356,28 @@
 </header>
 
 {#if hasChatBrowser}
-	<CodingBrowserPreview
-		source="chat"
-		conversationId={conversation.id}
-		bind:open={chatPreviewOpen}
-		activity={chatBrowserActivity}
-	/>
+	<Lazy when load={() => import('./CodingBrowserPreview.svelte')}>
+		{#snippet children(CodingBrowserPreview)}
+			<CodingBrowserPreview
+				source="chat"
+				conversationId={conversation.id}
+				bind:open={chatPreviewOpen}
+				activity={chatBrowserActivity}
+			/>
+		{/snippet}
+	</Lazy>
 {/if}
 
 {#if canHandoff}
-	<HandoffDialog
-		bind:open={handoffOpen}
-		conversationId={conversation.id}
-		{codingEnvironments}
-		{codingAgents}
-		{messageCount}
-	/>
+	<Lazy when={handoffOpen} load={() => import('./HandoffDialog.svelte')}>
+		{#snippet children(HandoffDialog)}
+			<HandoffDialog
+				bind:open={handoffOpen}
+				conversationId={conversation.id}
+				{codingEnvironments}
+				{codingAgents}
+				{messageCount}
+			/>
+		{/snippet}
+	</Lazy>
 {/if}

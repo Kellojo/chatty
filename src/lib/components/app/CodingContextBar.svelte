@@ -16,7 +16,7 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import GithubIcon from './GithubIcon.svelte';
 	import { AUTONOMY_ICONS, FULL_ACCESS_TONE } from './coding-icons.js';
-	import NewProjectDialog from './NewProjectDialog.svelte';
+	import Lazy from './Lazy.svelte';
 	import type { NewProjectMode } from './new-project.js';
 	import {
 		AUTONOMY_OPTIONS,
@@ -564,14 +564,18 @@
 </div>
 
 {#if task.environmentId}
-	<NewProjectDialog
-		bind:open={dialogOpen}
-		bind:mode={dialogMode}
-		environmentId={task.environmentId}
-		environmentName={task.environment?.name ?? 'the environment'}
-		oncreated={async (projectId) => {
-			await task.reloadAndSelect(projectId);
-			oncreated?.();
-		}}
-	/>
+	<Lazy when={dialogOpen} load={() => import('./NewProjectDialog.svelte')}>
+		{#snippet children(NewProjectDialog)}
+			<NewProjectDialog
+				bind:open={dialogOpen}
+				bind:mode={dialogMode}
+				environmentId={task.environmentId}
+				environmentName={task.environment?.name ?? 'the environment'}
+				oncreated={async (projectId) => {
+					await task.reloadAndSelect(projectId);
+					oncreated?.();
+				}}
+			/>
+		{/snippet}
+	</Lazy>
 {/if}

@@ -22,6 +22,16 @@ export function upsertMemoryFts(
 	body: string
 ): void {
 	deleteMemoryFts(db, scope, path);
+	insertMemoryFts(db, scope, path, fm, body);
+}
+
+function insertMemoryFts(
+	db: Db,
+	scope: string,
+	path: string,
+	fm: { title: string; description: string; tags: string[]; private?: boolean },
+	body: string
+): void {
 	db.prepare(
 		'INSERT INTO memory_fts (scope, path, title, description, tags, body, private) VALUES (?, ?, ?, ?, ?, ?, ?)'
 	).run(
@@ -279,13 +289,40 @@ async function readDiskConcepts(): Promise<{ concepts: DiskConcept[]; unreadable
 	return { concepts, unreadable };
 }
 
+interface IndexedRow {
+	rowid: number;
+	scope: string;
+	path: string;
+	title: string;
+	description: string;
+	tags: string;
+	body: string;
+	private: number;
+}
+
+/** Whether the row already says what the file says. */
+function rowMatches(row: IndexedRow, { fm, body }: DiskConcept): boolean {
+	return (
+		row.title === fm.title &&
+		row.description === fm.description &&
+		row.tags === fm.tags.join(' ') &&
+		row.body === body &&
+		row.private === (fm.private ? 1 : 0)
+	);
+}
+
 /**
- * Syncs the index with the files on disk: rewrites every row from its file and
- * drops rows whose file is gone. Rows written while the disk is read are newer
+ * Syncs the index with the files on disk: writes the rows that differ from their
+ * file (all of them with `rewriteAll`) and drops rows whose file is gone. Rows are
+ * addressed by rowid: the index can only find a path by reading every row, which for
+ * each concept in turn blocks the server on a large bundle. Rows written while the disk is read are newer
  * than the read, and rows of unreadable files may hold a private flag the read
  * missed: both are left as they are.
  */
-export async function reconcileMemoryFts(db: Db): Promise<{ upserted: number; removed: number }> {
+export async function reconcileMemoryFts(
+	db: Db,
+	{ rewriteAll = false }: { rewriteAll?: boolean } = {}
+): Promise<{ upserted: number; removed: number }> {
 	const touched = new Set<string>();
 	reconcileTrackers.add(touched);
 	let disk: Awaited<ReturnType<typeof readDiskConcepts>>;
@@ -295,25 +332,40 @@ export async function reconcileMemoryFts(db: Db): Promise<{ upserted: number; re
 		reconcileTrackers.delete(touched);
 	}
 	const { concepts, unreadable } = disk;
-	const diskKeys = new Set(concepts.map((c) => rowKey(c.entry.scope, c.entry.path)));
 	return db.transaction(() => {
-		let upserted = 0;
-		for (const { entry, fm, body } of concepts) {
-			if (touched.has(rowKey(entry.scope, entry.path))) continue;
-			upsertMemoryFts(db, entry.scope, entry.path, fm, body);
-			upserted++;
-		}
-		const rows = db.prepare('SELECT scope, path FROM memory_fts').all() as Array<{
-			scope: string;
-			path: string;
-		}>;
-		let removed = 0;
+		const indexed = new Map<string, IndexedRow[]>();
+		const rows = db
+			.prepare('SELECT rowid, scope, path, title, description, tags, body, private FROM memory_fts')
+			.all() as IndexedRow[];
 		for (const row of rows) {
 			const key = rowKey(row.scope, row.path);
-			if (!diskKeys.has(key) && !touched.has(key) && !unreadable.has(key)) {
-				deleteMemoryFts(db, row.scope, row.path);
-				removed++;
-			}
+			const same = indexed.get(key);
+			if (same) same.push(row);
+			else indexed.set(key, [row]);
+		}
+		const remove = db.prepare('DELETE FROM memory_fts WHERE rowid = ?');
+		const drop = (key: string, stale: IndexedRow[]) => {
+			for (const other of reconcileTrackers) other.add(key);
+			for (const row of stale) remove.run(row.rowid);
+		};
+		let upserted = 0;
+		for (const concept of concepts) {
+			const { scope, path } = concept.entry;
+			const key = rowKey(scope, path);
+			const current = indexed.get(key) ?? [];
+			indexed.delete(key);
+			if (touched.has(key)) continue;
+			if (!rewriteAll && current.length === 1 && rowMatches(current[0], concept)) continue;
+			drop(key, current);
+			insertMemoryFts(db, scope, path, concept.fm, concept.body);
+			upserted++;
+		}
+		// What is left has no readable file.
+		let removed = 0;
+		for (const [key, stale] of indexed) {
+			if (touched.has(key) || unreadable.has(key)) continue;
+			drop(key, stale);
+			removed += stale.length;
 		}
 		return { upserted, removed };
 	})();
@@ -325,6 +377,6 @@ export async function reconcileMemoryFts(db: Db): Promise<{ upserted: number; re
  * made while it runs.
  */
 export async function reindexMemoryFts(db: Db): Promise<{ indexed: number }> {
-	const { upserted } = await reconcileMemoryFts(db);
+	const { upserted } = await reconcileMemoryFts(db, { rewriteAll: true });
 	return { indexed: upserted };
 }

@@ -8,9 +8,7 @@
 	import PullRequestIcon from './PullRequestIcon.svelte';
 	import CodingStatusLabel from './CodingStatusLabel.svelte';
 	import DiffStat from './DiffStat.svelte';
-	import CodingBrowserPreview from './CodingBrowserPreview.svelte';
-	import CodingDiffDialog from './CodingDiffDialog.svelte';
-	import CodingTaskSettingsDialog from './CodingTaskSettingsDialog.svelte';
+	import Lazy from './Lazy.svelte';
 
 	let {
 		coding,
@@ -124,13 +122,25 @@
 </div>
 
 {#if hasThread}
-	<CodingBrowserPreview
-		conversationId={coding.conversationId}
-		bind:open={previewOpen}
-		activity={browserActivity}
-	/>
-	<CodingDiffDialog conversationId={coding.conversationId} bind:open={diffOpen} />
+	<Lazy when load={() => import('./CodingBrowserPreview.svelte')}>
+		{#snippet children(CodingBrowserPreview)}
+			<CodingBrowserPreview
+				conversationId={coding.conversationId}
+				bind:open={previewOpen}
+				activity={browserActivity}
+			/>
+		{/snippet}
+	</Lazy>
+	<Lazy when={diffOpen} load={() => import('./CodingDiffDialog.svelte')}>
+		{#snippet children(CodingDiffDialog)}
+			<CodingDiffDialog conversationId={coding.conversationId} bind:open={diffOpen} />
+		{/snippet}
+	</Lazy>
 {/if}
 {#if coding.environmentId}
-	<CodingTaskSettingsDialog {coding} bind:open={settingsOpen} />
+	<Lazy when={settingsOpen} load={() => import('./CodingTaskSettingsDialog.svelte')}>
+		{#snippet children(CodingTaskSettingsDialog)}
+			<CodingTaskSettingsDialog {coding} bind:open={settingsOpen} />
+		{/snippet}
+	</Lazy>
 {/if}

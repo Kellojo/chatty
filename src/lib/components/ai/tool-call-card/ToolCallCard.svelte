@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { getToolOrDynamicToolName } from 'ai';
 	import {
 		describeTool,
 		detailCoversInput,
@@ -13,6 +12,7 @@
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import { cn } from '$lib/utils.js';
+	import { toolName } from '$lib/components/app/timeline.js';
 	import { formatElapsed } from '$lib/formats.js';
 	import { now } from '$lib/state/now.svelte.js';
 	import DiffStat from '$lib/components/app/DiffStat.svelte';
@@ -54,7 +54,7 @@
 	/** Shows the untruncated result instead of its first/last TOOL_BODY_LIMIT chars. */
 	let showFull = $state(false);
 
-	const name = $derived(getToolOrDynamicToolName(part as never));
+	const name = $derived(toolName(part));
 	const display = $derived(describeTool(name, part.input));
 	const outcome = $derived(toolOutcome(name, part.output));
 	const incomplete = $derived(isToolPending(part));

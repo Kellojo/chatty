@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { Chat } from '@ai-sdk/svelte';
+	import { LazyChat } from '$lib/state/lazy-chat.svelte.js';
 	import { PRIVATE_CHAT_HINT, privacyCheckCopy } from '$lib/private-data.js';
-	import { DefaultChatTransport } from 'ai';
 	import { onMount, setContext, tick, untrack, type Snippet } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -30,8 +29,9 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import ChatTopbar from './ChatTopbar.svelte';
-	import CodingFileDialog, { forgetTaskDiff } from './CodingFileDialog.svelte';
-	import CodingDiffDialog from './CodingDiffDialog.svelte';
+	import Lazy from './Lazy.svelte';
+	import { whenIdle } from '$lib/hydration.js';
+	import { forgetTaskDiff } from './coding-task-diff.js';
 	import { setChatViewContext } from './chat-view-context.js';
 	import CodingPendingRequest from './CodingPendingRequest.svelte';
 	import CodingDraftCard from './CodingDraftCard.svelte';
@@ -342,11 +342,11 @@
 	let selectedFiles = $state<File[]>([]);
 	let fileInput: HTMLInputElement | undefined = $state();
 
-	function createChat(): Chat<UIMessage> {
-		return new Chat({
+	function createChat(): LazyChat {
+		return new LazyChat({
 			id: untrack(() => conversation.id),
 			messages: untrack(() => initialMessages.map(chatMessageToUIMessage)),
-			transport: new DefaultChatTransport({
+			transport: {
 				api: '/api/chat',
 				prepareSendMessagesRequest: ({ messages, trigger, messageId }) => {
 					// A regenerate: the SDK has already sliced the assistant message off; the last
@@ -372,7 +372,7 @@
 				prepareReconnectToStreamRequest: () => ({
 					api: `/api/chat/${conversation.id}/stream`
 				})
-			}),
+			},
 			onError: (error) => {
 				// Another tab's newer message took over; this tab follows that reply.
 				if (isSuperseded(error)) return;
@@ -421,7 +421,7 @@
 		return errorText(error) === SUPERSEDED_MESSAGE;
 	}
 
-	function initChat(): Chat<UIMessage> {
+	function initChat(): LazyChat {
 		const id = untrack(() => conversation.id);
 		const existing = activeChats.get(id);
 		if (existing && (existing.status === 'submitted' || existing.status === 'streaming')) {
@@ -1271,7 +1271,8 @@
 		const { text: trimmed, skill } = parseSkillCommand(text);
 		try {
 			const body = skill ? { body: { skill } } : undefined;
-			// Upload first: if this fails the running response is left untouched.
+			// Loaded and uploaded first: if either fails the running response is left untouched.
+			await chat.load();
 			const fileParts = files.length > 0 ? await uploadAttachments(conversation.id, files) : [];
 			await interruptResponse();
 			if (edit) {
@@ -1387,6 +1388,7 @@
 		if (!coding || localBusy()) return;
 		sending = true;
 		try {
+			await chat.load();
 			await interruptResponse();
 			chat.sendMessage(message);
 			activeChats.set(conversation.id, chat);
@@ -1470,8 +1472,11 @@
 	}
 
 	function regenerate(messageId: string) {
-		chat.regenerate({ messageId });
 		activeChats.set(conversation.id, chat);
+		chat.regenerate({ messageId }).catch((e: unknown) => {
+			activeChats.delete(conversation.id);
+			toast.error(e instanceof Error ? e.message : 'Failed to regenerate');
+		});
 	}
 
 	// ── editing ──────────────────────────────────────────────────────────────
@@ -1804,6 +1809,8 @@
 	// pending.
 	onMount(() => {
 		const id = conversation.id;
+		// Ready before the first message is sent.
+		whenIdle(() => void chat.load().catch(() => undefined));
 		return () => {
 			if (activeChats.get(id) === chat) {
 				activeChats.delete(id);
@@ -2131,8 +2138,20 @@
 </div>
 
 {#if hasCodingThread}
-	<CodingFileDialog conversationId={conversation.id} file={codingFile} bind:open={codingFileOpen} />
-	<CodingDiffDialog conversationId={conversation.id} bind:open={codingChangesOpen} />
+	<Lazy when={codingFileOpen} load={() => import('./CodingFileDialog.svelte')}>
+		{#snippet children(CodingFileDialog)}
+			<CodingFileDialog
+				conversationId={conversation.id}
+				file={codingFile}
+				bind:open={codingFileOpen}
+			/>
+		{/snippet}
+	</Lazy>
+	<Lazy when={codingChangesOpen} load={() => import('./CodingDiffDialog.svelte')}>
+		{#snippet children(CodingDiffDialog)}
+			<CodingDiffDialog conversationId={conversation.id} bind:open={codingChangesOpen} />
+		{/snippet}
+	</Lazy>
 {/if}
 
 {#snippet transcript()}

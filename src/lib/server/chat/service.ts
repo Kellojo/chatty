@@ -20,12 +20,11 @@ import {
 	convertToModelMessages,
 	createUIMessageStream,
 	createUIMessageStreamResponse,
-	parseJsonEventStream,
 	readUIMessageStream,
 	stepCountIs,
 	streamText,
-	uiMessageChunkSchema,
 	type ModelMessage,
+	type StreamTextEndEvent,
 	type UIMessage,
 	type UIMessageChunk
 } from 'ai';
@@ -513,13 +512,23 @@ export function coalesceDeltas(
 	});
 }
 
-// Consumes the tee'd copy of the SSE stream: mirrors every chunk into the
+/**
+ * A chunk as a client would receive it. Tool inputs and outputs go through JSON, so the
+ * copies kept here hold nothing the wire (or the database) can't, and share no objects with
+ * the running turn. Deltas are plain strings and come once per token: they pass as they are.
+ */
+function asSent(chunk: UIMessageChunk): UIMessageChunk {
+	return isDeltaChunk(chunk) ? chunk : (JSON.parse(JSON.stringify(chunk)) as UIMessageChunk);
+}
+
+// Consumes the tee'd copy of the reply's chunks: mirrors every chunk into the
 // reconnect buffer and keeps the assistant row in the DB in sync (throttled)
-// so a reload mid-stream sees the live, partially generated message.
+// so a reload mid-stream sees the live, partially generated message. It reads the
+// chunks themselves, not the response's SSE text, which would have to be parsed again.
 async function consumeStreamCopy(
 	conversationId: string,
 	messageId: string,
-	sseStream: ReadableStream<string>,
+	chunks: ReadableStream<UIMessageChunk>,
 	controller: AbortController,
 	isSettled: () => boolean
 ): Promise<void> {
@@ -540,29 +549,25 @@ async function consumeStreamCopy(
 		}
 	});
 	try {
-		// Tee again: one branch replays raw chunks into the reconnect buffer, the
-		// other reconstructs the live message for throttled DB persistence.
-		const [rawBranch, messageBranch] = sseStream.tee();
-		const rawChunks = parseJsonEventStream({
-			stream: rawBranch.pipeThrough(new TextEncoderStream()),
-			schema: uiMessageChunkSchema
-		});
+		// The mirror feeds reconnecting clients right away; the live message behind the
+		// throttled saves is rebuilt from its own queue, so it never holds the mirror up.
+		let queue!: ReadableStreamDefaultController<UIMessageChunk>;
+		const messageChunks = new ReadableStream<UIMessageChunk>({ start: (c) => void (queue = c) });
 		const mirror = (async () => {
-			for await (const parsed of rawChunks) {
-				if (parsed.success) appendChunk(conversationId, parsed.value as UIMessageChunk, controller);
+			const reader = chunks.getReader();
+			try {
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					const chunk = asSent(value);
+					appendChunk(conversationId, chunk, controller);
+					queue.enqueue(chunk);
+				}
+				queue.close();
+			} catch (e) {
+				queue.error(e);
 			}
 		})();
-
-		const messageChunks = parseJsonEventStream({
-			stream: messageBranch.pipeThrough(new TextEncoderStream()),
-			schema: uiMessageChunkSchema
-		}).pipeThrough(
-			new TransformStream<{ success: boolean; value?: unknown }, UIMessageChunk>({
-				transform(parsed, out) {
-					if (parsed.success) out.enqueue(parsed.value as UIMessageChunk);
-				}
-			})
-		);
 		const uiStream = readUIMessageStream<UIMessage>({
 			stream: messageChunks.pipeThrough(coalesceDeltas(throttle.due)),
 			onError: () => undefined
@@ -1469,6 +1474,9 @@ export async function runChatTurn(
 							estimateTokens(system) + Math.ceil(estimateToolChars(toolSearch.tools) / 4),
 						abortSignal: controller.signal
 					});
+					// Handed over by `onEnd`. Asking `result` for these instead makes it replay
+					// its buffered copy of the whole reply, which blocks the server after a long one.
+					const ended: { totals?: Pick<StreamTextEndEvent, 'usage' | 'finalStep' | 'steps'> } = {};
 					const result = streamText({
 						model: compactSteps
 							? withContextOverflowRetry(model, {
@@ -1511,6 +1519,9 @@ export async function runChatTurn(
 							: {}),
 						onStepStart: () => {
 							stepOpen = true;
+						},
+						onEnd: (event) => {
+							ended.totals = event;
 						},
 						onStepEnd: (step) => {
 							recordStep({
@@ -1595,13 +1606,19 @@ export async function runChatTurn(
 						writer.write(chunk);
 						reportProgress();
 					}
-					totalTokensUsed = await result.usage;
+					// An aborted or empty reply has no end event: `result` then throws the reason.
+					const { usage, finalStep, steps } = ended.totals ?? {
+						usage: await result.usage,
+						finalStep: await result.finalStep,
+						steps: await result.steps
+					};
+					totalTokensUsed = usage;
 					// `usage` sums every step; the context in use is the last step's prompt plus its output.
-					const finalUsage = (await result.finalStep).usage;
+					const finalUsage = finalStep.usage;
 					const contextTokens =
 						(finalUsage.inputTokens ?? 0) + (finalUsage.outputTokens ?? 0) || null;
 					// The final step's prompt also holds the reply's earlier steps (tool calls/results).
-					const earlierSteps = (await result.steps).slice(0, -1);
+					const earlierSteps = steps.slice(0, -1);
 					const contextLength = await effectiveContextLength(target).catch(() => null);
 					usageMeta = {
 						providerId: target.providerId,
@@ -1753,18 +1770,9 @@ export async function runChatTurn(
 		}
 	});
 
-	const response = createUIMessageStreamResponse({
-		stream,
-		consumeSseStream: ({ stream: sseStream }) => {
-			void consumeStreamCopy(
-				conversation.id,
-				assistantMessageId,
-				sseStream,
-				controller,
-				() => settled
-			);
-		}
-	});
+	const [responseChunks, copy] = stream.tee();
+	const response = createUIMessageStreamResponse({ stream: responseChunks });
+	void consumeStreamCopy(conversation.id, assistantMessageId, copy, controller, () => settled);
 	return { response, outcome };
 }
 

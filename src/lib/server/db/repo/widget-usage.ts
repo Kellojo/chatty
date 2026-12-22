@@ -53,10 +53,12 @@ function textPartTexts(parts: unknown[]): string[] {
  * migration). Returns how many it scanned; 0 once the queue is empty.
  */
 export function backfillWidgetUsage(db: Db, limit = 200): number {
+	// CROSS JOIN: start from the queue. It is usually empty, and the planner would
+	// otherwise read every message to find that out.
 	const rows = db
 		.prepare(
 			`SELECT b.message_id AS id, m.parts FROM message_widget_usage_backfill b
-			 JOIN messages m ON m.id = b.message_id LIMIT ?`
+			 CROSS JOIN messages m ON m.id = b.message_id LIMIT ?`
 		)
 		.all(limit) as { id: string; parts: string }[];
 	const done = db.prepare('DELETE FROM message_widget_usage_backfill WHERE message_id = ?');
@@ -86,7 +88,10 @@ export interface WidgetUsageStat {
 	lastUsedAt: number;
 }
 
-/** Per-component usage in the user's replies created within [from, to], most used first. */
+/**
+ * Per-component usage in the user's replies created within [from, to], most used first.
+ * CROSS JOIN here and below: start from the replies with widgets, not from every message.
+ */
 export function widgetUsageStats(
 	db: Db,
 	opts: { userId: string; from?: number; to?: number }
@@ -96,8 +101,8 @@ export function widgetUsageStats(
 			`SELECT u.component, COUNT(*) AS messages, SUM(u.uses) AS uses, SUM(u.errors) AS errors,
 			   MAX(m.created_at) AS lastUsedAt
 			 FROM message_widget_usage u
-			 JOIN messages m ON m.id = u.message_id
-			 JOIN conversations c ON c.id = m.conversation_id
+			 CROSS JOIN messages m ON m.id = u.message_id
+			 CROSS JOIN conversations c ON c.id = m.conversation_id
 			 WHERE c.user_id = ? AND m.created_at >= ? AND m.created_at <= ?
 			 GROUP BY u.component
 			 ORDER BY messages DESC, uses DESC, u.component`
@@ -115,8 +120,8 @@ export function widgetReplyCount(
 			.prepare(
 				`SELECT COUNT(DISTINCT u.message_id) AS n
 				 FROM message_widget_usage u
-				 JOIN messages m ON m.id = u.message_id
-				 JOIN conversations c ON c.id = m.conversation_id
+				 CROSS JOIN messages m ON m.id = u.message_id
+				 CROSS JOIN conversations c ON c.id = m.conversation_id
 				 WHERE c.user_id = ? AND m.created_at >= ? AND m.created_at <= ?`
 			)
 			.get(opts.userId, opts.from ?? 0, opts.to ?? Number.MAX_SAFE_INTEGER) as { n: number }

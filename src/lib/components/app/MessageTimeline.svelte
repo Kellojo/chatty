@@ -12,7 +12,7 @@
 	import ChatImage from './ChatImage.svelte';
 	import DispatchChip from './DispatchChip.svelte';
 	import { askUserInput, isAskUserPart } from '$lib/ask-user.js';
-	import GenerationInfoDialog from './GenerationInfoDialog.svelte';
+	import Lazy from './Lazy.svelte';
 	import { readHtmlRender } from '$lib/html-render.js';
 	import {
 		isCodingTaskNoticeMessage,
@@ -471,7 +471,11 @@
 		{@const usageMessage = messages.find((m) => m.id === usageMessageId)}
 		{@const usage = usageMessage ? messageUsage(usageMessage) : null}
 		{#if usage}
-			<GenerationInfoDialog {usage} open onOpenChange={handleUsageOpenChange} />
+			<Lazy when load={() => import('./GenerationInfoDialog.svelte')}>
+				{#snippet children(GenerationInfoDialog)}
+					<GenerationInfoDialog {usage} open onOpenChange={handleUsageOpenChange} />
+				{/snippet}
+			</Lazy>
 		{/if}
 	{/if}
 </div>

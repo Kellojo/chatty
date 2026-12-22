@@ -2,13 +2,20 @@
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.svg';
 	import { ModeWatcher } from 'mode-watcher';
-	import { Toaster } from '$lib/components/ui/sonner/index.js';
+	import Lazy from '$lib/components/app/Lazy.svelte';
 	import { onMount } from 'svelte';
 	import { registerServiceWorker } from '$lib/pwa-update.js';
 	import { trackVisualViewport } from '$lib/visual-viewport.js';
+	import { markAppHydrated, whenIdle } from '$lib/hydration.js';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
+
+	onMount(markAppHydrated);
+
+	// Toasts raised before it has loaded wait in svelte-sonner's store and show then.
+	let toasterReady = $state(false);
+	onMount(() => whenIdle(() => (toasterReady = true)));
 
 	// The service worker only exists in production builds (PWA devOptions are off).
 	onMount(() => {
@@ -44,4 +51,8 @@
 	aria-hidden="true"
 ></div>
 {@render children()}
-<Toaster />
+<Lazy when={toasterReady} load={() => import('$lib/components/ui/sonner/sonner.svelte')}>
+	{#snippet children(Toaster)}
+		<Toaster />
+	{/snippet}
+</Lazy>

@@ -16,7 +16,7 @@
 	import { page } from '$app/state';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
-	import { signOutToLogin } from '$lib/auth-client.js';
+	import { signOutToLogin } from '$lib/sign-out.js';
 	import { registeredCommands, type PaletteCommand } from '$lib/state/commands.js';
 	import { COMBOS } from '$lib/state/shortcuts.js';
 	import { visibleSettingsSections } from '$lib/settings-sections.js';

@@ -8,8 +8,7 @@ import {
 	countSettledConversations,
 	listConversations,
 	listSnoozedConversations,
-	listUnreadChatIds,
-	listFailedUnreadChatIds,
+	listUnreadChats,
 	toPublic
 } from '$lib/server/db/repo/conversations.js';
 import { getOnboarding, getUserSettings } from '$lib/server/db/repo/user-settings.js';
@@ -29,6 +28,7 @@ export const load: LayoutServerLoad = async ({ locals, depends, url }) => {
 	}
 	const settings = getUserSettings(db, locals.user.id);
 	const rows = listConversations(db, locals.user.id, { limit: CONVERSATIONS_PAGE_SIZE + 1 });
+	const unread = listUnreadChats(db, locals.user.id);
 	return {
 		user: {
 			id: locals.user.id,
@@ -42,8 +42,8 @@ export const load: LayoutServerLoad = async ({ locals, depends, url }) => {
 		snoozed: listSnoozedConversations(db, locals.user.id).map(toPublic),
 		settledCount: countSettledConversations(db, locals.user.id),
 		autoSettleDays: config.CONVERSATION_AUTO_SETTLE_DAYS,
-		unreadIds: listUnreadChatIds(db, locals.user.id),
-		failedUnreadIds: listFailedUnreadChatIds(db, locals.user.id),
+		unreadIds: unread.ids,
+		failedUnreadIds: unread.failedIds,
 		sidebarOpen: settings.sidebarOpen,
 		settings,
 		privateData: privateDataStatus(db),

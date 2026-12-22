@@ -71,8 +71,7 @@
 	import AnimatedNumber from './AnimatedNumber.svelte';
 	import SnoozeMenuItems from './SnoozeMenuItems.svelte';
 	import { markedUnread, setConversationRead } from './marked-unread.svelte.js';
-	import SnoozeDialog from './SnoozeDialog.svelte';
-	import MakePrivateDialog from './MakePrivateDialog.svelte';
+	import Lazy from './Lazy.svelte';
 	import AlarmClockIcon from '@lucide/svelte/icons/alarm-clock';
 	import { formatSnoozeTime, isSnoozed } from '$lib/snooze.js';
 
@@ -2257,18 +2256,26 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<MakePrivateDialog
-	targets={makePrivateTargets}
-	admin={user.role === 'admin'}
-	onclose={() => (makePrivateTargets = null)}
-	ondone={madePrivate}
-/>
+<Lazy when={makePrivateTargets !== null} load={() => import('./MakePrivateDialog.svelte')}>
+	{#snippet children(MakePrivateDialog)}
+		<MakePrivateDialog
+			targets={makePrivateTargets}
+			admin={user.role === 'admin'}
+			onclose={() => (makePrivateTargets = null)}
+			ondone={madePrivate}
+		/>
+	{/snippet}
+</Lazy>
 
-<SnoozeDialog
-	conversation={snoozeTarget}
-	onclose={() => (snoozeTarget = null)}
-	onchanged={() => invalidateAll()}
-/>
+<Lazy when={snoozeTarget !== null} load={() => import('./SnoozeDialog.svelte')}>
+	{#snippet children(SnoozeDialog)}
+		<SnoozeDialog
+			conversation={snoozeTarget}
+			onclose={() => (snoozeTarget = null)}
+			onchanged={() => invalidateAll()}
+		/>
+	{/snippet}
+</Lazy>
 
 <Dialog.Root open={deleteTarget !== null} onOpenChange={(open) => !open && (deleteTarget = null)}>
 	<Dialog.Content>

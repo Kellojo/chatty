@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ChatView from '$lib/components/app/ChatView.svelte';
-	import Canvas from '$lib/components/canvas/Canvas.svelte';
+	import Lazy from '$lib/components/app/Lazy.svelte';
 	import { CanvasSession } from '$lib/components/canvas/canvas-session.svelte.js';
 	import { pickerModelGroups, syncModelCatalog } from '$lib/state/model-catalog.svelte.js';
 	import type { PageData } from './$types';
@@ -39,6 +39,10 @@
 		canvasSession={canvasView ? session : undefined}
 	/>
 	{#snippet board()}
-		<Canvas conversationId={data.conversation.id} initialBoard={data.board} {session} />
+		<Lazy when load={() => import('$lib/components/canvas/Canvas.svelte')}>
+			{#snippet children(Canvas)}
+				<Canvas conversationId={data.conversation.id} initialBoard={data.board} {session} />
+			{/snippet}
+		</Lazy>
 	{/snippet}
 {/key}

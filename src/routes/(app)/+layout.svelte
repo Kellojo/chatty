@@ -18,8 +18,7 @@
 	import Sidebar from '$lib/components/app/Sidebar.svelte';
 	import AttentionNotifier from '$lib/components/app/AttentionNotifier.svelte';
 	import OfflineBanner from '$lib/components/app/OfflineBanner.svelte';
-	import ShortcutsDialog from '$lib/components/app/ShortcutsDialog.svelte';
-	import CommandPalette from '$lib/components/app/CommandPalette.svelte';
+	import Lazy from '$lib/components/app/Lazy.svelte';
 	import { registerCommands } from '$lib/state/commands.js';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -28,6 +27,8 @@
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { cn } from '$lib/utils.js';
+	import { whenIdle } from '$lib/hydration.js';
+	import { loadMarkdownEngine } from '$lib/components/ai/markdown/index.js';
 	import { startServerEvents } from '$lib/state/events.svelte.js';
 	import { startMessageQueueSync } from '$lib/state/message-queue.svelte.js';
 	import { claimUserDataCaches } from '$lib/offline-cache.js';
@@ -463,6 +464,8 @@
 		// Drops offline chat caches another account on this device left behind.
 		void claimUserDataCaches(data.user.id);
 		preloadHaptics();
+		// So the first chat opened from here shows at once.
+		whenIdle(() => void loadMarkdownEngine().catch(() => undefined));
 		document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
 		const stopEvents = startServerEvents();
 		const stopQueueSync = startMessageQueueSync();
@@ -481,13 +484,21 @@
 
 <OfflineBanner />
 
-<ShortcutsDialog bind:open={shortcutsOpen} />
+<Lazy when={shortcutsOpen} load={() => import('$lib/components/app/ShortcutsDialog.svelte')}>
+	{#snippet children(ShortcutsDialog)}
+		<ShortcutsDialog bind:open={shortcutsOpen} />
+	{/snippet}
+</Lazy>
 
-<CommandPalette
-	bind:open={paletteOpen}
-	isAdmin={data.user.role === 'admin'}
-	onopenchat={openChat}
-/>
+<Lazy when={paletteOpen} load={() => import('$lib/components/app/CommandPalette.svelte')}>
+	{#snippet children(CommandPalette)}
+		<CommandPalette
+			bind:open={paletteOpen}
+			isAdmin={data.user.role === 'admin'}
+			onopenchat={openChat}
+		/>
+	{/snippet}
+</Lazy>
 
 <AttentionNotifier
 	conversations={data.conversations}

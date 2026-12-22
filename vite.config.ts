@@ -9,6 +9,7 @@ import { SvelteKitPWA } from '@vite-pwa/sveltekit';
 // Cleared on sign-out and account change (src/lib/offline-cache.ts).
 import { USER_DATA_CACHES } from './src/lib/offline-cache.js';
 import { precacheTransform } from './scripts/pwa-precache.js';
+import { chunkGroups } from './scripts/client-chunks.js';
 
 // Runtime data at the repo root: never source, so the dev server doesn't watch it. On
 // Windows a watched folder can't be renamed, which broke swapping in a bundled skill.
@@ -269,6 +270,18 @@ export default defineConfig(({ mode }) => {
 		],
 		server: {
 			watch: { ignored: isRuntimeData }
+		},
+		environments: {
+			client: {
+				build: {
+					rolldownOptions: {
+						output: {
+							// Few, sensibly sized files instead of one per icon (scripts/client-chunks.ts).
+							codeSplitting: { groups: chunkGroups() }
+						}
+					}
+				}
+			}
 		},
 		test: {
 			expect: { requireAssertions: true },

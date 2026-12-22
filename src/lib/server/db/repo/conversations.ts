@@ -685,41 +685,31 @@ export function latestAssistantMessageAt(db: Db, id: string): number | null {
 	return row?.at ?? null;
 }
 
-export function listUnreadChatIds(db: Db, userId: string): string[] {
-	return (
-		db
-			.prepare(
-				`SELECT c.id FROM conversations c
-				 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
-				   AND EXISTS (
-				     SELECT 1 FROM messages m
-				     WHERE m.conversation_id = c.id AND m.role = 'assistant'
-				       AND m.created_at > COALESCE(c.last_read_at, 0)
-				   )`
-			)
-			.all(userId) as { id: string }[]
-	).map((row) => row.id);
-}
-
 /**
- * Unread chats whose newest reply failed (e.g. the provider rejected the request), so the
- * sidebar can say "Failed" rather than announce a new reply that never came.
+ * Chats with a reply newer than the user's last look. `failed` are those whose newest
+ * reply failed (e.g. the provider rejected the request), so the sidebar can say "Failed"
+ * rather than announce a new reply that never came. Runs on every app page load, so it
+ * only reads idx_messages_replies, never the (large) messages themselves.
  */
-export function listFailedUnreadChatIds(db: Db, userId: string): string[] {
-	return (
-		db
-			.prepare(
-				`SELECT c.id FROM conversations c
-				 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
-				   AND (
-				     SELECT m.status FROM messages m
-				     WHERE m.conversation_id = c.id AND m.role = 'assistant'
-				       AND m.created_at > COALESCE(c.last_read_at, 0)
-				     ORDER BY m.created_at DESC LIMIT 1
-				   ) = 'failed'`
-			)
-			.all(userId) as { id: string }[]
-	).map((row) => row.id);
+export function listUnreadChats(db: Db, userId: string): { ids: string[]; failedIds: string[] } {
+	const rows = db
+		.prepare(
+			`SELECT id, status FROM (
+			   SELECT c.id, (
+			     SELECT m.status FROM messages m
+			     WHERE m.conversation_id = c.id AND m.role = 'assistant'
+			       AND m.created_at > COALESCE(c.last_read_at, 0)
+			     ORDER BY m.created_at DESC LIMIT 1
+			   ) AS status
+			   FROM conversations c
+			   WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
+			 ) WHERE status IS NOT NULL`
+		)
+		.all(userId) as { id: string; status: string }[];
+	return {
+		ids: rows.map((row) => row.id),
+		failedIds: rows.filter((row) => row.status === 'failed').map((row) => row.id)
+	};
 }
 
 export const SEARCH_PAGE_SIZE = 50;
@@ -787,14 +777,16 @@ export function searchMatches(
 	const result = new Map<string, SearchMatch>();
 	if (!ftsQuery || conversationIds.length === 0) return result;
 	const marks = conversationIds.map(() => '?').join(', ');
+	// Reads only the listed chats' messages: a common word matches far more than that.
 	const counts = db
 		.prepare(
-			`SELECT m.conversation_id AS id, count(*) AS n, max(f.rowid) AS last
-			 FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
-			 WHERE messages_fts MATCH ? AND m.conversation_id IN (${marks}) AND m.role != 'system'
+			`SELECT m.conversation_id AS id, count(*) AS n, max(m.rowid) AS last
+			 FROM messages m
+			 WHERE m.conversation_id IN (${marks}) AND m.role != 'system'
+			   AND +m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)
 			 GROUP BY m.conversation_id`
 		)
-		.all(ftsQuery, ...conversationIds) as { id: string; n: number; last: number }[];
+		.all(...conversationIds, ftsQuery) as { id: string; n: number; last: number }[];
 	if (counts.length === 0) return result;
 	const snippets = db
 		.prepare(

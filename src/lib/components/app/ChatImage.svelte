@@ -5,7 +5,7 @@
 	import { settledAfterPaint } from '$lib/after-paint.svelte.js';
 	import { fitRotated } from '$lib/image-fit.js';
 	import { cn } from '$lib/utils.js';
-	import ImageViewer from './ImageViewer.svelte';
+	import Lazy from './Lazy.svelte';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import DownloadIcon from '@lucide/svelte/icons/download';
@@ -149,4 +149,8 @@
 	{/if}
 </div>
 
-<ImageViewer bind:open={viewerOpen} bind:rotation {src} {alt} {filename} />
+<Lazy when={viewerOpen} load={() => import('./ImageViewer.svelte')}>
+	{#snippet children(ImageViewer)}
+		<ImageViewer bind:open={viewerOpen} bind:rotation {src} {alt} {filename} />
+	{/snippet}
+</Lazy>

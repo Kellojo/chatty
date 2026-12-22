@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
+import { loadMarkdownEngine } from '$lib/components/ai/markdown/index.js';
+import { markAppHydrated } from '$lib/hydration.js';
 import type { UIMessage } from '$lib/types.js';
 import Harness from './test-harness/MessageNavHarness.svelte';
 
@@ -18,6 +20,12 @@ const current = () => ticks().find((t) => t.getAttribute('aria-current') === 'lo
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
 describe('MessageNav', () => {
+	// There is no server HTML here: replies have their full height once the engine is in.
+	beforeAll(async () => {
+		markAppHydrated();
+		await loadMarkdownEngine();
+	});
+
 	it('marks each user message and highlights the one in view', async () => {
 		render(Harness, { messages: convo(5) });
 		await nextFrame();

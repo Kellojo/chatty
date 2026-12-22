@@ -4,6 +4,7 @@ import {
 	listProxyRequests,
 	proxyRequestDailyCounts,
 	proxyRequestDailyModelCounts,
+	proxyRequestFilterOptions,
 	proxyRequestStats,
 	proxyRequestTopModels,
 	toPublic,
@@ -130,36 +131,7 @@ export const load: PageServerLoad = ({ locals, url, depends }) => {
 	}
 
 	// Filter options only ever list values from requests the viewer may see.
-	const scope = isAdmin ? '' : 'WHERE pr.user_id = ?';
-	const scopeArgs = isAdmin ? [] : [user.id];
-	const optionUsers = isAdmin
-		? (db
-				.prepare(
-					`SELECT DISTINCT u.id, u.name, u.email FROM proxy_requests pr
-					 JOIN "user" u ON u.id = pr.user_id ORDER BY u.name`
-				)
-				.all() as { id: string; name: string; email: string }[])
-		: [];
-	const optionKeys = db
-		.prepare(
-			`SELECT DISTINCT k.id, k.label FROM proxy_requests pr
-			 JOIN api_keys k ON k.id = pr.api_key_id ${scope} ORDER BY k.label`
-		)
-		.all(...scopeArgs) as { id: string; label: string }[];
-	const optionModels = db
-		.prepare(`SELECT DISTINCT pr.requested_model FROM proxy_requests pr ${scope} ORDER BY 1`)
-		.all(...scopeArgs) as { requested_model: string }[];
-	const optionEndpoints = db
-		.prepare(`SELECT DISTINCT pr.endpoint FROM proxy_requests pr ${scope} ORDER BY 1`)
-		.all(...scopeArgs) as { endpoint: string }[];
-	const optionProviders = db
-		.prepare(
-			`SELECT DISTINCT pr.provider_id AS id, p.name FROM proxy_requests pr
-			 LEFT JOIN providers p ON p.id = pr.provider_id
-			 ${scope ? `${scope} AND` : 'WHERE'} pr.provider_id IS NOT NULL
-			 ORDER BY COALESCE(p.name, pr.provider_id)`
-		)
-		.all(...scopeArgs) as { id: string; name: string | null }[];
+	const options = proxyRequestFilterOptions(db, isAdmin ? undefined : user.id);
 
 	return {
 		requests,
@@ -196,11 +168,9 @@ export const load: PageServerLoad = ({ locals, url, depends }) => {
 		totalResults: total,
 		timeFormat: getTimeFormat(db, user.id),
 		filterOptions: {
-			users: optionUsers.map((u) => ({ id: u.id, name: u.name || u.email })),
-			providers: optionProviders.map((p) => ({ id: p.id, name: p.name ?? p.id })),
-			keys: optionKeys.map((k) => ({ id: k.id, label: k.label })),
-			models: optionModels.map((m) => m.requested_model),
-			endpoints: optionEndpoints.map((e) => e.endpoint),
+			...options,
+			// Only admins may filter by user.
+			users: isAdmin ? options.users : [],
 			sources: ['proxy', 'chat', 'agent'],
 			statuses: ['complete', 'failed', 'running']
 		}

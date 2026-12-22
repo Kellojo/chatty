@@ -251,6 +251,57 @@ export function listProxyRequests(
 	return { rows, total };
 }
 
+export interface ProxyRequestFilterOptions {
+	users: { id: string; name: string }[];
+	providers: { id: string; name: string }[];
+	keys: { id: string; label: string }[];
+	models: string[];
+	endpoints: string[];
+}
+
+/** What the request list can be filtered by: values from `userId`'s requests, or everyone's. */
+export function proxyRequestFilterOptions(db: Db, userId?: string): ProxyRequestFilterOptions {
+	// One pass over idx_proxy_requests_facets, which holds just these columns.
+	const combinations = db
+		.prepare(
+			`SELECT DISTINCT user_id, api_key_id, provider_id, requested_model, endpoint
+			 FROM proxy_requests ${userId === undefined ? '' : 'WHERE user_id = ?'}`
+		)
+		.all(...(userId === undefined ? [] : [userId])) as Pick<
+		ProxyRequestRow,
+		'user_id' | 'api_key_id' | 'provider_id' | 'requested_model' | 'endpoint'
+	>[];
+	const distinct = (column: keyof (typeof combinations)[number]) =>
+		[...new Set(combinations.map((row) => row[column]))].filter((value) => value !== null).sort();
+	const users = db
+		.prepare(
+			`SELECT id, name, email FROM "user"
+			 WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name`
+		)
+		.all(JSON.stringify(distinct('user_id'))) as { id: string; name: string; email: string }[];
+	const keys = db
+		.prepare(
+			`SELECT id, label FROM api_keys
+			 WHERE id IN (SELECT value FROM json_each(?)) ORDER BY label`
+		)
+		.all(JSON.stringify(distinct('api_key_id'))) as { id: string; label: string }[];
+	// Requests outlive their provider: a deleted one is listed by its id.
+	const providers = db
+		.prepare(
+			`SELECT ids.value AS id, COALESCE(p.name, ids.value) AS name
+			 FROM json_each(?) ids LEFT JOIN providers p ON p.id = ids.value
+			 ORDER BY COALESCE(p.name, ids.value)`
+		)
+		.all(JSON.stringify(distinct('provider_id'))) as { id: string; name: string }[];
+	return {
+		users: users.map((u) => ({ id: u.id, name: u.name || u.email })),
+		providers,
+		keys,
+		models: distinct('requested_model'),
+		endpoints: distinct('endpoint')
+	};
+}
+
 /** All requests and those still running: what the admin sidebar shows, without the full stats scan. */
 export function countProxyRequests(db: Db): { total: number; running: number } {
 	return db

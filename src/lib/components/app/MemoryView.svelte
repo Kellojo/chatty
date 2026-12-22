@@ -23,7 +23,7 @@
 	import TagIcon from '@lucide/svelte/icons/tag';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import Markdown from '$lib/components/ai/markdown/markdown.svelte';
+	import { Markdown } from '$lib/components/ai/markdown/index.js';
 	import { formatTimeAgo } from '$lib/datetime.js';
 	import type { MemoryViewTotals } from '$lib/memory-types.js';
 

@@ -81,7 +81,7 @@ const reconcile = (remote: Partial<Remote>) =>
 	reconcileThreadState(db, 'u1', conversationId, { ...none, ...remote });
 const local = () => conversations.getConversation(db, 'u1', conversationId)!;
 const agreed = () => coding.getCodingConversation(db, conversationId)!;
-const unread = () => conversations.listUnreadChatIds(db, 'u1').includes(conversationId);
+const unread = () => conversations.listUnreadChats(db, 'u1').ids.includes(conversationId);
 const setReadAt = (at: number) => conversations.setConversationReadAt(db, 'u1', conversationId, at);
 
 describe('threadSettled', () => {

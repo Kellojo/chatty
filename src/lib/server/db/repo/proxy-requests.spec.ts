@@ -11,6 +11,7 @@ import {
 	listProxyRequests,
 	proxyRequestDailyCounts,
 	proxyRequestDailyModelCounts,
+	proxyRequestFilterOptions,
 	proxyRequestFirstStartedAt,
 	proxyRequestTopModels,
 	proxyRequestProviderUsage,
@@ -498,6 +499,50 @@ describe('daily chart buckets', () => {
 		expect(proxyRequestDailyCounts(db, 5, { userId: 'u1' })[0].day).toBe(utcDay);
 		expect(proxyRequestDailyCounts(db, 5, { userId: 'u1' }, 60)[0].day).toBe(shiftedDay);
 		expect(proxyRequestDailyModelCounts(db, 5, { userId: 'u1' }, 60)[0].day).toBe(shiftedDay);
+	});
+});
+
+describe('proxyRequestFilterOptions', () => {
+	beforeEach(() => {
+		const user = db.prepare(
+			"INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt, role) VALUES (?, ?, ?, 0, 0, 0, 'user')"
+		);
+		user.run('u1', 'Zoe', 'zoe@example.com');
+		user.run('u2', '', 'adam@example.com');
+		db.prepare(
+			"INSERT INTO providers (id, name, type, created_at) VALUES ('p1', 'Local', 'openai-compatible', 0)"
+		).run();
+		logRequest('u1', 'smart');
+		logRequest('u1', 'fast');
+		logRequest('u1', 'fast');
+		logRequest('u2', 'other');
+		const provider = db.prepare('UPDATE proxy_requests SET provider_id = ? WHERE user_id = ?');
+		provider.run('p1', 'u1');
+		provider.run('deleted', 'u2');
+	});
+
+	it("lists each value once, from everyone's requests", () => {
+		expect(proxyRequestFilterOptions(db)).toEqual({
+			users: [
+				{ id: 'u2', name: 'adam@example.com' },
+				{ id: 'u1', name: 'Zoe' }
+			],
+			providers: [
+				{ id: 'p1', name: 'Local' },
+				{ id: 'deleted', name: 'deleted' }
+			],
+			keys: [],
+			models: ['fast', 'other', 'smart'],
+			endpoints: ['chat.completions']
+		});
+	});
+
+	it("never shows values from other users' requests", () => {
+		expect(proxyRequestFilterOptions(db, 'u1')).toMatchObject({
+			users: [{ id: 'u1', name: 'Zoe' }],
+			providers: [{ id: 'p1', name: 'Local' }],
+			models: ['fast', 'smart']
+		});
 	});
 });
 

@@ -55,6 +55,21 @@ describe('memory fts', () => {
 		);
 	});
 
+	it('reconcile only rewrites rows that differ from their file', async () => {
+		expect(await fts.reconcileMemoryFts(db)).toEqual({ upserted: 0, removed: 0 });
+		const row = () =>
+			db.prepare("SELECT private, body FROM memory_fts WHERE path = 'glossary.md'").all();
+		// A stale private flag alone is a difference, and so is a second row for the same note.
+		db.prepare("UPDATE memory_fts SET private = 1 WHERE path = 'glossary.md'").run();
+		expect((await fts.reconcileMemoryFts(db)).upserted).toBe(1);
+		expect(row()).toEqual([{ private: 0, body: 'shared terms\n' }]);
+		db.prepare(
+			"INSERT INTO memory_fts (scope, path, title, body, private) VALUES ('shared', 'glossary.md', 'Glossary', 'x', 0)"
+		).run();
+		expect((await fts.reconcileMemoryFts(db)).upserted).toBe(1);
+		expect(row()).toHaveLength(1);
+	});
+
 	it('reconcile removes rows for deleted files', async () => {
 		fs.unlinkSync(path.join(paths.memoryRoot(), 'u1', 'notes', 'todo.md'));
 		const result = await fts.reconcileMemoryFts(db);

@@ -8,7 +8,7 @@ import {
 	getSidebarConversation,
 	listConversations,
 	listConversationsSince,
-	listFailedUnreadChatIds,
+	listUnreadChats,
 	listSettledConversations,
 	markConversationRead,
 	searchConversations,
@@ -53,7 +53,7 @@ describe('conversations repo', () => {
 		expect(listConversations(db, 'u1').map((c) => c.id)).toEqual([b.id]);
 	});
 
-	it('listFailedUnreadChatIds lists unread chats whose newest reply failed', () => {
+	it('listUnreadChats lists unread chats and those whose newest reply failed', () => {
 		const failed = createConversation(db, 'u1', { title: 'failed' });
 		const ok = createConversation(db, 'u1', { title: 'ok' });
 		const recovered = createConversation(db, 'u1', { title: 'retried' });
@@ -66,8 +66,10 @@ describe('conversations repo', () => {
 		reply(recovered.id, 'complete', 20);
 		reply(seen.id, 'failed', 10);
 		markConversationRead(db, 'u1', seen.id);
-		expect(listFailedUnreadChatIds(db, 'u1')).toEqual([failed.id]);
-		expect(listFailedUnreadChatIds(db, 'u2')).toEqual([]);
+		const unread = listUnreadChats(db, 'u1');
+		expect(new Set(unread.ids)).toEqual(new Set([failed.id, ok.id, recovered.id]));
+		expect(unread.failedIds).toEqual([failed.id]);
+		expect(listUnreadChats(db, 'u2')).toEqual({ ids: [], failedIds: [] });
 	});
 
 	it('gives list rows a one-line preview of the newest message with text', () => {

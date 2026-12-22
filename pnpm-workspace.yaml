@@ -28,3 +28,5 @@ overrides:
   katex@0.16: 0.18.10
   minimatch@10: ^11.0.5
   serialize-javascript@7: ^7.1.4
+patchedDependencies:
+  '@sveltejs/kit@2.70.4': patches/@sveltejs__kit@2.70.4.patch

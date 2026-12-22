@@ -26,9 +26,8 @@
 	import CopyBranchMenuItem from './CopyBranchMenuItem.svelte';
 	import DiffStat from './DiffStat.svelte';
 	import PullRequestIcon from './PullRequestIcon.svelte';
-	import MakePrivateDialog from './MakePrivateDialog.svelte';
+	import Lazy from './Lazy.svelte';
 	import SnoozeMenuItems from './SnoozeMenuItems.svelte';
-	import SnoozeDialog from './SnoozeDialog.svelte';
 	import { markedUnread, setConversationRead } from './marked-unread.svelte.js';
 	import { getSidebarState } from './sidebar-state.svelte.js';
 	import { registerCommands, type PaletteCommand } from '$lib/state/commands.js';
@@ -729,11 +728,15 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<SnoozeDialog
-	conversation={pickingSnooze ? conversation : null}
-	onclose={() => (pickingSnooze = false)}
-	onchanged={snoozeChanged}
-/>
+<Lazy when={pickingSnooze} load={() => import('./SnoozeDialog.svelte')}>
+	{#snippet children(SnoozeDialog)}
+		<SnoozeDialog
+			conversation={pickingSnooze ? conversation : null}
+			onclose={() => (pickingSnooze = false)}
+			onchanged={snoozeChanged}
+		/>
+	{/snippet}
+</Lazy>
 
 <Dialog.Root open={confirmingPublic} onOpenChange={(open) => (confirmingPublic = open)}>
 	<Dialog.Content>
@@ -758,12 +761,16 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<MakePrivateDialog
-	targets={confirmingPrivate ? [conversation] : null}
-	admin={isAdmin}
-	onclose={() => (confirmingPrivate = false)}
-	ondone={({ conversation: updated }) => madePrivate(updated)}
-/>
+<Lazy when={confirmingPrivate} load={() => import('./MakePrivateDialog.svelte')}>
+	{#snippet children(MakePrivateDialog)}
+		<MakePrivateDialog
+			targets={confirmingPrivate ? [conversation] : null}
+			admin={isAdmin}
+			onclose={() => (confirmingPrivate = false)}
+			ondone={({ conversation: updated }) => madePrivate(updated)}
+		/>
+	{/snippet}
+</Lazy>
 
 <Dialog.Root open={deleting} onOpenChange={(open) => (deleting = open)}>
 	<Dialog.Content>

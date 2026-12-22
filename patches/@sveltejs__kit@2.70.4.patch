@@ -1,0 +1,27 @@
+diff --git a/src/exports/vite/build/utils.js b/src/exports/vite/build/utils.js
+index fc4079b80d90ae6941e29c3ce7794400a02d5016..33270612c3adf74de453b024c1f58d67fbf895a7 100644
+--- a/src/exports/vite/build/utils.js
++++ b/src/exports/vite/build/utils.js
+@@ -13,6 +13,9 @@ export function find_deps(manifest, entry, add_dynamic_css) {
+ 	/** @type {Set<string>} */
+ 	const seen = new Set();
+ 
++	/** @type {Set<string>} */
++	const seen_js = new Set();
++
+ 	/** @type {Set<string>} */
+ 	const imports = new Set();
+ 
+@@ -32,8 +35,11 @@ export function find_deps(manifest, entry, add_dynamic_css) {
+ 	 * @param {number} dynamic_import_depth
+ 	 */
+ 	function traverse(current, add_js, initial_importer, dynamic_import_depth) {
+-		if (seen.has(current)) return;
++		// A chunk first reached through a dynamic import can still be a static one:
++		// visit it again for its JS, or it would be missing from the preloads.
++		if (add_js ? seen_js.has(current) : seen.has(current)) return;
+ 		seen.add(current);
++		if (add_js) seen_js.add(current);
+ 
+ 		const { chunk } = resolve_symlinks(manifest, current);
+ 

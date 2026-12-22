@@ -1,10 +1,15 @@
-@import 'tailwindcss';
+/* Only the app's own markup is scanned for classes: not docs, specs or server code. */
+@import 'tailwindcss' source('../');
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
 @import '@fontsource-variable/inter';
 @import './launch.css';
 
 @source '../../node_modules/streamdown-svelte/dist/theme.js';
+@source not '../**/*.spec.ts';
+@source not '../**/__shots__';
+@source not '../lib/server';
+@source not '../lib/dev';
 
 @custom-variant dark (&:is(.dark *));
 

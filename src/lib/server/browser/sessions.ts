@@ -12,7 +12,7 @@
 // keyboard input while the model's browser tools wait for it to hand back.
 
 import { randomUUID } from 'node:crypto';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type {
 	CodingPreviewTab,
 	PreviewController,
@@ -98,17 +98,22 @@ function proxyServer(): string {
 async function ensureBrowser(): Promise<Browser> {
 	if (!config.BROWSER_WS_URL) throw new BrowserUnavailableError('the browser is not set up');
 	await ensureProxy();
-	browser ??= chromium
-		.connect(config.BROWSER_WS_URL, {
-			timeout: CONNECT_TIMEOUT_MS,
-			headers: {
-				// Launch-wide too, so nothing the browser starts goes around the proxy.
-				'x-playwright-launch-options': JSON.stringify({
-					headless: true,
-					proxy: { server: proxyServer(), bypass: '<-loopback>' }
-				})
-			}
-		})
+	const endpoint = config.BROWSER_WS_URL;
+	const server = proxyServer();
+	// Loaded on first use: it is large, and most servers start without needing it.
+	browser ??= import('playwright-core')
+		.then(({ chromium }) =>
+			chromium.connect(endpoint, {
+				timeout: CONNECT_TIMEOUT_MS,
+				headers: {
+					// Launch-wide too, so nothing the browser starts goes around the proxy.
+					'x-playwright-launch-options': JSON.stringify({
+						headless: true,
+						proxy: { server, bypass: '<-loopback>' }
+					})
+				}
+			})
+		)
 		.then(
 			(b) => {
 				b.on('disconnected', () => {

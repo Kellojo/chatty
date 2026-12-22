@@ -10,6 +10,7 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { buttonVariants } from '$lib/components/ui/button/index.js';
+	import { cn } from '$lib/utils.js';
 	import { workspaceFileUrl } from '$lib/workspace-files.js';
 	import WidgetCard from './widget-card.svelte';
 
@@ -85,7 +86,7 @@
 		return data.path !== data.name ? `${kind} · ${data.path}` : kind;
 	});
 
-	const action = buttonVariants({ variant: 'ghost', size: 'icon-sm' });
+	const action = cn(buttonVariants({ variant: 'ghost', size: 'icon-sm' }));
 </script>
 
 <WidgetCard

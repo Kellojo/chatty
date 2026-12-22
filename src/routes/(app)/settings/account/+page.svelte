@@ -12,7 +12,7 @@
 	import SettingsRow from '$lib/components/app/settings/SettingsRow.svelte';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import UserAvatar from '$lib/components/app/UserAvatar.svelte';
-	import { signOutToLogin } from '$lib/auth-client.js';
+	import { signOutToLogin } from '$lib/sign-out.js';
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import { resolve } from '$app/paths';

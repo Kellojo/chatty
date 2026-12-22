@@ -64,6 +64,34 @@ describe('db migrations', () => {
 		db.close();
 	});
 
+	it('answers per-page-load and overview queries from covering indexes', () => {
+		const db = openDatabase(':memory:');
+		const plan = (sql: string) =>
+			(db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+				.map((r) => r.detail)
+				.join(' ');
+		expect(
+			plan(
+				`SELECT status FROM messages WHERE conversation_id = 'c' AND role = 'assistant'
+				 AND created_at > 0 ORDER BY created_at DESC LIMIT 1`
+			)
+		).toContain('COVERING INDEX idx_messages_replies');
+		expect(
+			plan(
+				`SELECT DISTINCT user_id, api_key_id, provider_id, requested_model, endpoint
+				 FROM proxy_requests`
+			)
+		).toContain('COVERING INDEX idx_proxy_requests_facets');
+		// An empty queue must not cost a read of every message at startup.
+		expect(
+			plan(
+				`SELECT m.parts FROM message_widget_usage_backfill b
+				 CROSS JOIN messages m ON m.id = b.message_id LIMIT 1`
+			)
+		).toMatch(/^SCAN b/);
+		db.close();
+	});
+
 	it('is idempotent on reopen', () => {
 		const db = openDatabase(':memory:');
 		expect(() => openDatabase(':memory:')).not.toThrow();

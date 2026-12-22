@@ -1,5 +1,4 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { Chat } from '@ai-sdk/svelte';
-import type { UIMessage } from '$lib/types.js';
+import type { LazyChat } from './lazy-chat.svelte.js';
 
-export const activeChats = new SvelteMap<string, Chat<UIMessage>>();
+export const activeChats = new SvelteMap<string, LazyChat>();
