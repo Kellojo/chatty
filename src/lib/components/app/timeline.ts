@@ -179,6 +179,40 @@ export function summarizeActivity(items: IndexedPart[]): ActivitySummary {
 	return { title, steps, failed };
 }
 
+/** A subagent call without a result yet: in a live block, one still at work. */
+function isWorkingSubagent(part: PartLike): boolean {
+	if (part.state !== 'input-streaming' && part.state !== 'input-available') return false;
+	return isToolPart(part) && describeTool(toolName(part), part.input).kind === 'subagent';
+}
+
+/** Latest steps a preview keeps, however many subagents are at work. */
+const MIN_LATEST = 2;
+
+export interface ActivityPreview<P extends PartLike = PartLike> {
+	/** The steps to show, in timeline order. */
+	visible: IndexedPart<P>[];
+	hiddenCount: number;
+	/** Position in `visible` the hidden steps were left out before. */
+	gapAt: number;
+}
+
+/**
+ * What a live block shows of a long run: the subagents still at work, however
+ * long ago they started, and the latest other steps, about `limit` in total.
+ */
+export function previewActivity<P extends PartLike>(
+	items: IndexedPart<P>[],
+	limit: number
+): ActivityPreview<P> {
+	const others = items.filter((item) => !isWorkingSubagent(item.part));
+	const keep = Math.max(limit - (items.length - others.length), MIN_LATEST);
+	const hiddenCount = Math.max(0, others.length - keep);
+	if (hiddenCount === 0) return { visible: items, hiddenCount, gapAt: 0 };
+	const hidden = new Set(others.slice(0, hiddenCount));
+	const visible = items.filter((item) => !hidden.has(item));
+	return { visible, hiddenCount, gapAt: visible.indexOf(others[hiddenCount]) };
+}
+
 /** When a reasoning step ran, if its source recorded it (coding-agent items do). */
 export interface ReasoningTiming {
 	startedAt: number | null;

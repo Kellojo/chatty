@@ -10,6 +10,7 @@
 	import { formatElapsed } from '$lib/formats.js';
 	import LiveElapsed from './LiveElapsed.svelte';
 	import {
+		previewActivity,
 		reasoningTiming,
 		summarizeActivity,
 		type IndexedPart,
@@ -30,7 +31,7 @@
 		active?: boolean;
 	} = $props();
 
-	/** While live only the latest steps are shown; earlier ones are one click away. */
+	/** While live only running subagents and the latest steps are shown; the rest is one click away. */
 	const LIVE_TAIL = 6;
 
 	let userOpen = $state<boolean | null>(null);
@@ -47,10 +48,9 @@
 	const expanded = $derived(userOpen ?? live);
 	/** Short runs read better as plain rows than behind a summary header. */
 	const inline = $derived(summary.steps <= 2 && items.length <= 3);
-	const hiddenCount = $derived(
-		live && !showAll && userOpen === null ? Math.max(0, items.length - LIVE_TAIL) : 0
+	const { visible, hiddenCount, gapAt } = $derived(
+		previewActivity(items, live && !showAll && userOpen === null ? LIVE_TAIL : Infinity)
 	);
-	const visible = $derived(hiddenCount > 0 ? items.slice(hiddenCount) : items);
 
 	// A live thought without a recorded start is timed from when it first appeared.
 	const firstSeen = new SvelteMap<number, number>();
@@ -181,17 +181,17 @@
 		</button>
 		{#if expanded}
 			<div class="mt-0.5 ml-[1.0625rem] flex flex-col border-l border-border pl-1 sm:pl-2">
-				{#if hiddenCount > 0}
-					<button
-						type="button"
-						data-show-earlier
-						class="self-start rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-						onclick={() => (showAll = true)}
-					>
-						Show {hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}
-					</button>
-				{/if}
 				{#each visible as item, i (item.index)}
+					{#if hiddenCount > 0 && i === gapAt}
+						<button
+							type="button"
+							data-show-earlier
+							class="self-start rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+							onclick={() => (showAll = true)}
+						>
+							Show {hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}
+						</button>
+					{/if}
 					{@render step(item, i === visible.length - 1)}
 				{/each}
 			</div>

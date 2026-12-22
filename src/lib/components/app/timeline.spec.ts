@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { describeTool, toolFailed } from '$lib/tool-meta.js';
-import { groupParts, hasVisibleContent, summarizeActivity, type PartLike } from './timeline.js';
+import {
+	groupParts,
+	hasVisibleContent,
+	previewActivity,
+	summarizeActivity,
+	type PartLike
+} from './timeline.js';
 
 const text = (t: string): PartLike => ({ type: 'text', text: t }) as PartLike;
 const reasoning = (): PartLike => ({ type: 'reasoning' });
@@ -29,6 +35,38 @@ describe('groupParts', () => {
 		const first = groupParts([tool('a'), text('x')]).map((b) => b.key);
 		const later = groupParts([tool('a'), text('x'), tool('b')]).map((b) => b.key);
 		expect(later.slice(0, first.length)).toEqual(first);
+	});
+});
+
+describe('previewActivity', () => {
+	const working = (): PartLike => ({ ...tool('subagent'), state: 'input-available' });
+	const indexed = (parts: PartLike[]) => parts.map((part, index) => ({ part, index }));
+	const done = (n: number) => Array.from({ length: n }, () => tool('subagent'));
+	const preview = (parts: PartLike[]) => {
+		const { visible, ...rest } = previewActivity(indexed(parts), 6);
+		return { ...rest, shown: visible.map((item) => item.index) };
+	};
+
+	it('shows the latest steps', () => {
+		expect(preview(done(9))).toEqual({ shown: [3, 4, 5, 6, 7, 8], hiddenCount: 3, gapAt: 0 });
+	});
+
+	it('keeps subagents at work that started before the latest steps', () => {
+		const parts = [tool('run_command'), working(), working(), ...done(8), working()];
+		expect(preview(parts)).toEqual({ shown: [1, 2, 8, 9, 10, 11], hiddenCount: 6, gapAt: 2 });
+	});
+
+	it('still shows the latest steps when many subagents are at work', () => {
+		const parts = [...Array.from({ length: 8 }, working), ...done(4)];
+		expect(preview(parts)).toEqual({
+			shown: [0, 1, 2, 3, 4, 5, 6, 7, 10, 11],
+			hiddenCount: 2,
+			gapAt: 8
+		});
+	});
+
+	it('hides nothing in a short run', () => {
+		expect(preview([working(), ...done(3)])).toMatchObject({ shown: [0, 1, 2, 3], hiddenCount: 0 });
 	});
 });
 
