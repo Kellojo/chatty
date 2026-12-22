@@ -65,7 +65,7 @@
 		critical: 'bg-destructive'
 	};
 	const arcTone: Record<LimitLevel, string> = {
-		ok: 'stroke-foreground/80',
+		ok: 'stroke-muted-foreground group-hover/tile:stroke-foreground',
 		stale: 'stroke-foreground/40',
 		warning: 'stroke-warning',
 		critical: 'stroke-destructive'
@@ -109,8 +109,8 @@
 		</svg>
 		<span
 			class="absolute inset-0 flex items-center justify-center {tile.level === 'stale'
-				? 'opacity-70'
-				: ''}"
+				? 'opacity-60'
+				: 'opacity-85 group-hover/tile:opacity-100'}"
 		>
 			{@render logo(tile.brand, 'size-3.5')}
 		</span>
@@ -195,7 +195,7 @@
 				aria-hidden="true"
 			>
 				<div class="h-px w-10 bg-border"></div>
-				<span class="text-[10px] leading-none font-semibold text-foreground/75">Left</span>
+				<span class="text-[10px] leading-none font-medium text-muted-foreground">Left</span>
 			</div>
 			{#each fit.visible as tile (tile.key)}
 				{#if tile.kind === 'plan'}

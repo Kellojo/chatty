@@ -37,7 +37,7 @@
 				aria-controls={undefined}
 				aria-label={label}
 				style:height="{height}px"
-				class="flex w-14 shrink-0 flex-col items-center justify-center gap-[5px] rounded-lg text-xs leading-none font-medium text-foreground/85 tabular-nums outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/10"
+				class="group/tile flex w-14 shrink-0 flex-col items-center justify-center gap-[5px] rounded-lg text-xs leading-none font-medium text-muted-foreground tabular-nums outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/10"
 			>
 				{@render children()}
 			</a>
