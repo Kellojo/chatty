@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import {
 		describeTool,
 		detailCoversInput,
@@ -20,8 +21,13 @@
 	import AgentRunRow from './AgentRunRow.svelte';
 	import SubagentRow from './SubagentRow.svelte';
 	import AgentRow, { type AgentRowTone } from './AgentRow.svelte';
+	import AgentRowLinks from './AgentRowLinks.svelte';
 	import AgentRowSection from './AgentRowSection.svelte';
-	import { RUN_SUBAGENT_TOOL } from '$lib/subagent-tool.js';
+	import { CODING_SUBAGENT_TOOL, RUN_SUBAGENT_TOOL } from '$lib/subagent-tool.js';
+	import { codingSubagentHref, subagentLink } from '$lib/components/app/subagent-links.js';
+	import { getChatViewContext } from '$lib/components/app/chat-view-context.js';
+	import { outputNotLoaded } from '$lib/tool-output.js';
+	import { getToolOutputLoader } from './tool-output-context.js';
 	import ToolIcon from './ToolIcon.svelte';
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -92,6 +98,13 @@
 				)
 			: null
 	);
+	const chat = getChatViewContext();
+	/** Where to read along with a coding task's subagent. */
+	const chatLinks = $derived.by(() => {
+		if (name !== CODING_SUBAGENT_TOOL || !chat) return [];
+		const href = codingSubagentHref(chat().conversationId, part.toolCallId, part.input);
+		return href ? [subagentLink(href, phase === 'running')] : [];
+	});
 	/** How long the subagent has been at work (live) or took, when T3 says. */
 	const subagentDuration = $derived.by(() => {
 		if (!subagent) return null;
@@ -225,12 +238,38 @@
 	const hasResult = $derived(
 		part.state === 'output-error' ? !!part.errorText : hasOutputText(part.output)
 	);
+	// An output left out of the messages is fetched once the step is opened.
+	const loadOutput = getToolOutputLoader();
+	const loadable = $derived(!!loadOutput && outputNotLoaded(part.output));
+	let loadedOutput = $state<string | null>(null);
+	let loadingOutput = $state(false);
+	let loadError = $state<string | null>(null);
+	let toggle = $state<HTMLButtonElement | null>(null);
+
+	async function fetchOutput() {
+		if (!loadOutput || !loadable || loadedOutput !== null || loadingOutput) return;
+		loadingOutput = true;
+		loadError = null;
+		try {
+			loadedOutput = await loadOutput(part.toolCallId);
+		} catch (e) {
+			loadError = e instanceof Error ? e.message : 'Could not load the output';
+		} finally {
+			loadingOutput = false;
+		}
+	}
+
+	// Also for a step already open when it finishes.
+	$effect(() => {
+		if (open && loadable) untrack(() => void fetchOutput());
+	});
+
 	const inputBody = $derived(open ? truncateHead(inputText(part.input)) : '');
 	const resultText = $derived(
 		open || failed
 			? part.state === 'output-error'
 				? (part.errorText ?? '')
-				: withoutCallTrace(outputText(part.output))
+				: (loadedOutput ?? withoutCallTrace(outputText(part.output)))
 			: ''
 	);
 
@@ -265,9 +304,10 @@
 	/** The tools a code_exec script called, live while it runs. */
 	const nestedCalls = $derived(name === CODE_EXEC_TOOL ? readNestedToolCalls(part.output) : []);
 	const nestedSummary = $derived(nestedCallsSummary(nestedCalls, running));
-	const hasBody = $derived(showInput || hasResult || running || nestedCalls.length > 0);
+	const hasBody = $derived(showInput || hasResult || running || loadable || nestedCalls.length > 0);
+	const hasOutput = $derived(hasResult || !!loadedOutput);
 	const labelled = $derived(
-		(showInput && hasResult) || (nestedCalls.length > 0 && (showInput || hasResult))
+		(showInput && hasOutput) || (nestedCalls.length > 0 && (showInput || hasOutput))
 	);
 </script>
 
@@ -276,12 +316,13 @@
 {/snippet}
 
 {#snippet subagentDetails()}
-	<!-- While it works: what it was asked. Once it's done: what it found first, then the task. -->
-	{#if running}
+	<!-- While it works: its chat, then what it was asked. Once it's done: what it found first. -->
+	{#if phase === 'running'}
+		<AgentRowLinks links={chatLinks} />
 		{#if showInput}
 			<AgentRowSection label="Task" text={inputBody} />
 		{/if}
-		{#if !resultText}
+		{#if !resultText && chatLinks.length === 0}
 			<p class="text-xs text-muted-foreground">Running…</p>
 		{/if}
 	{/if}
@@ -293,8 +334,11 @@
 			<AgentRowSection label="Result" text={resultText} markdown />
 		{/if}
 	{/if}
-	{#if !running && showInput}
-		<AgentRowSection label="Task" text={inputBody} />
+	{#if phase !== 'running'}
+		{#if showInput}
+			<AgentRowSection label="Task" text={inputBody} />
+		{/if}
+		<AgentRowLinks links={chatLinks} />
 	{/if}
 {/snippet}
 
@@ -325,6 +369,7 @@
 			/>
 		{:else}
 			<button
+				bind:this={toggle}
 				type="button"
 				class={cn(
 					'group/tool flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors pointer-coarse:py-2',
@@ -407,7 +452,7 @@
 			</button>
 		{/if}
 		{#if open && hasBody && !subagent}
-			<div class="mt-1 mb-2 ml-1 flex flex-col gap-2 sm:ml-9">
+			<div class="mt-1 mb-2 ml-1 flex flex-col gap-2 sm:ml-9" aria-busy={loadingOutput}>
 				{#if nestedCalls.length > 0}
 					<NestedToolCalls calls={nestedCalls} active={running} />
 				{/if}
@@ -424,6 +469,24 @@
 				{/if}
 				{#if running && !resultBody}
 					<p class="text-xs text-muted-foreground">Running…</p>
+				{/if}
+				{#if loadingOutput}
+					<p class="text-xs text-muted-foreground" role="status">Loading output…</p>
+				{:else if loadError}
+					<p class="flex flex-wrap items-center gap-x-2 text-xs text-destructive" role="alert">
+						Couldn't load the output: {loadError}
+						<button
+							type="button"
+							class="rounded py-1 font-medium text-foreground underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:py-2.5"
+							onclick={() => {
+								// This button goes away while it loads; keyboard focus stays with the step.
+								toggle?.focus();
+								void fetchOutput();
+							}}>Try again</button
+						>
+					</p>
+				{:else if loadedOutput === ''}
+					<p class="text-xs text-muted-foreground">No output</p>
 				{/if}
 				{#if resultBody}
 					<div>

@@ -7,7 +7,7 @@
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { toast } from 'svelte-sonner';
-	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
+	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
@@ -33,8 +33,11 @@
 		type SubagentStatus,
 		type SubagentView
 	} from '$lib/subagent-overview.js';
+	import { CODING_SUBAGENT_TOOL, parseSubagentToolResult } from '$lib/subagent-tool.js';
 	import { cn } from '$lib/utils.js';
+	import AgentRowLinks from '$lib/components/ai/tool-call-card/AgentRowLinks.svelte';
 	import { jumpToSubagent } from './subagent-jump.js';
+	import { codingSubagentHref, subagentHref, subagentLink } from './subagent-links.js';
 
 	/**
 	 * The current turn's subagents, one at a time: what the shown one is doing
@@ -266,6 +269,20 @@
 		if (scrollEl) await jumpToSubagent(scrollEl, item.call.toolCallId, item.call.messageId);
 	}
 
+	/** Its own chat, once it has one. */
+	function chatLinks({ id, call, status }: Item) {
+		let href: string | null = null;
+		if (call.native) {
+			const chat =
+				parseSubagentToolResult(call.part.output)?.conversationId ??
+				liveSubagent(conversationId, id)?.id;
+			if (chat) href = subagentHref(chat);
+		} else if (call.part.toolName === CODING_SUBAGENT_TOOL) {
+			href = codingSubagentHref(conversationId, id, call.part.input);
+		}
+		return href ? [subagentLink(href, isRunning(status))] : [];
+	}
+
 	// ── stopping one ─────────────────────────────────────────────────────────
 	/** Only Chatty's own subagents can be stopped one by one. */
 	const stoppable = (item: Item) =>
@@ -443,20 +460,23 @@
 					>
 						<span class="line-clamp-2 min-w-0 flex-1 leading-5 break-words">{shown.view.title}</span
 						>
-						<ArrowUpRightIcon
+						<ArrowUpIcon
 							class="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover/title:text-foreground"
 							aria-hidden="true"
 						/>
 					</button>
 					<p class="mt-0.5 flex items-center justify-between gap-3 text-xs leading-4 tabular-nums">
-						<span>{@render statusLine(shown)}</span>
+						<span class="min-w-0 truncate">{@render statusLine(shown)}</span>
 						{#if single}
 							<span class="-my-1.5 -mr-1.5 flex">{@render actions(shown)}</span>
 						{:else}
 							<span class="shrink-0 text-muted-foreground">
-								{grouped
-									? `${done.length} of ${items.length} done`
-									: `Subagent ${items.indexOf(shown) + 1} of ${items.length}`}
+								{#if grouped}
+									{done.length} of {items.length} done
+								{:else}
+									<span class="sr-only">Subagent</span>
+									{items.indexOf(shown) + 1} of {items.length}
+								{/if}
 							</span>
 						{/if}
 					</p>
@@ -487,6 +507,7 @@
 							{/each}
 						</ol>
 					{/if}
+					<AgentRowLinks links={chatLinks(shown)} />
 				</div>
 			{/if}
 			{#if !single}

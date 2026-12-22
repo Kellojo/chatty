@@ -17,6 +17,8 @@ import {
 	type CodingPullRequestState,
 	type CodingTaskStatus
 } from '$lib/coding-environments.js';
+import { CODING_SUBAGENT_TOOL } from '$lib/subagent-tool.js';
+import { OUTPUT_NOT_LOADED } from '$lib/tool-output.js';
 
 type Rec = Record<string, unknown>;
 
@@ -377,7 +379,7 @@ export function isRunFinished(run: Rec): boolean {
 }
 
 export function sortedRuns(state: ThreadState): Rec[] {
-	return [...state.runs.values()].sort((a, b) => (num(a.ordinal) ?? 0) - (num(b.ordinal) ?? 0));
+	return [...state.runs.values()].sort(byOrdinal);
 }
 
 /**
@@ -493,8 +495,10 @@ const BASE_ITEM_FIELDS = new Set([
 	'completedAt'
 ]);
 
+const byOrdinal = (a: Rec, b: Rec) => (num(a.ordinal) ?? 0) - (num(b.ordinal) ?? 0);
+
 function itemsForRun(state: ThreadState, runId: string): Rec[] {
-	return runItems(state, runId).sort((a, b) => (num(a.ordinal) ?? 0) - (num(b.ordinal) ?? 0));
+	return runItems(state, runId).sort(byOrdinal);
 }
 
 /** Final item statuses that aren't a success, with the text shown for them. */
@@ -538,7 +542,7 @@ function toolEntry(
 	};
 }
 
-function failureText(item: Rec): string | null {
+export function failureText(item: Rec): string | null {
 	const failure = item.failure;
 	if (typeof failure === 'string') return failure;
 	const f = obj(failure);
@@ -554,8 +558,22 @@ function requestDecision(state: ThreadState, requestId: unknown): string | null 
 /** Command output fetched separately (the live stream omits it). */
 export type CommandOutputs = ReadonlyMap<string, string>;
 
-/** Shown for omitted output that hasn't been fetched (see {@link CommandOutputs}). */
-const OUTPUT_NOT_LOADED = 'Output not loaded';
+/** Characters kept of an output fetched on its own. */
+const MAX_FETCHED_OUTPUT_CHARS = 16_000;
+
+/** The output in T3's `orchestration.getTurnItem` answer, as text cut to fit. */
+export function fetchedOutput(result: unknown): string {
+	const output = obj(obj(result)?.item)?.output;
+	const text =
+		typeof output === 'string'
+			? output
+			: output === undefined
+				? ''
+				: JSON.stringify(output, null, 2);
+	return text.length > MAX_FETCHED_OUTPUT_CHARS
+		? text.slice(0, MAX_FETCHED_OUTPUT_CHARS) + TRUNCATED_MARKER
+		: text;
+}
 
 function isOutputNotLoaded(part: RenderedPart): boolean {
 	return (
@@ -633,16 +651,54 @@ export function renderRunSegments(
 	answers: RequestAnswers = {}
 ): RunSegment[] {
 	const runId = String(run.id);
-	const runUserMessageId = str(run.userMessageId);
+	return renderSegments(state, itemsForRun(state, runId), {
+		key: runId,
+		userMessageId: str(run.userMessageId),
+		isNotice: (messageId) => isAgentNotification(state, messageId),
+		commandOutputs,
+		answers
+	});
+}
+
+/**
+ * Renders a whole thread, split at each message sent into it: a subagent's own
+ * thread, whose steps belong to no run and whose messages come from the agent
+ * that started it.
+ */
+export function renderThreadSegments(state: ThreadState): RunSegment[] {
+	return renderSegments(state, [...state.turnItems.values()].sort(byOrdinal), {
+		key: String(state.thread?.id),
+		userMessageId: null,
+		isNotice: (messageId) => state.messages.get(messageId)?.notification != null,
+		commandOutputs: new Map(),
+		answers: {}
+	}).filter((segment) => segment.item !== null || segment.entries.length > 0);
+}
+
+function renderSegments(
+	state: ThreadState,
+	items: readonly Rec[],
+	opts: {
+		/** Prefix of the keys of the segments' own entries. */
+		key: string;
+		/** The message the first segment answers. */
+		userMessageId: string | null;
+		/** Whether a user message is one the agent's runtime sent itself: it starts no segment. */
+		isNotice: (messageId: string) => boolean;
+		commandOutputs: CommandOutputs;
+		answers: RequestAnswers;
+	}
+): RunSegment[] {
+	const { key: segmentKey, userMessageId: firstMessageId, commandOutputs, answers } = opts;
 	/** A resolved request's outcome, with the user's words when known. */
 	const resolution = (requestId: unknown, key: 'decision' | 'status') => {
 		const value = requestDecision(state, requestId);
 		const answer = value ? answers[String(requestId)] : undefined;
 		return { [key]: value, ...(answer ? { answer } : {}) };
 	};
-	const segments: RunSegment[] = [{ userMessageId: runUserMessageId, item: null, entries: [] }];
+	const segments: RunSegment[] = [{ userMessageId: firstMessageId, item: null, entries: [] }];
 	let entries = segments[0].entries;
-	for (const item of itemsForRun(state, runId)) {
+	for (const item of items) {
 		const id = String(item.id);
 		const type = str(item.type) ?? '';
 		const status = str(item.status) ?? 'running';
@@ -652,8 +708,8 @@ export function renderRunSegments(
 				const messageId = str(item.messageId);
 				if (
 					messageId &&
-					messageId !== runUserMessageId &&
-					!isAgentNotification(state, messageId) &&
+					messageId !== firstMessageId &&
+					!opts.isNotice(messageId) &&
 					!segments.some((s) => s.userMessageId === messageId)
 				) {
 					const segment: RunSegment = { userMessageId: messageId, item, entries: [] };
@@ -832,7 +888,7 @@ export function renderRunSegments(
 				entries.push(
 					toolEntry(
 						item,
-						'subagent',
+						CODING_SUBAGENT_TOOL,
 						{
 							description: str(item.title) ?? str(item.prompt),
 							prompt: str(item.prompt),
@@ -848,7 +904,9 @@ export function renderRunSegments(
 							completedAt: time(item.completedAt),
 							// When it last reported anything. Coarse, since every change of the
 							// input is sent to the chat again.
-							activeAt: coarseTime(item.updatedAt)
+							activeAt: coarseTime(item.updatedAt),
+							// At work on another machine: its chat can't be read from here.
+							...(item.remoteChild && !str(item.childThreadId) ? { remote: true } : {})
 						},
 						str(item.result) ?? { status },
 						status
@@ -927,7 +985,7 @@ export function renderRunSegments(
 	}
 	return segments.map((segment, i) => ({
 		...segment,
-		entries: limitRunEntries(i === 0 ? runId : `${runId}:${i}`, segment.entries)
+		entries: limitRunEntries(i === 0 ? segmentKey : `${segmentKey}:${i}`, segment.entries)
 	}));
 }
 

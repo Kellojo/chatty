@@ -66,8 +66,8 @@ function splitAbsolute(path: string): [string, string] | null {
 	return [/^[a-z]:$/i.test(dir) ? `${dir}${path[cut]}` : dir, path.slice(cut + 1)];
 }
 
-/** The task's environment and thread, or the error the file routes send. */
-function taskOnT3(db: Db, userId: string, conversationId: string) {
+/** The task's environment and thread, or the error its routes send. */
+export function taskOnT3(db: Db, userId: string, conversationId: string) {
 	const coding = getCodingConversationForUser(db, userId, conversationId);
 	if (!coding) throw new CodingTaskError(404, 'Coding task not found');
 	if (!coding.environment_id || !coding.thread_id) {

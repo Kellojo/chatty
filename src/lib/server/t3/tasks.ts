@@ -80,7 +80,7 @@ export const RUNTIME_MODES: Record<CodingAutonomy, string> = CODING_RUNTIME_MODE
 const workspaceModeFromEnvMode = (mode: unknown): CodingWorkspaceMode | null =>
 	mode === 'local' ? 'local' : mode === 'worktree' ? 'worktree' : null;
 
-function asTaskError(e: unknown, fallback: string): CodingTaskError {
+export function asTaskError(e: unknown, fallback: string): CodingTaskError {
 	if (e instanceof CodingTaskError) return e;
 	if (e instanceof T3ClientError) {
 		return new CodingTaskError(e.kind === 'unauthorized' ? 403 : 502, e.message);

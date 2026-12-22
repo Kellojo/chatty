@@ -59,6 +59,7 @@ import {
 	changedRuns,
 	copyThreadRecords,
 	emptyThreadState,
+	fetchedOutput,
 	hasRunningSubagent,
 	hasUnloadedOutput,
 	isAgentNotification,
@@ -118,7 +119,6 @@ const MAX_OUTPUT_FETCHES = 4;
 export const SNAPSHOT_TIMEOUT_MS = 30_000;
 export const GAVE_UP_ERROR =
 	'Lost connection to the coding environment. Send a message to reconnect.';
-const MAX_OUTPUT_CHARS = 16_000;
 /** Only fetch omitted command output for the most recent runs. */
 const OUTPUT_FETCH_RUNS = 3;
 /** Wait for edits to settle before re-reading the change size. */
@@ -1568,19 +1568,7 @@ export class CodingFollower {
 			let loaded = false;
 			this.rpc('orchestration.getTurnItem', { threadId: this.threadId, itemId: id })
 				.then((result) => {
-					const output = (result as { item?: { output?: unknown } } | null)?.item?.output;
-					const text =
-						typeof output === 'string'
-							? output
-							: output === undefined
-								? ''
-								: JSON.stringify(output, null, 2);
-					this.commandOutputs.set(
-						id,
-						text.length > MAX_OUTPUT_CHARS
-							? `${text.slice(0, MAX_OUTPUT_CHARS)}\n… (truncated)`
-							: text
-					);
+					this.commandOutputs.set(id, fetchedOutput(result));
 					this.failedOutputs.delete(id);
 					loaded = true;
 				})

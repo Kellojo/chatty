@@ -1,6 +1,11 @@
 /** The subagents server's `run_subagent` tool, shared by the server and the chat's subagent row. */
 
+import type { ChatMessage } from './types.js';
+
 export const RUN_SUBAGENT_TOOL = 'run_subagent';
+
+/** What a coding task's own subagents are stored as; each has a thread on T3 with its chat. */
+export const CODING_SUBAGENT_TOOL = 'subagent';
 
 /** Subagents one conversation may have working at once (local models serve few requests in parallel). */
 export const MAX_CONCURRENT_SUBAGENTS = 4;
@@ -49,6 +54,7 @@ export interface SubagentProgress {
 
 /** A subagent as the transcript page and the chat's row see it. */
 export interface SubagentInfo {
+	/** Its conversation, or for a coding task's subagent the call that started it. */
 	id: string;
 	description: string;
 	/** The conversation that started it (its chat, when it's one the user sees). */
@@ -63,6 +69,12 @@ export interface SubagentInfo {
 	error: string | null;
 	/** While it runs. */
 	progress: SubagentProgress | null;
+}
+
+/** A subagent and its chat, as the transcript page shows it. */
+export interface SubagentTranscript {
+	subagent: SubagentInfo;
+	messages: ChatMessage[];
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);

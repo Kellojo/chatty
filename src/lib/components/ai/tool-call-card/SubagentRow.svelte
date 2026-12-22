@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { getChatViewContext } from '$lib/components/app/chat-view-context.js';
+	import { subagentHref, subagentLink } from '$lib/components/app/subagent-links.js';
 	import { replyPreview, toolRefusal } from '$lib/agent-run-tool.js';
 	import { formatElapsed } from '$lib/formats.js';
 	import { now } from '$lib/state/now.svelte.js';
@@ -94,9 +94,6 @@
 	const status = $derived(orphanRunning ? 'Running' : STATUS[phase]);
 
 	const subagentId = $derived(result?.conversationId ?? live?.id ?? null);
-	const transcriptHref = $derived(
-		subagentId ? resolve('/(app)/subagents/[id]', { id: subagentId }) : null
-	);
 	const startedAt = $derived(result?.startedAt ?? live?.startedAt ?? null);
 	const duration = $derived.by(() => {
 		if (!startedAt) return null;
@@ -130,15 +127,7 @@
 						: 'Stopped before it reported back';
 		}
 	});
-	const links = $derived(
-		transcriptHref
-			? [
-					working
-						? { href: transcriptHref, label: 'Watch live', live: true, primary: true }
-						: { href: transcriptHref, label: 'Open transcript' }
-				]
-			: []
-	);
+	const links = $derived(subagentId ? [subagentLink(subagentHref(subagentId), working)] : []);
 	const hasBody = $derived(!!task || !!report || !!errorText || links.length > 0);
 
 	// While the call works: find the subagent, then keep following its progress

@@ -388,6 +388,16 @@ describe('renderRun', () => {
 						result: 'Looks good'
 					},
 					{
+						id: 's2',
+						runId: 'run-1',
+						ordinal: 5,
+						type: 'subagent',
+						status: 'completed',
+						title: 'Elsewhere',
+						childThreadId: null,
+						remoteChild: { environmentId: 'e2' }
+					},
+					{
 						id: 'c1',
 						runId: 'run-1',
 						ordinal: 4,
@@ -418,6 +428,8 @@ describe('renderRun', () => {
 			},
 			output: 'Looks good'
 		});
+		expect(parts[2]).not.toHaveProperty('input.remote');
+		expect(parts[4]).toMatchObject({ toolName: 'subagent', input: { remote: true } });
 		expect(parts[3]).toMatchObject({
 			toolName: 'checkpoint',
 			input: {
