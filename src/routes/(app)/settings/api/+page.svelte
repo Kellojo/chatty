@@ -8,14 +8,17 @@
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
+	import EmptyState from '$lib/components/app/EmptyState.svelte';
+	import RowMenu from '$lib/components/app/settings/RowMenu.svelte';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import { formatDateTime } from '$lib/datetime.js';
+	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
 	import { formatSpend } from '$lib/formats.js';
 	import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
 	import ApiKeyUsageStats from '$lib/components/app/settings/ApiKeyUsageStats.svelte';
@@ -58,6 +61,13 @@
 		keyDialogOpen = true;
 	}
 
+	/** The second line under a key: its recent use and, for the gateway, what it may use. */
+	function detailLabel(key: ApiKey): string {
+		return [usageLabel(key), key.scopes.includes('mcp:use') ? accessLabel(key) : null]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
 	/** What a gateway key may use, for its row. */
 	function accessLabel(key: ApiKey): string {
 		const servers = data.gateway.servers;
@@ -78,14 +88,12 @@
 			.filter((entry) => entry.servers.length > 0)
 	);
 
-	/** The usage line under a key: its recent requests and spend, or that it sat idle. */
-	function usageLabel(key: ApiKey): string {
+	/** A key's recent requests and spend; null when it sat idle (its last use shows on the row). */
+	function usageLabel(key: ApiKey): string | null {
 		const usage = data.keyUsage[key.id];
 		const toolCalls = data.gateway.usage.byKey[key.id]?.calls ?? 0;
 		const window = `the last ${data.keyUsageDays} days`;
-		if (!usage) {
-			return toolCalls ? `${toolCallsLabel(toolCalls)} in ${window}` : `No requests in ${window}`;
-		}
+		if (!usage) return toolCalls ? `${toolCallsLabel(toolCalls)} in ${window}` : null;
 		const parts = [
 			`${usage.requests.toLocaleString()} ${usage.requests === 1 ? 'request' : 'requests'}`
 		];
@@ -102,12 +110,17 @@
 		return `${calls.toLocaleString()} MCP tool ${calls === 1 ? 'call' : 'calls'}`;
 	}
 
-	const TABS = ['keys', 'statistics'] as const;
+	const TABS = ['keys', 'guides', 'statistics'] as const;
 	type Tab = (typeof TABS)[number];
 	const asTab = (value: string | null): Tab => TABS.find((tab) => tab === value) ?? 'keys';
 	// The tab, guide and statistics period live in the URL, so a reload or a shared link keeps them.
-	const activeTab = $derived<Tab>(asTab(page.url.searchParams.get('tab')));
-	// The old MCP gateway tab now opens its guide.
+	const activeTab = $derived.by<Tab>(() => {
+		const { searchParams } = page.url;
+		// Older links: the MCP gateway had its own tab, and guides sat under the keys.
+		if (searchParams.get('tab') === 'mcp') return 'guides';
+		if (!searchParams.has('tab') && searchParams.has('guide')) return 'guides';
+		return asTab(searchParams.get('tab'));
+	});
 	const activeGuide = $derived<Guide>(
 		page.url.searchParams.get('tab') === 'mcp'
 			? 'mcp'
@@ -119,11 +132,12 @@
 		// A throwaway copy for building one href, not reactive state.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const params = new URLSearchParams(page.url.searchParams);
-		if (updates.tab) params.set('tab', updates.tab);
-		if (updates.guide) params.set('guide', updates.guide);
+		params.set('tab', updates.tab ?? activeTab);
+		params.set('guide', updates.guide ?? activeGuide);
 		if (updates.period) params.set('period', updates.period);
-		if (params.get('tab') === 'keys' || params.get('tab') === 'mcp') params.delete('tab');
-		if (params.get('guide') === 'inference') params.delete('guide');
+		if (params.get('tab') !== 'guides' || params.get('guide') === 'inference')
+			params.delete('guide');
+		if (params.get('tab') === 'keys') params.delete('tab');
 		if (params.get('period') === DEFAULT_USAGE_PERIOD) params.delete('period');
 		const qs = params.toString();
 		// The resolved path of this page plus its own query.
@@ -137,10 +151,6 @@
 
 	function selectTab(value: string) {
 		navigate({ tab: asTab(value) });
-	}
-
-	async function deleteKey(id: string) {
-		deleteKeyId = id;
 	}
 
 	async function confirmDeleteKey() {
@@ -163,48 +173,46 @@
 
 <SettingsHeader
 	title="API"
-	description="Call your models, use Chatty's tools from MCP clients and start agents from other apps. API keys act as you, so treat them like passwords."
+	description="Use your models, tools and agents from other apps. Keys act as you, so treat them like passwords."
 >
 	{#snippet actions()}
-		<Button onclick={() => openKeyDialog()}><PlusIcon class="size-4" />Create key</Button>
+		<!-- The empty state below has its own button; one is enough. -->
+		{#if data.apiKeys.length > 0 || activeTab !== 'keys'}
+			<Button onclick={() => openKeyDialog()}><PlusIcon class="size-4" />Create key</Button>
+		{/if}
 	{/snippet}
 </SettingsHeader>
 
 <Tabs.Root value={activeTab} onValueChange={selectTab} class="gap-6">
 	<Tabs.List class="self-start">
 		<Tabs.Trigger value="keys"><KeyRoundIcon class="size-4" aria-hidden="true" />Keys</Tabs.Trigger>
+		<Tabs.Trigger value="guides">
+			<BookOpenIcon class="size-4" aria-hidden="true" />Setup guides
+		</Tabs.Trigger>
 		<Tabs.Trigger value="statistics">
 			<ChartColumnIcon class="size-4" aria-hidden="true" />Statistics
 		</Tabs.Trigger>
 	</Tabs.List>
-	<Tabs.Content value="keys" class="flex flex-col gap-6">
-		<SettingsSection title="API keys" flush>
-			{#snippet description()}
-				Scope a key to <code class="rounded bg-muted px-1 py-0.5 text-xs">agents:run</code>,
-				<code class="rounded bg-muted px-1 py-0.5 text-xs">llm:invoke</code>,
-				<code class="rounded bg-muted px-1 py-0.5 text-xs">mcp:use</code> or any mix.
-			{/snippet}
+	<Tabs.Content value="keys">
+		<SettingsSection flush>
 			{#if data.apiKeys.length === 0}
-				<div
-					class="flex flex-col items-center gap-3 border-t border-border/60 px-6 pt-6 pb-4 text-center"
+				<EmptyState
+					icon={KeyRoundIcon}
+					title="No API keys yet"
+					description="Create one to start agent runs, call models or use Chatty's tools from other apps."
 				>
-					<div
-						class="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
-					>
-						<KeyRoundIcon class="size-5" />
-					</div>
-					<div class="flex flex-col gap-1">
-						<p class="text-sm font-medium">No API keys yet</p>
-						<p class="text-sm text-muted-foreground">
-							Create one to start agent runs, call models or use Chatty's tools from other apps.
-						</p>
-					</div>
-				</div>
+					<Button size="sm" onclick={() => openKeyDialog()}>
+						<PlusIcon class="size-4" />Create key
+					</Button>
+					<Button size="sm" variant="outline" onclick={() => selectTab('guides')}>
+						Setup guides
+					</Button>
+				</EmptyState>
 			{:else}
 				{#if personalDataKeys.length > 0}
 					<div
 						role="note"
-						class="mx-4 mb-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+						class="mx-(--card-spacing) mt-2 mb-3 flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
 					>
 						<ShieldAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 						<p>
@@ -218,58 +226,69 @@
 						</p>
 					</div>
 				{/if}
-				<ul class="divide-y divide-border/60 border-t border-border/60" aria-label="API keys">
+				<ul class="divide-y divide-border/60" aria-label="API keys">
 					{#each data.apiKeys as key (key.id)}
 						<SettingsListItem title={key.label} onclick={() => openKeyDialog('llm:invoke', key)}>
 							{#snippet leading()}<KeyRoundIcon class="size-4" />{/snippet}
 							{#snippet badges()}
-								{#each key.scopes as scope (scope)}
-									<Badge variant="secondary" class="font-mono font-normal">{scope}</Badge>
-								{/each}
-								{#if key.oauthClient}
-									<Badge variant="outline" class="font-normal text-muted-foreground"
-										>Signed in · {key.oauthClient}</Badge
-									>
-								{/if}
+								<!-- Phones keep the chips together on their own line under the label. -->
+								<span class="flex flex-wrap gap-1 max-sm:w-full">
+									{#each key.scopes as scope (scope)}
+										<Badge variant="secondary" class="font-mono font-normal">{scope}</Badge>
+									{/each}
+									{#if key.oauthClient}
+										<Badge variant="outline" class="font-normal text-muted-foreground"
+											>Signed in · {key.oauthClient}</Badge
+										>
+									{/if}
+								</span>
 							{/snippet}
 							{#snippet meta()}
-								Created {formatDateTime(key.createdAt, data.timeFormat)} · {key.lastUsedAt
-									? `Last used ${formatDateTime(key.lastUsedAt, data.timeFormat)}`
-									: 'Never used'}
+								{#if key.lastUsedAt}
+									<span title={formatDateTime(key.lastUsedAt, data.timeFormat)}
+										>Last used {formatTimeAgo(key.lastUsedAt)}</span
+									>
+								{:else}
+									Never used
+								{/if}
+								·
+								<span title={formatDateTime(key.createdAt, data.timeFormat)}
+									>Created {formatTimeAgo(key.createdAt)}</span
+								>
 							{/snippet}
-							<p class="text-xs text-muted-foreground">{usageLabel(key)}</p>
-							{#if key.scopes.includes('mcp:use')}
-								<p class="truncate text-xs text-muted-foreground">{accessLabel(key)}</p>
+							{@const detail = detailLabel(key)}
+							{#if detail}
+								<p class="text-xs text-muted-foreground sm:truncate" title={detail}>
+									{detail}
+								</p>
 							{/if}
 							{#snippet trailing()}
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									class="text-muted-foreground"
-									title="Edit key"
-									aria-label="Edit key {key.label}"
-									onclick={() => openKeyDialog('llm:invoke', key)}
-								>
-									<PencilIcon class="size-4" />
-								</Button>
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									class="text-muted-foreground hover:text-destructive"
-									title="Delete key"
-									aria-label="Delete key {key.label}"
-									disabled={deleteKeyBusy !== null}
-									onclick={() => deleteKey(key.id)}
-								>
-									<Trash2Icon class="size-4" />
-								</Button>
+								<RowMenu
+									label="Actions for {key.label}"
+									items={[
+										{
+											label: 'Edit',
+											icon: PencilIcon,
+											onSelect: () => openKeyDialog('llm:invoke', key)
+										},
+										'separator',
+										{
+											label: 'Delete',
+											icon: Trash2Icon,
+											destructive: true,
+											disabled: deleteKeyBusy !== null,
+											onSelect: () => (deleteKeyId = key.id)
+										}
+									]}
+								/>
 							{/snippet}
 						</SettingsListItem>
 					{/each}
 				</ul>
 			{/if}
 		</SettingsSection>
-
+	</Tabs.Content>
+	<Tabs.Content value="guides">
 		<ApiGuides
 			guide={activeGuide}
 			onGuideChange={(guide) => navigate({ guide })}

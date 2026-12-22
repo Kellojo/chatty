@@ -77,7 +77,16 @@
 	const compositions = $derived(
 		show === 'all' ? COMPOSITION_EXAMPLES.filter((e) => matches(e.name, e.group)) : []
 	);
-	const shownCount = $derived(groups.reduce((n, g) => n + g.components.length, 0) + functionCount);
+	const componentCount = $derived(groups.reduce((n, g) => n + g.components.length, 0));
+
+	const counted = (n: number, noun: string) => (n ? [`${n} ${noun}${n === 1 ? '' : 's'}`] : []);
+	const matchSummary = $derived(
+		[
+			...counted(componentCount, 'component'),
+			...counted(functionCount, 'function'),
+			...counted(compositions.length, 'composition')
+		].join(', ')
+	);
 
 	function clearFilters() {
 		query = '';
@@ -187,26 +196,13 @@
 	/** Component names a closed group lists in its header before "+N more". */
 	const PREVIEW_NAMES = 6;
 
-	const LEGEND: { show: Show; label: string; count: number; text: string }[] = [
-		{
-			show: 'core',
-			label: 'Always known',
-			count: coreCount,
-			text: 'In every chat: layout, text, charts, maps, inputs and buttons.'
-		},
-		{
-			show: 'extra',
-			label: 'Extras skill',
-			count: extraCount,
-			text: 'Drawings, games, forms, timers and more, loaded when a reply needs them.'
-		},
-		{
-			show: 'tools',
-			label: 'With its tools',
-			count: OPENUI_TOOL_GATED.size,
-			text: 'Widgets for tool results (weather, tasks, recipes…), offered when the chat has those tools.'
-		}
-	];
+	/** What the chosen filter covers, shown under it. */
+	const SHOW_TEXT: Record<Exclude<Show, 'all'>, string> = {
+		core: 'In every chat: layout, text, charts, maps, inputs and buttons.',
+		extra: 'Drawings, games, forms, timers and more, loaded when a reply needs them.',
+		tools:
+			'Widgets for tool results (weather, tasks, recipes…), offered when the chat has those tools.'
+	};
 </script>
 
 <div
@@ -214,38 +210,19 @@
 	data-openui-gallery
 	data-gallery-all={all ? '' : undefined}
 >
-	<!-- What the badges mean; each card filters the page to its kind -->
-	<div class="grid gap-2 sm:grid-cols-3 sm:gap-3" data-gallery-legend>
-		{#each LEGEND as card (card.show)}
-			<button
-				type="button"
-				class="flex flex-col gap-1 rounded-xl border bg-card px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:border-primary/50 aria-pressed:bg-accent/40"
-				aria-pressed={show === card.show}
-				onclick={() => (show = show === card.show ? 'all' : card.show)}
-			>
-				<span class="flex w-full items-center justify-between gap-2">
-					<span class="text-sm font-medium">{card.label}</span>
-					<span class="text-xl font-semibold tabular-nums">{card.count}</span>
-				</span>
-				<span class="hidden text-xs text-pretty text-muted-foreground sm:block">{card.text}</span>
-				<span class="mt-auto pt-1 text-xs font-medium text-foreground/80">
-					{show === card.show ? 'Showing only these · Show all' : 'Show only these →'}
-				</span>
-			</button>
-		{/each}
+	<div class="flex flex-col gap-1">
+		<h3 class="text-base font-semibold">Gallery</h3>
+		<p class="max-w-2xl text-sm text-pretty text-muted-foreground">
+			Live samples to try out. Ask for any of them by name in a chat (“show it as a Kanban”, “make
+			me a quiz”). Buttons here don’t send anything.
+		</p>
 	</div>
-	<p class="-mt-1 text-xs text-muted-foreground">
-		The extras come from the <a
-			href={resolve(skillPath({ name: OPENUI_SKILL_NAME, scope: 'shared' }))}
-			class="text-foreground underline underline-offset-2 hover:no-underline">{OPENUI_SKILL_NAME}</a
-		> skill. With that skill turned off, the assistant only uses the ones it always knows.
-	</p>
 
 	<!-- Search and filter, kept in view while scrolling (not in a whole-page capture, where it would cover a slice) -->
 	<div
 		class="{all
 			? ''
-			: 'sticky top-0 shadow-[0_6px_12px_-10px_rgb(0_0_0/0.35)]'} z-20 -mx-4 flex flex-col gap-2 border-b bg-background px-4 py-2 sm:flex-row sm:items-center md:-mx-1 md:px-1"
+			: 'sticky top-0'} z-20 -mx-4 flex flex-col gap-2 border-b bg-background px-4 py-2 sm:flex-row sm:items-center md:mx-0 md:px-0"
 	>
 		<div class="relative min-w-0 flex-1">
 			<SearchIcon
@@ -255,7 +232,7 @@
 			<Input
 				type="search"
 				bind:value={query}
-				placeholder="Search {allComponents.length} components, {allFunctions.length} functions…"
+				placeholder="Search components and functions"
 				aria-label="Search components, functions and examples"
 				class="h-9 pl-9"
 			/>
@@ -277,27 +254,38 @@
 					onclick={() => (show = option.value)}
 				>
 					{option.label}
-					<span class="tabular-nums opacity-60">{option.count}</span>
+					<span class="tabular-nums max-sm:hidden">{option.count}</span>
 				</button>
 			{/each}
 		</div>
 	</div>
 
 	{#if filtering}
-		<p class="-mt-1 flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-			{#if shownCount === 0 && compositions.length === 0}
-				Nothing matches{needle ? ` “${query.trim()}”` : ''}.
-			{:else}
-				{shownCount} match{shownCount === 1 ? '' : 'es'}{compositions.length
-					? `, ${compositions.length} composition${compositions.length === 1 ? '' : 's'}`
-					: ''}
+		<div class="flex flex-col gap-1.5 pt-1 text-sm text-muted-foreground" aria-live="polite">
+			{#if show !== 'all'}
+				<p class="text-pretty" data-gallery-legend>
+					{SHOW_TEXT[show]}
+					{#if show === 'extra'}
+						Without the
+						<a
+							href={resolve(skillPath({ name: OPENUI_SKILL_NAME, scope: 'shared' }))}
+							class="whitespace-nowrap text-foreground underline underline-offset-2 hover:no-underline"
+							>{OPENUI_SKILL_NAME}</a
+						> skill, it can’t use these.
+					{/if}
+				</p>
 			{/if}
-			<button
-				type="button"
-				class="text-foreground underline underline-offset-2 hover:no-underline"
-				onclick={clearFilters}>Clear</button
-			>
-		</p>
+			<p class="flex items-center gap-2 text-xs">
+				{matchSummary
+					? `Showing ${matchSummary}`
+					: `Nothing matches${needle ? ` “${query.trim()}”` : ''}.`}
+				<button
+					type="button"
+					class="-my-1 px-1 py-1 text-foreground underline underline-offset-2 hover:no-underline pointer-coarse:py-2.5"
+					onclick={clearFilters}>Clear</button
+				>
+			</p>
+		</div>
 	{/if}
 
 	<!-- Components by group -->
@@ -315,11 +303,11 @@
 		{#snippet groupBody()}
 			{#if group.asks.length && !filtering}
 				<div class="flex flex-wrap items-center gap-1.5 px-3 pb-2" data-gallery-asks>
-					<span class="text-xs text-muted-foreground">Try asking (click to copy):</span>
+					<span class="text-xs text-muted-foreground">Try asking:</span>
 					{#each group.asks as ask (ask)}
 						<button
 							type="button"
-							class="flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+							class="flex min-h-8 items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-10"
 							title="Copy this prompt to paste into a chat"
 							aria-label="Copy prompt: {ask}"
 							onclick={() => copyAsk(ask)}

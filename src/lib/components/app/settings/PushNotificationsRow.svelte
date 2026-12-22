@@ -4,10 +4,8 @@
 	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
-	import SendIcon from '@lucide/svelte/icons/send';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
-	import SettingsSection from './SettingsSection.svelte';
 	import SettingsRow from './SettingsRow.svelte';
 	import {
 		currentPushSubscription,
@@ -102,37 +100,44 @@
 			return 'Push needs HTTPS. Open Chatty through an https:// address (for example Tailscale HTTPS).';
 		}
 		if (support === 'unsupported') return "This browser can't receive push notifications.";
-		if (blocked) {
-			return 'Notifications are blocked for this site. Allow them in your browser or system settings, then come back.';
-		}
-		return "Stops if you sign out here, or don't open Chatty on this device for a week.";
+		// The page's notice above this row says how to unblock push and pop-ups.
+		if (blocked) return 'Blocked for this site.';
+		return "Reaches you while Chatty is closed or you're away. Stops if you sign out or don't open it here for a week.";
 	});
 	$effect(() => {
 		unavailable = support !== 'supported' || blocked;
 	});
 </script>
 
-<SettingsSection
-	title="Push notifications"
-	description="Reaches this device while Chatty is closed or you've been idle for a couple of minutes. While you're active in Chatty it waits, and it's dropped if you open that chat first."
->
-	{#snippet action()}
-		{#if enabled}
-			<Button variant="outline" size="sm" onclick={test} disabled={testing}>
-				<SendIcon class="size-4" />
-				{testing ? 'Sending…' : 'Send test push'}
-			</Button>
-		{/if}
+<!-- Under the text on phones, beside the switch from sm up. -->
+{#snippet testButton(className: string)}
+	{#if enabled}
+		<Button
+			variant="outline"
+			size="sm"
+			class={className}
+			aria-label="Test push notification"
+			title="Send a test push"
+			onclick={test}
+			disabled={testing}
+		>
+			{testing ? 'Sending…' : 'Test'}
+		</Button>
+	{/if}
+{/snippet}
+
+<SettingsRow label="Push notifications" for="pref-push">
+	{#snippet description()}
+		<span class={support !== 'supported' ? 'text-amber-700 dark:text-amber-400' : undefined}
+			>{hint}</span
+		>
+		{@render testButton('mt-2 flex sm:hidden')}
 	{/snippet}
-	<SettingsRow label="Push to this device" for="pref-push">
-		{#snippet description()}
-			<span class={unavailable ? 'text-amber-700 dark:text-amber-400' : undefined}>{hint}</span>
-		{/snippet}
-		<Switch
-			id="pref-push"
-			checked={enabled}
-			disabled={!ready || busy || unavailable}
-			onCheckedChange={setEnabled}
-		/>
-	</SettingsRow>
-</SettingsSection>
+	{@render testButton('max-sm:hidden')}
+	<Switch
+		id="pref-push"
+		checked={enabled}
+		disabled={!ready || busy || unavailable}
+		onCheckedChange={setEnabled}
+	/>
+</SettingsRow>

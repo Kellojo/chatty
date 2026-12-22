@@ -17,6 +17,7 @@
 	const isAdmin = $derived(data.user.role === 'admin');
 
 	let extractBusy = $state(false);
+	let reindexBusy = $state(false);
 
 	// Shown while a change is saving, until the refreshed settings agree.
 	let strictPending = $state<boolean | null>(null);
@@ -35,7 +36,6 @@
 		else toast.error("Couldn't change strict memory privacy. Try again.");
 		if (strictPending === value) strictPending = null;
 	}
-	let reindexBusy = $state(false);
 
 	async function extractNow() {
 		if (extractBusy) return;
@@ -73,10 +73,7 @@
 
 <svelte:head><title>Memory · Settings · Chatty</title></svelte:head>
 
-<SettingsHeader
-	title="Memory"
-	description="Long-term memory the assistant builds from your conversations."
->
+<SettingsHeader title="Memory" description="What Chatty remembers about you from past chats.">
 	{#snippet actions()}
 		<Button variant="outline" href={resolve('/memory')}>
 			Browse memory <ArrowRightIcon class="size-4" />
@@ -84,10 +81,19 @@
 	{/snippet}
 </SettingsHeader>
 
-<SettingsSection title="Extraction" description="Turns past chats into memory concepts.">
+<SettingsSection title="Your memory">
+	{#if data.privateData.enabled}
+		<SettingsRow
+			label="Strict memory privacy"
+			for="pref-strict-memory"
+			description="Models that can't process private data get nothing from memory or past chats (learned preferences included), not even a count of hidden items."
+		>
+			<Switch id="pref-strict-memory" checked={strict} onCheckedChange={setStrict} />
+		</SettingsRow>
+	{/if}
 	<SettingsRow
-		label="Extract memory"
-		description="Runs automatically after every 5th new chat and distills recent conversations into memory concepts. Run it now to catch up right away."
+		label="Learn from recent chats"
+		description="Runs automatically after every fifth new chat. Run it now to catch up."
 		stack
 	>
 		<Button variant="outline" class="w-full sm:w-auto" disabled={extractBusy} onclick={extractNow}>
@@ -99,12 +105,9 @@
 			{/if}
 		</Button>
 	</SettingsRow>
-</SettingsSection>
-
-<SettingsSection title="Export" description="Download memory as a zip of Markdown files.">
 	<SettingsRow
-		label="Export memory"
-		description="All your memory concepts, private ones included, in their folders."
+		label="Export your memory"
+		description="A zip of Markdown files in their folders, private ones included."
 		stack
 	>
 		<Button
@@ -118,10 +121,13 @@
 			Export
 		</Button>
 	</SettingsRow>
-	{#if isAdmin}
+</SettingsSection>
+
+{#if isAdmin}
+	<SettingsSection title="For everyone on this Chatty" description="Only admins see this.">
 		<SettingsRow
 			label="Export shared memory"
-			description="Memory shared by everyone on this server."
+			description="The memory everyone on this server can use, as a zip of Markdown files."
 			stack
 		>
 			<Button
@@ -132,28 +138,11 @@
 				data-sveltekit-reload
 			>
 				<DownloadIcon class="size-4" />
-				Export shared
+				Export
 			</Button>
 		</SettingsRow>
-	{/if}
-</SettingsSection>
-
-{#if data.privateData.enabled}
-	<SettingsSection title="Privacy">
 		<SettingsRow
-			label="Strict memory privacy"
-			for="pref-strict-memory"
-			description="Models that can't process private data get nothing from memory or past chats (learned preferences included), not even a count of hidden items."
-		>
-			<Switch id="pref-strict-memory" checked={strict} onCheckedChange={setStrict} />
-		</SettingsRow>
-	</SettingsSection>
-{/if}
-
-{#if isAdmin}
-	<SettingsSection title="Search index">
-		<SettingsRow
-			label="Full-text index"
+			label="Search index"
 			description="Lets the assistant search memory by keyword. Rebuild it after changing memory files outside the app."
 			stack
 		>

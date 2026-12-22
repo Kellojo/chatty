@@ -53,7 +53,7 @@
 			{/if}
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="min-w-40">
+	<DropdownMenu.Content align="end" class="w-max min-w-40">
 		{#each items as item, i (i)}
 			{#if item === 'separator'}
 				<DropdownMenu.Separator />

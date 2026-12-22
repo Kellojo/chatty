@@ -129,8 +129,8 @@ bearer_token_env_var = "CHATTY_API_KEY"`
 
 <ol class="flex flex-col">
 	<GuideStep n={1} title="Choose how the client signs in">
-		<div class="grid gap-2 sm:grid-cols-2">
-			<div class="flex flex-col gap-1 rounded-xl border border-border/60 p-3">
+		<div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+			<div class="flex flex-col gap-1">
 				<span class="flex items-center gap-2 text-sm font-medium">
 					<LogInIcon class="size-4 text-muted-foreground" aria-hidden="true" />Sign in with OAuth
 				</span>
@@ -139,7 +139,7 @@ bearer_token_env_var = "CHATTY_API_KEY"`
 					you approve them and pick their tools. Each approval shows up as a key.
 				</p>
 			</div>
-			<div class="flex flex-col gap-1 rounded-xl border border-border/60 p-3">
+			<div class="flex flex-col gap-1">
 				<span class="flex items-center gap-2 text-sm font-medium">
 					<KeyRoundIcon class="size-4 text-muted-foreground" aria-hidden="true" />Use an API key
 				</span>

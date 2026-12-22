@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
@@ -19,6 +20,7 @@
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import RowMenu from '$lib/components/app/settings/RowMenu.svelte';
+	import EmptyState from '$lib/components/app/EmptyState.svelte';
 	import ModelSelect from '$lib/components/app/ModelSelect.svelte';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
 	import { resolveBrand, resolveModelBrand } from '$lib/provider-brand.js';
@@ -34,6 +36,7 @@
 	let editingId = $state<string | null>(null);
 	let formName = $state('');
 	let formTargets = $state<TargetRow[]>([]);
+	let formTrustedOnly = $state(false);
 	let formBusy = $state(false);
 
 	let deleteId = $state<string | null>(null);
@@ -50,10 +53,15 @@
 		const provider = providersById.get(target.providerId);
 		return {
 			name: model?.displayName ?? target.modelId,
+			missing: !model,
 			provider: provider?.name ?? target.providerId,
 			brand: resolveModelBrand(model ?? target, provider)
 		};
 	}
+
+	/** "Trusted only" passes over targets whose provider may not process private data. */
+	const isSkipped = (mapping: Mapping, target: TargetRow) =>
+		mapping.trustedOnly && !providersById.get(target.providerId)?.allowPrivate;
 
 	/** Only a name that names a vendor gets its logo; targets are listed in the row itself. */
 	function mappingBrand(mapping: Mapping) {
@@ -87,6 +95,7 @@
 		editingId = null;
 		formName = '';
 		formTargets = [{ providerId: '', modelId: '' }];
+		formTrustedOnly = false;
 		dialogOpen = true;
 	}
 
@@ -94,6 +103,7 @@
 		editingId = mapping.id;
 		formName = mapping.name;
 		formTargets = mapping.targets.map((t) => ({ ...t }));
+		formTrustedOnly = mapping.trustedOnly;
 		dialogOpen = true;
 	}
 
@@ -129,13 +139,14 @@
 			toast.error('Add at least one target with a provider and model');
 			return;
 		}
+		const body = { name, targets, trustedOnly: formTrustedOnly };
 		formBusy = true;
 		try {
 			if (editingId) {
-				await api(`/api/model-mappings/${editingId}`, 'PATCH', { name, targets });
+				await api(`/api/model-mappings/${editingId}`, 'PATCH', body);
 				toast.success(`Mapping "${name}" updated`);
 			} else {
-				await api('/api/model-mappings', 'POST', { name, targets });
+				await api('/api/model-mappings', 'POST', body);
 				toast.success(`Mapping "${name}" created`);
 			}
 			dialogOpen = false;
@@ -191,9 +202,12 @@
 
 <SettingsHeader title="Mappings">
 	{#snippet description()}
-		Named aliases that try their target models in order until one answers. Pick them like any model
-		in chats and Defaults, or pass the name in the
-		<code class="rounded bg-muted px-1 py-0.5 text-xs">model</code> field of the API.
+		Stable names for a list of models, tried in order until one answers. Use them in chats,
+		<a
+			class="underline underline-offset-4 hover:text-foreground"
+			href={resolve('/settings/defaults')}>Defaults</a
+		>
+		and the API's <code class="rounded bg-muted px-1 py-0.5 text-xs">model</code> field.
 	{/snippet}
 	{#snippet actions()}
 		<!-- The empty state below has its own button; one is enough. -->
@@ -207,27 +221,28 @@
 
 <SettingsSection flush>
 	{#if data.mappings.length === 0}
-		<div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
-			<div
-				class="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
+		{#if data.models.length === 0}
+			<EmptyState
+				icon={RouteIcon}
+				title="No mappings yet"
+				description="Mappings point at models. Connect a provider and sync its models first."
 			>
-				<RouteIcon class="size-5" />
-			</div>
-			<div class="flex max-w-sm flex-col gap-1">
-				<p class="text-sm font-medium">No mappings yet</p>
-				<p class="text-sm text-muted-foreground">
-					Add one to expose a stable name like <code class="text-xs">fast</code> with fallback models
-					behind it.
-				</p>
-			</div>
-			<Button size="sm" onclick={openAdd} disabled={data.models.length === 0}>
-				<PlusIcon class="size-4" />Add mapping
-			</Button>
-		</div>
+				<Button size="sm" href={resolve('/settings/providers')}>Go to providers</Button>
+			</EmptyState>
+		{:else}
+			<EmptyState
+				icon={RouteIcon}
+				title="No mappings yet"
+				description="Add a name like “fast” with a first choice and fallback models behind it."
+			>
+				<Button size="sm" onclick={openAdd}><PlusIcon class="size-4" />Add mapping</Button>
+			</EmptyState>
+		{/if}
 	{:else}
 		<ul class="divide-y divide-border/60" aria-label="Model mappings">
 			{#each data.mappings as mapping (mapping.id)}
 				{@const brand = mappingBrand(mapping)}
+				{@const skippedCount = mapping.targets.filter((t) => isSkipped(mapping, t)).length}
 				<SettingsListItem
 					title={mapping.name}
 					muted={!mapping.enabled}
@@ -241,15 +256,13 @@
 						{/if}
 					{/snippet}
 					<ol
-						class="mt-1 flex flex-wrap items-center gap-1.5 text-xs"
+						class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs"
 						aria-label="Targets in order"
 					>
 						{#each mapping.targets as target, i (i)}
 							{@const t = describeTarget(target)}
-							{@const skipped =
-								mapping.trustedOnly && !providersById.get(target.providerId)?.allowPrivate}
+							{@const skipped = isSkipped(mapping, target)}
 							<li class={['flex max-w-full min-w-0 items-center gap-1.5', skipped && 'opacity-50']}>
-								{#if i > 0}<span class="text-muted-foreground" aria-hidden="true">→</span>{/if}
 								<span
 									class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 whitespace-nowrap"
 									class:line-through={skipped}
@@ -258,10 +271,20 @@
 										: `${t.provider} / ${target.modelId}`}
 								>
 									{#if t.brand}<ProviderIcon brand={t.brand} class="size-3 shrink-0" />{/if}
-									<span class="truncate">{t.name}</span>
-									<!-- Phones: the brand icon names the provider; the model id gets the room. -->
-									<span class="shrink-0 text-muted-foreground max-sm:hidden">{t.provider}</span>
+									<!-- Phones: a provider that doesn't fit goes under the model instead of clipping it. -->
+									<span class="flex min-w-0 gap-x-1.5 max-sm:flex-wrap">
+										<span class="truncate">{t.name}</span>
+										<span class="truncate text-muted-foreground">{t.provider}</span>
+									</span>
+									{#if t.missing}<span class="shrink-0 text-amber-700 dark:text-amber-400"
+											>unavailable</span
+										>{/if}
 								</span>
+								<!-- Ends a line rather than starting the next one when the chips wrap. -->
+								{#if i < mapping.targets.length - 1}<span
+										class="text-muted-foreground"
+										aria-hidden="true">→</span
+									>{/if}
 							</li>
 						{/each}
 					</ol>
@@ -271,7 +294,9 @@
 								class="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400"
 								title="Only routes to providers trusted with private data"
 							>
-								<ShieldCheckIcon class="size-3.5" aria-hidden="true" />Trusted only
+								<ShieldCheckIcon class="size-3.5" aria-hidden="true" />Trusted only{skippedCount > 0
+									? ` · skips ${skippedCount}`
+									: ''}
 							</span>
 						{/if}
 					{/snippet}
@@ -320,71 +345,118 @@
 					? `Edit ${data.mappings.find((m) => m.id === editingId)?.name ?? 'mapping'}`
 					: 'Add mapping'}</Dialog.Title
 			>
-			<Dialog.Description>
-				A named alias with ordered fallback targets, tried in order until one answers.
-			</Dialog.Description>
+			<Dialog.Description>Fallbacks run from top to bottom.</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={submitForm} class="flex flex-col gap-4">
 			<div class="flex flex-col gap-2">
 				<Label for="mapping-name">Name</Label>
-				<Input id="mapping-name" bind:value={formName} required placeholder="fast" />
+				<Input id="mapping-name" bind:value={formName} required placeholder="e.g. fast" />
 			</div>
-			<div class="flex flex-col gap-2">
-				<Label>Targets (tried in order)</Label>
-				{#each formTargets as target, i (i)}
-					<div class="flex items-center gap-2">
-						<ModelSelect
-							groups={modelGroups}
-							value={target.providerId && target.modelId
-								? `${target.providerId}/${target.modelId}`
-								: ''}
-							onselect={(v) => setTargetModelRef(i, v)}
-							placeholder="Select model"
-							class="w-full min-w-0"
-						/>
-						<Button
-							variant="outline"
-							size="icon-sm"
-							onclick={() => moveTarget(i, -1)}
-							disabled={i === 0}
-							title="Move up"
-							aria-label="Move target {i + 1} up"
-						>
-							<ArrowUpIcon class="size-4" />
-						</Button>
-						<Button
-							variant="outline"
-							size="icon-sm"
-							onclick={() => moveTarget(i, 1)}
-							disabled={i === formTargets.length - 1}
-							title="Move down"
-							aria-label="Move target {i + 1} down"
-						>
-							<ArrowDownIcon class="size-4" />
-						</Button>
-						<Button
-							variant="outline"
-							size="icon-sm"
-							onclick={() => removeTarget(i)}
-							disabled={formTargets.length <= 1}
-							title="Remove target"
-							aria-label="Remove target {i + 1}"
-						>
-							<XIcon class="size-4" />
-						</Button>
-					</div>
-				{/each}
-				<div>
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={addTarget}
-						disabled={formTargets.length >= 10}
-					>
-						<PlusIcon class="size-4" />
-						Add target
-					</Button>
+			<div class="flex flex-col gap-2" role="group" aria-labelledby="mapping-targets">
+				<Label id="mapping-targets">Models, in order</Label>
+				<ol class="flex flex-col gap-2">
+					{#each formTargets as target, i (i)}
+						<li class="flex items-center gap-2">
+							<span class="w-4 shrink-0 text-center text-xs text-muted-foreground tabular-nums"
+								>{i + 1}</span
+							>
+							<ModelSelect
+								groups={modelGroups}
+								value={target.providerId && target.modelId
+									? `${target.providerId}/${target.modelId}`
+									: ''}
+								onselect={(v) => setTargetModelRef(i, v)}
+								placeholder="Select model"
+								class="w-full min-w-0 flex-1"
+							/>
+							<!-- A single target has nothing to reorder and can't be removed. -->
+							{#if formTargets.length > 1}
+								<div class="flex shrink-0 max-sm:hidden">
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										onclick={() => moveTarget(i, -1)}
+										disabled={i === 0}
+										title="Move up"
+										aria-label="Move target {i + 1} up"
+									>
+										<ArrowUpIcon class="size-4" />
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										onclick={() => moveTarget(i, 1)}
+										disabled={i === formTargets.length - 1}
+										title="Move down"
+										aria-label="Move target {i + 1} down"
+									>
+										<ArrowDownIcon class="size-4" />
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										onclick={() => removeTarget(i)}
+										title="Remove target"
+										aria-label="Remove target {i + 1}"
+									>
+										<XIcon class="size-4" />
+									</Button>
+								</div>
+								<!-- Phones: one menu, so the model name keeps its room. -->
+								<div class="shrink-0 sm:hidden">
+									<RowMenu
+										label="Actions for target {i + 1}"
+										items={[
+											{
+												label: 'Move up',
+												icon: ArrowUpIcon,
+												disabled: i === 0,
+												onSelect: () => moveTarget(i, -1)
+											},
+											{
+												label: 'Move down',
+												icon: ArrowDownIcon,
+												disabled: i === formTargets.length - 1,
+												onSelect: () => moveTarget(i, 1)
+											},
+											'separator',
+											{
+												label: 'Remove',
+												icon: XIcon,
+												destructive: true,
+												onSelect: () => removeTarget(i)
+											}
+										]}
+									/>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+				<Button
+					variant="ghost"
+					size="sm"
+					class="ml-6 self-start"
+					onclick={addTarget}
+					disabled={formTargets.length >= 10}
+				>
+					<PlusIcon class="size-4" />
+					Add fallback model
+				</Button>
+			</div>
+			<div class="flex items-start justify-between gap-4 border-t border-border/60 pt-4">
+				<div class="flex flex-col gap-1">
+					<Label for="mapping-trusted-only">Trusted providers only</Label>
+					<p id="mapping-trusted-only-hint" class="text-xs text-pretty text-muted-foreground">
+						Skip models whose provider may not process private data.
+					</p>
 				</div>
+				<Switch
+					id="mapping-trusted-only"
+					bind:checked={formTrustedOnly}
+					aria-describedby="mapping-trusted-only-hint"
+					class="mt-0.5"
+				/>
 			</div>
 			<Dialog.Footer>
 				<Dialog.Close>

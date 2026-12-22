@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import SquareTerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import ProviderIcon from '$lib/components/app/ProviderIcon.svelte';
@@ -98,6 +99,9 @@
 {#snippet code(text: string)}<code class="rounded bg-muted px-1 py-0.5 text-xs">{text}</code
 	>{/snippet}
 
+{#snippet audioFallback()}Mappings fall back as they do for chat when a provider is down or busy,
+	but not when it rejects the request itself (an unknown voice, for example).{/snippet}
+
 <ol class="flex flex-col">
 	<GuideStep n={1} title="Get a key">
 		<ScopeKeys scope="llm:invoke" {keys} {onCreateKey} {onEditKey} />
@@ -153,54 +157,66 @@
 			</Tabs.Content>
 		</Tabs.Root>
 	</GuideStep>
-	<GuideStep n={4} title="Optional: classify and route with decisions">
+	<GuideStep n={4} title="Optional: decisions, speech and transcription" last>
 		<p class="text-sm text-muted-foreground">
-			Answer predicate, choice and score questions about an input in one call. Needs a model with
-			the {@render code('decisions')} capability, set in
-			{#if isAdmin}
-				<a
-					class="underline underline-offset-4 hover:text-foreground"
-					href={resolve('/settings/defaults')}>Defaults</a
-				>.
-			{:else}
-				Defaults by an admin.
-			{/if}
+			The same key works with these endpoints. Each needs a model with the matching capability.
 		</p>
-		<CodeBlock code={decisionsSnippet} label="curl" />
-	</GuideStep>
-	<GuideStep n={5} title="Optional: speech to text and text to speech" last>
-		<p class="text-sm text-muted-foreground">
-			The same key works with OpenAI's audio endpoints. Use a model with the
-			{@render code('Speech to text')} or {@render code('Text to speech')} capability; mappings fall back
-			as they do for chat when a provider is down or busy, but not when it rejects the request itself
-			(an unknown voice, for example).
-		</p>
-		<Tabs.Root value="transcribe" class="gap-3">
-			<Tabs.List>
-				<Tabs.Trigger value="transcribe">Transcribe</Tabs.Trigger>
-				<Tabs.Trigger value="speech">Speak</Tabs.Trigger>
-			</Tabs.List>
-			<Tabs.Content value="transcribe" class="flex flex-col gap-3">
-				<p class="text-sm text-muted-foreground">
-					Upload audio and get its text back. {@render code('language')},
-					{@render code('prompt')} and {@render code('response_format')} are passed through.
-				</p>
-				<CodeBlock code={transcribeSnippet} label="curl" />
-			</Tabs.Content>
-			<Tabs.Content value="speech" class="flex flex-col gap-3">
-				<p class="text-sm text-muted-foreground">
-					Send up to 4,096 characters and get audio back. {@render code('voice')} defaults to the one
-					set in Defaults, or the model's own default when it doesn't offer that one;
-					{@render code('response_format')}, {@render code('speed')} and
-					{@render code('instructions')} are passed through.
-				</p>
-				<CodeBlock code={speechSnippet} label="curl" />
-				<p class="text-sm text-muted-foreground">
-					List a model's voices. The list is empty when its provider doesn't publish them; any name
-					the provider knows still works.
-				</p>
-				<CodeBlock code={voicesSnippet} label="curl" />
-			</Tabs.Content>
-		</Tabs.Root>
+		<details class="group min-w-0">
+			<summary
+				class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm text-foreground/80 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
+			>
+				<ChevronRightIcon class="size-4 shrink-0 transition-transform group-open:rotate-90" />
+				Show the endpoints
+			</summary>
+			<Tabs.Root value="decisions" class="mt-3 gap-3">
+				<Tabs.List>
+					<Tabs.Trigger value="decisions">Decide</Tabs.Trigger>
+					<Tabs.Trigger value="transcribe">Transcribe</Tabs.Trigger>
+					<Tabs.Trigger value="speech">Speak</Tabs.Trigger>
+				</Tabs.List>
+				<Tabs.Content value="decisions" class="flex flex-col gap-3">
+					<p class="text-sm text-muted-foreground">
+						Answer predicate, choice and score questions about an input in one call. Needs a model
+						with the {@render code('decisions')} capability, set in
+						{#if isAdmin}
+							<a
+								class="underline underline-offset-4 hover:text-foreground"
+								href={resolve('/settings/defaults')}>Defaults</a
+							>.
+						{:else}
+							Defaults by an admin.
+						{/if}
+					</p>
+					<CodeBlock code={decisionsSnippet} label="curl" />
+				</Tabs.Content>
+				<Tabs.Content value="transcribe" class="flex flex-col gap-3">
+					<p class="text-sm text-muted-foreground">
+						Upload audio and get its text back. {@render code('language')},
+						{@render code('prompt')} and {@render code('response_format')} are passed through.
+					</p>
+					<CodeBlock code={transcribeSnippet} label="curl" />
+					<p class="text-sm text-muted-foreground">
+						Needs the {@render code('Speech to text')} capability. {@render audioFallback()}
+					</p>
+				</Tabs.Content>
+				<Tabs.Content value="speech" class="flex flex-col gap-3">
+					<p class="text-sm text-muted-foreground">
+						Send up to 4,096 characters and get audio back. {@render code('voice')} defaults to the one
+						set in Defaults, or the model's own default when it doesn't offer that one;
+						{@render code('response_format')}, {@render code('speed')} and
+						{@render code('instructions')} are passed through.
+					</p>
+					<CodeBlock code={speechSnippet} label="curl" />
+					<p class="text-sm text-muted-foreground">
+						List a model's voices. The list is empty when its provider doesn't publish them; any
+						name the provider knows still works.
+					</p>
+					<CodeBlock code={voicesSnippet} label="curl" />
+					<p class="text-sm text-muted-foreground">
+						Needs the {@render code('Text to speech')} capability. {@render audioFallback()}
+					</p>
+				</Tabs.Content>
+			</Tabs.Root>
+		</details>
 	</GuideStep>
 </ol>

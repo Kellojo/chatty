@@ -3,6 +3,7 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import SettingsRow from './SettingsRow.svelte';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import {
 		bestThreshold,
@@ -65,22 +66,18 @@
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 </script>
 
-<div class="flex items-center justify-between gap-4 py-1">
-	<div class="flex min-w-0 flex-col gap-0.5">
-		<p class="text-sm font-medium">Test the check</p>
-		<p class="text-sm text-muted-foreground">
-			Runs {PRIVACY_TEST_CASES.length} made-up messages, half of them private and half close calls, through
-			{model ?? 'the Decisions model'} and shows what it catches and misses.
-		</p>
-	</div>
-	<Button variant="outline" size="sm" class="shrink-0" disabled={busy} onclick={run}>
+<SettingsRow
+	label="Test the check"
+	description={`Runs ${PRIVACY_TEST_CASES.length} made-up messages, half of them private, and shows what it catches and misses.`}
+>
+	<Button variant="outline" size="sm" disabled={busy} onclick={run}>
 		{#if busy}<Loader2Icon
 				class="animate-spin motion-reduce:animate-none"
 				aria-hidden="true"
 			/>{/if}
 		Run test
 	</Button>
-</div>
+</SettingsRow>
 
 <Dialog.Root bind:open>
 	<Dialog.Content
@@ -109,7 +106,7 @@
 					class="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
 					aria-hidden="true"
 				/>
-				Checking {PRIVACY_TEST_CASES.length} messages…
+				Checking {PRIVACY_TEST_CASES.length} messages… This can take a minute.
 			</div>
 		{:else if failure && !report}
 			<p
@@ -120,16 +117,19 @@
 				<span>{failure}</span>
 			</p>
 		{:else if report}
-			<div class="grid shrink-0 grid-cols-3 gap-2" data-testid="privacy-test-summary">
-				{#each [{ label: 'Private messages caught', value: `${summary.caught}/${summary.caught + summary.missed}`, hint: `${pct(summary.recall)} of private ones` }, { label: 'False alarms', value: `${summary.falseAlarms}/${summary.falseAlarms + summary.passed}`, hint: `${pct(summary.precision)} of flags were right` }, { label: 'Overall score', value: pct(summary.f1), hint: byLang
+			<div class="grid shrink-0 gap-2 sm:grid-cols-3" data-testid="privacy-test-summary">
+				{#each [{ label: 'Private messages caught', value: `${summary.caught}/${summary.caught + summary.missed}`, hint: `${pct(summary.recall)} of private ones` }, { label: 'False alarms', value: `${summary.falseAlarms}/${summary.falseAlarms + summary.passed}`, hint: 'harmless messages flagged', title: `${pct(summary.precision)} of all flags were right.` }, { label: 'Overall score', value: pct(summary.f1), hint: byLang
 							.map((l) => `${l.lang.toUpperCase()} ${l.right}/${l.total}`)
 							.join(' · '), title: 'Balances catching private messages against false alarms (F1). High only when both are good.' }] as tile (tile.label)}
 					<div
-						class="flex flex-col gap-0.5 rounded-xl border bg-muted/30 px-3 py-2"
+						class="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 rounded-xl border bg-muted/30 px-3 py-2 sm:flex sm:flex-col"
 						title={'title' in tile ? tile.title : undefined}
 					>
 						<span class="text-xs text-muted-foreground">{tile.label}</span>
-						<span class="text-lg font-semibold tabular-nums">{tile.value}</span>
+						<span
+							class="text-lg font-semibold tabular-nums max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:self-center"
+							>{tile.value}</span
+						>
 						<span class="text-xs text-muted-foreground tabular-nums">{tile.hint}</span>
 					</div>
 				{/each}
@@ -152,7 +152,7 @@
 				<p class="text-muted-foreground">
 					The check uses {report.threshold}; moving this only previews other values.
 					{#if best && Math.abs(best.threshold - threshold) > 0.005}
-						Best on these messages:
+						<br />Best on these messages:
 						<button
 							type="button"
 							class="font-medium text-foreground underline decoration-current/40 underline-offset-2 hover:decoration-current"
@@ -168,7 +168,7 @@
 				</p>
 			</div>
 
-			<div class="flex shrink-0 gap-1.5" role="group" aria-label="Show">
+			<div class="grid shrink-0 grid-cols-3 gap-1.5 sm:flex" role="group" aria-label="Show">
 				{#each [{ id: 'wrong', label: `Wrong (${results.filter(wrong).length})` }, { id: 'private', label: `Private (${results.filter((r) => r.private).length})` }, { id: 'harmless', label: `Harmless (${results.filter((r) => !r.private).length})` }] as const as tab (tab.id)}
 					<Button
 						variant={filter === tab.id ? 'secondary' : 'ghost'}

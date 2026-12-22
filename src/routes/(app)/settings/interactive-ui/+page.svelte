@@ -6,13 +6,10 @@
 
 <svelte:head><title>Interactive UI · Settings · Chatty</title></svelte:head>
 
-<SettingsHeader title="Interactive UI">
-	{#snippet description()}
-		Everything the assistant can put in a reply, rendered live from sample programs. Ask for any of
-		it by name in a chat (“show it as a Kanban”, “make me a quiz”). Buttons here don’t send
-		anything.
-	{/snippet}
-</SettingsHeader>
+<SettingsHeader
+	title="Interactive UI"
+	description="What the assistant can show in a reply, and the sites it can load images from."
+/>
 
 <TrustedImageHostsSection />
 

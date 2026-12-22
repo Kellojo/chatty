@@ -19,7 +19,7 @@
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import RowMenu, { type RowMenuItem } from '$lib/components/app/settings/RowMenu.svelte';
 	import UserAvatar from '$lib/components/app/UserAvatar.svelte';
-	import { formatDateTime } from '$lib/datetime.js';
+	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
 	import type { AdminUser, UserRole } from '$lib/types.js';
 	import type { PageData } from './$types';
 
@@ -85,12 +85,20 @@
 		return items;
 	}
 
-	function metaLine(user: AdminUser): string {
-		const methods = user.signInMethods.map((m) => methodLabels[m] ?? m).join(', ');
-		const active = user.lastActiveAt
-			? `Last active ${formatDateTime(user.lastActiveAt, data.timeFormat)}`
-			: 'Never signed in';
-		return [user.email, methods, active].filter(Boolean).join(' · ');
+	/** The sign-in method only tells rows apart when the list has more than one. */
+	const showMethods = $derived(new Set(data.users.flatMap((user) => user.signInMethods)).size > 1);
+
+	/** The row's activity, e.g. "Active 5m ago" or "SSO · Active 5m ago". */
+	const activityLine = (user: AdminUser) =>
+		activity(user, showMethods, (at) => `Active ${formatTimeAgo(at)}`);
+	/** The same with the sign-in method and the exact time. */
+	const activityDetail = (user: AdminUser) =>
+		activity(user, true, (at) => `Last active ${formatDateTime(at, data.timeFormat)}`);
+
+	function activity(user: AdminUser, methods: boolean, lastActive: (at: number) => string) {
+		const active = user.lastActiveAt ? lastActive(user.lastActiveAt) : 'Never signed in';
+		const signIn = methods ? user.signInMethods.map((m) => methodLabels[m] ?? m).join(', ') : '';
+		return [signIn, active].filter(Boolean).join(' · ');
 	}
 
 	async function changeRole(user: AdminUser, role: UserRole) {
@@ -247,7 +255,13 @@
 
 <svelte:head><title>Users · Settings · Chatty</title></svelte:head>
 
-<SettingsHeader title="Users" description="Everyone with an account on this Chatty instance.">
+<SettingsHeader title="Users">
+	{#snippet description()}
+		{data.users.length}
+		{data.users.length === 1 ? 'account' : 'accounts'}, {adminCount}
+		{adminCount === 1 ? 'admin' : 'admins'}.
+		{#if !data.passwordLogin}New people get an account when they first sign in with SSO.{/if}
+	{/snippet}
 	{#snippet actions()}
 		{#if data.passwordLogin}
 			<Button onclick={openAdd}><PlusIcon class="size-4" />Add user</Button>
@@ -255,11 +269,7 @@
 	{/snippet}
 </SettingsHeader>
 
-<SettingsSection
-	title="Accounts"
-	description={`${data.users.length} ${data.users.length === 1 ? 'user' : 'users'}, ${adminCount} ${adminCount === 1 ? 'admin' : 'admins'}. Admins can manage models, providers, MCP servers and users.`}
-	flush
->
+<SettingsSection flush>
 	<ul class="divide-y divide-border/60" aria-label="Users">
 		{#each data.users as user (user.id)}
 			<SettingsListItem title={user.name} onclick={() => openEdit(user)}>
@@ -275,15 +285,25 @@
 					{/if}
 				{/snippet}
 				{#snippet meta()}
-					<span title={user.email}>{metaLine(user)}</span>
+					<span class="max-sm:break-all" title={user.email}>{user.email}</span>
 				{/snippet}
+				<span class="text-xs text-muted-foreground sm:hidden">{activityLine(user)}</span>
 				{#snippet trailing()}
+					<span class="text-xs text-muted-foreground max-sm:hidden" title={activityDetail(user)}
+						>{activityLine(user)}</span
+					>
 					<RowMenu label="Actions for {user.name}" items={menuItems(user)} />
 				{/snippet}
 			</SettingsListItem>
 		{/each}
 	</ul>
 </SettingsSection>
+
+{#snippet roleHint()}
+	<p class="text-xs text-muted-foreground">
+		Admins also manage models, providers, services and users.
+	</p>
+{/snippet}
 
 <Dialog.Root bind:open={addOpen}>
 	<Dialog.Content>
@@ -323,6 +343,7 @@
 						<Select.Item value="admin">Admin</Select.Item>
 					</Select.Content>
 				</Select.Root>
+				{@render roleHint()}
 			</div>
 			<Dialog.Footer>
 				<Dialog.Close>
@@ -340,7 +361,12 @@
 	<Dialog.Content>
 		<Dialog.Header>
 			<Dialog.Title>Edit {editTarget?.name ?? 'user'}</Dialog.Title>
-			<Dialog.Description>{editTarget?.email}</Dialog.Description>
+			<Dialog.Description>
+				<span class="wrap-anywhere text-foreground">{editTarget?.email}</span>
+				{#if editTarget}
+					<span class="block">{activityDetail(editTarget)}</span>
+				{/if}
+			</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={submitEdit} class="flex flex-col gap-4">
 			<div class="flex flex-col gap-2">
@@ -370,6 +396,8 @@
 					<p class="text-xs text-muted-foreground">You can't change your own role.</p>
 				{:else if editTarget && isLastAdmin(editTarget)}
 					<p class="text-xs text-muted-foreground">The only admin can't be demoted.</p>
+				{:else}
+					{@render roleHint()}
 				{/if}
 			</div>
 			<Dialog.Footer>

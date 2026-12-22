@@ -1,9 +1,11 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
 	import BanIcon from '@lucide/svelte/icons/ban';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BrainIcon from '@lucide/svelte/icons/brain';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FolderLockIcon from '@lucide/svelte/icons/folder-lock';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
@@ -32,16 +34,16 @@
 		class?: string;
 	} = $props();
 
-	const sources = [
-		{ icon: MessageSquareIcon, label: 'Locked chats', title: undefined },
-		{ icon: BrainIcon, label: 'Private memory notes', title: undefined },
-		{ icon: FolderLockIcon, label: 'Private documents', title: 'Files under documents/private' },
-		{ icon: BotIcon, label: 'Private agents', title: undefined }
+	const sources: { icon: Component; label: string; hint?: string }[] = [
+		{ icon: MessageSquareIcon, label: 'Locked chats' },
+		{ icon: BrainIcon, label: 'Private memory notes' },
+		{ icon: FolderLockIcon, label: 'Private documents', hint: 'Files in documents/private' },
+		{ icon: BotIcon, label: 'Private agents' }
 	];
 
 	const ways = $derived([
 		{ icon: LockIcon, text: 'You mark it private' },
-		{ icon: MessageSquareIcon, text: 'A chat reads something private' },
+		{ icon: EyeIcon, text: 'A chat reads something private' },
 		...(chatDetection
 			? [{ icon: MessageSquareLockIcon, text: 'A message or reply looks private' }]
 			: []),
@@ -79,10 +81,7 @@
 <figure
 	role="group"
 	aria-labelledby="private-diagram-summary"
-	class={cn(
-		'flex flex-col gap-4 rounded-2xl border border-border/60 bg-muted/40 p-4 text-sm',
-		className
-	)}
+	class={cn('flex flex-col gap-4 text-sm', className)}
 >
 	<p id="private-diagram-summary" class="sr-only">
 		Private chats, notes, documents and agents only go to trusted models. Other models never see
@@ -94,10 +93,10 @@
 		class="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.2fr)] md:grid-rows-[auto_auto] md:items-center md:gap-x-0 md:gap-y-3"
 	>
 		<section
-			class="flex flex-col gap-2.5 rounded-xl border bg-background p-3 md:row-span-2 md:self-stretch"
+			class="flex flex-col gap-2.5 rounded-xl border bg-muted/40 p-3 md:row-span-2 md:self-stretch"
 		>
 			<h4 class="font-semibold">What can be private</h4>
-			<ul class="flex flex-col gap-2">
+			<ul class="flex flex-1 flex-col justify-around gap-2">
 				{#each sources as source (source.label)}
 					{@const Icon = source.icon}
 					<li class="flex items-center gap-2.5">
@@ -106,7 +105,11 @@
 						>
 							<Icon class="size-4" aria-hidden="true" />
 						</span>
-						<span class="min-w-0" title={source.title}>{source.label}</span>
+						<span class="min-w-0"
+							>{source.label}{#if source.hint}<span class="block text-xs text-muted-foreground"
+									>{source.hint}</span
+								>{/if}</span
+						>
 					</li>
 				{/each}
 			</ul>
@@ -158,9 +161,7 @@
 	</div>
 
 	<!-- Tools are outside the fork: they aren't a destination the feature decides. -->
-	<p
-		class="flex items-start gap-2.5 rounded-xl border bg-background/60 px-3 py-2.5 text-xs text-foreground/80"
-	>
+	<p class="flex items-start gap-2.5 rounded-xl bg-muted/60 px-3 py-2.5 text-sm">
 		<WrenchIcon class="mt-px size-4 shrink-0" aria-hidden="true" />
 		<span>
 			<span class="font-semibold">Tools work as usual.</span>
@@ -170,7 +171,7 @@
 
 	<!-- How something ends up in the private card. -->
 	<figcaption class="flex flex-col gap-2 border-t pt-3">
-		<span class="text-xs font-semibold">Something becomes private when</span>
+		<span class="font-semibold">Something becomes private when</span>
 		<!-- Two rows for four ways, three once the chat check adds a fifth. -->
 		<ul
 			class={cn(
@@ -180,7 +181,7 @@
 		>
 			{#each ways as way (way.text)}
 				{@const Icon = way.icon}
-				<li class="flex items-center gap-2 text-[13px] text-foreground/80">
+				<li class="flex items-center gap-2 text-sm">
 					<Icon
 						class="size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
 						aria-hidden="true"

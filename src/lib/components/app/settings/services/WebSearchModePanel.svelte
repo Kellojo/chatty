@@ -61,7 +61,7 @@
 	empty?: string
 )}
 	<div class="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1.5">
-		<span class="w-24 shrink-0 text-muted-foreground">{label}</span>
+		<span class="w-24 shrink-0 text-muted-foreground max-sm:w-full">{label}</span>
 		{#if ids.length}
 			<ol class="flex flex-wrap items-center gap-1.5" aria-label={listLabel}>
 				{#each ids as id, i (id)}
@@ -109,7 +109,7 @@
 	<span class="font-medium text-foreground">Backup only</span> in a provider's settings.
 {/snippet}
 
-<div class="flex flex-col gap-3 border-t border-border/60 px-(--card-spacing) py-4">
+<div class="flex flex-col gap-3 border-t border-border/60 px-(--card-spacing) pt-5 pb-4">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
 			<span id="ws-mode-label" class="text-sm font-medium">How searches run</span>
@@ -118,8 +118,8 @@
 				{@render layer('fallback', fallbackSummary)}
 			</span>
 		</div>
-		<Tabs.Root value={info.mode} onValueChange={setMode}>
-			<Tabs.List aria-labelledby="ws-mode-label">
+		<Tabs.Root class="max-sm:w-full" value={info.mode} onValueChange={setMode}>
+			<Tabs.List class="max-sm:w-full" aria-labelledby="ws-mode-label">
 				<Tabs.Trigger value="combined" disabled={saving}>Combined</Tabs.Trigger>
 				<Tabs.Trigger value="fallback" disabled={saving}>Fallback</Tabs.Trigger>
 			</Tabs.List>

@@ -3,12 +3,12 @@
 	import { invalidateAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
+	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsRow from '$lib/components/app/settings/SettingsRow.svelte';
 	import AnimatedNumber from '$lib/components/app/AnimatedNumber.svelte';
-	import PushNotificationsSection from '$lib/components/app/settings/PushNotificationsSection.svelte';
+	import PushNotificationsRow from '$lib/components/app/settings/PushNotificationsRow.svelte';
 	import * as Select from '$lib/components/ui/select/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
 	import { devicePrefs, type DevicePrefs } from '$lib/notifications/prefs.svelte.js';
@@ -123,9 +123,9 @@
 		return pending[`${channel.id}:${key}`] ?? data.settings[channel.setting][key];
 	}
 
-	/** Scrolls to a device switch further down and focuses it. */
-	function showSwitch(id: string) {
-		const el = document.getElementById(id);
+	/** Scrolls to this device's push switch further down and focuses it. */
+	function showPushSwitch() {
+		const el = document.getElementById('pref-push');
 		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 		el?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
 		el?.focus({ preventScroll: true });
@@ -153,16 +153,9 @@
 		}
 	}
 
+	/** A test pop-up, with the sound when that is on, as a real alert would be. */
 	async function sendTest() {
 		if (prefs.sound) playTone(prefs.tone, prefs.volume);
-		if (!prefs.desktop || permission !== 'granted') {
-			toast.info(
-				prefs.sound
-					? 'Device notifications are off, so only the sound played.'
-					: 'Device notifications are off on this device.'
-			);
-			return;
-		}
 		try {
 			await showDesktopNotice(
 				{ title: 'Chatty', body: 'Notifications are working.', tag: 'test', url: '/' },
@@ -173,40 +166,57 @@
 		}
 	}
 
-	const canTest = $derived(prefs.sound || (prefs.desktop && permission === 'granted'));
-	const desktopBlocked = $derived(permission === 'unsupported' || permission === 'denied');
-	const desktopHint = $derived(
-		permission === 'unsupported'
-			? "This browser doesn't support notifications."
-			: permission === 'denied'
-				? 'Notifications are blocked for this site. Allow them in your browser or system settings, then come back.'
-				: "While Chatty is open in a tab, show a system notification when you're in another app or tab. For when Chatty is closed, turn on push above."
-	);
+	const popupsOn = $derived(prefs.desktop && permission === 'granted');
 </script>
 
 <svelte:head><title>Notifications · Settings · Chatty</title></svelte:head>
 
+<!-- Under the text on phones, beside the switch from sm up. -->
+{#snippet popupTest(className: string)}
+	{#if popupsOn}
+		<Button
+			variant="outline"
+			size="sm"
+			class={className}
+			aria-label="Test pop-up"
+			title="Show a test pop-up"
+			onclick={sendTest}>Test</Button
+		>
+	{/if}
+{/snippet}
+
 <SettingsHeader
 	title="Notifications"
-	description="How Chatty gets your attention when a reply lands or a task needs you. An open tab never alerts about the conversation it's showing."
+	description="How Chatty gets your attention when a reply lands or a task needs you. You're never alerted about a conversation you already have open."
 />
 
 <!-- Visible overflow so the column headers can stick while the rows scroll. -->
-<SettingsSection
-	title="Notify me about"
-	description="Applies to all your devices."
-	class="overflow-visible"
->
+<SettingsSection title="Notify me about" class="overflow-visible">
+	{#snippet description()}
+		For all your devices. Open tab covers Chatty while it's open, push when it's closed or you're
+		away.
+		{#if pushNowhere}
+			<span class="mt-1 block">
+				{#if pushUnavailable}
+					No device gets push yet, and this one can't. Turn it on in Chatty on your phone.
+				{:else}
+					No device gets push yet.
+					<button
+						type="button"
+						class="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50"
+						onclick={showPushSwitch}>Turn it on below</button
+					>
+				{/if}
+			</span>
+		{/if}
+	{/snippet}
 	<div
 		class="sticky top-0 z-10 -mt-3 -mb-2 flex justify-end gap-2 bg-card pt-3 pb-2 shadow-[0_1px_0] shadow-border/60"
 		aria-hidden="true"
 	>
 		{#each CHANNELS as channel (channel.id)}
-			<span
-				class={[
-					'relative left-1.5 w-14 text-center text-xs font-semibold',
-					channel.id === 'push' && pushNowhere ? 'text-muted-foreground' : 'text-foreground/80'
-				]}>{channel.label}</span
+			<span class="relative left-1.5 w-14 text-center text-xs font-semibold text-foreground/80"
+				>{channel.label}</span
 			>
 		{/each}
 	</div>
@@ -231,14 +241,9 @@
 			<!-- Pulled right so the centred Push switches line up with the switches below. -->
 			<div class="-mr-1.5 flex shrink-0 gap-2">
 				{#each CHANNELS as channel (channel.id)}
-					<div
-						class={[
-							'flex w-14 justify-center',
-							channel.id === 'push' && pushNowhere && 'opacity-60'
-						]}
-					>
+					<div class="flex w-14 justify-center">
 						<Switch
-							aria-label={channel.name}
+							aria-label={`${TRIGGER_COPY[key].label}, ${channel.label}`}
 							checked={triggerOn(channel, key)}
 							onCheckedChange={(checked) => setTrigger(channel, key, checked)}
 						/>
@@ -247,76 +252,56 @@
 			</div>
 		</div>
 	{/each}
-	<dl
-		class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 border-t border-border/60 pt-4 text-sm text-muted-foreground"
-	>
-		<dt class="font-medium text-foreground">Open tab</dt>
-		<dd>
-			A pop-up, sound or title flash while Chatty is open in a browser or app window.
-			{#if desktopBlocked}
-				Pop-ups can't show on this device (see below).
-			{:else if !prefs.desktop || permission !== 'granted'}
-				<button
-					type="button"
-					class="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50"
-					onclick={() => showSwitch('pref-desktop')}>Turn on pop-ups below</button
-				>
-			{/if}
-		</dd>
-		<dt class="font-medium text-foreground">Push</dt>
-		<dd>
-			Sent to your phone or computer while Chatty is closed or you've stepped away.
-			{#if pushReady && pushUnavailable}
-				{pushOnElsewhere
-					? "Push isn't available on this device (see below)."
-					: "No device gets push yet, and this one can't (see below). Turn it on in Chatty on your phone."}
-			{:else if pushReady && !pushOnHere}
-				{pushOnElsewhere ? 'Push is off on this device.' : 'No device gets push yet.'}
-				<button
-					type="button"
-					class="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50"
-					onclick={() => showSwitch('pref-push')}>Turn it on below</button
-				>
-			{/if}
-		</dd>
-	</dl>
 </SettingsSection>
 
-<PushNotificationsSection
-	bind:enabled={pushOnHere}
-	bind:ready={pushReady}
-	bind:unavailable={pushUnavailable}
-/>
-
-<SettingsSection title="On this device">
-	{#snippet description()}
-		Saved in this browser only.
-		{#if !canTest}
-			<!-- Touch screens never show the tooltip on the disabled button. -->
-			<span class="pointer-fine:hidden"
-				>Turn on device notifications or a sound to send a test.</span
-			>
-		{/if}
-	{/snippet}
-	{#snippet action()}
-		<span title={canTest ? undefined : 'Turn on device notifications or a sound first'}>
-			<Button variant="outline" size="sm" onclick={sendTest} disabled={!canTest}>
-				<BellRingIcon class="size-4" />
-				Test pop-up
-			</Button>
-		</span>
-	{/snippet}
-	<SettingsRow label="Pop-up notifications" for="pref-desktop">
+<SettingsSection title="On this device" description="Saved for this browser only.">
+	{#if permission === 'denied'}
+		<p
+			class="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
+			role="note"
+		>
+			<BellOffIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+			<span>
+				Notifications are blocked for this site, so push and pop-ups can't show. Allow them in your
+				browser or system settings, then come back.
+			</span>
+		</p>
+	{/if}
+	<PushNotificationsRow
+		bind:enabled={pushOnHere}
+		bind:ready={pushReady}
+		bind:unavailable={pushUnavailable}
+	/>
+	<SettingsRow label="Pop-ups" for="pref-desktop">
 		{#snippet description()}
-			<span class={desktopBlocked ? 'text-amber-700 dark:text-amber-400' : undefined}
-				>{desktopHint}</span
-			>
+			{#if permission === 'unsupported'}
+				<span class="text-amber-700 dark:text-amber-400"
+					>This browser doesn't support notifications.</span
+				>
+			{:else if permission === 'denied'}
+				Blocked for this site.
+			{:else}
+				A system notification while Chatty is open and you're in another app or tab.
+			{/if}
+			{@render popupTest('mt-2 flex sm:hidden')}
 		{/snippet}
+		{@render popupTest('max-sm:hidden')}
 		<Switch
 			id="pref-desktop"
-			checked={prefs.desktop && permission === 'granted'}
-			disabled={desktopBlocked}
+			checked={popupsOn}
+			disabled={permission === 'unsupported' || permission === 'denied'}
 			onCheckedChange={setDesktop}
+		/>
+	</SettingsRow>
+	<SettingsRow
+		label="Unread badges"
+		for="pref-badge"
+		description="Show the count in the tab title, a dot on the tab icon and a badge on the installed app."
+	>
+		<Switch
+			id="pref-badge"
+			checked={prefs.badge}
+			onCheckedChange={(checked) => update({ badge: checked })}
 		/>
 	</SettingsRow>
 	<!-- Phones have no visible tab title to flash. -->
@@ -333,20 +318,9 @@
 		/>
 	</SettingsRow>
 	<SettingsRow
-		label="Unread badges"
-		for="pref-badge"
-		description="Show the count in the tab title, a dot on the tab icon and a badge on the installed app."
-	>
-		<Switch
-			id="pref-badge"
-			checked={prefs.badge}
-			onCheckedChange={(checked) => update({ badge: checked })}
-		/>
-	</SettingsRow>
-	<SettingsRow
 		label="Play a sound"
 		for="pref-sound"
-		description="A short sound when something needs your attention. Off by default."
+		description="A short sound when something needs your attention."
 	>
 		<Switch
 			id="pref-sound"
@@ -359,7 +333,7 @@
 	</SettingsRow>
 
 	{#if prefs.sound}
-		<div class="flex flex-col gap-4 rounded-xl bg-muted/50 p-4">
+		<div class="flex flex-col gap-4 rounded-xl bg-muted/70 p-4">
 			<SettingsRow label="Tone" for="pref-tone" stack>
 				<Select.Root
 					type="single"
@@ -369,7 +343,10 @@
 						playTone(value as SoundTone, prefs.volume);
 					}}
 				>
-					<Select.Trigger id="pref-tone" class="w-full bg-background sm:w-48">
+					<Select.Trigger
+						id="pref-tone"
+						class="w-full min-w-0 flex-1 bg-background sm:w-36 sm:flex-none"
+					>
 						{SOUND_TONE_LABEL[prefs.tone]}
 					</Select.Trigger>
 					<Select.Content>
@@ -378,6 +355,13 @@
 						{/each}
 					</Select.Content>
 				</Select.Root>
+				<Button
+					variant="outline"
+					size="sm"
+					aria-label="Test sound"
+					title="Play the sound"
+					onclick={() => playTone(prefs.tone, prefs.volume)}>Test</Button
+				>
 			</SettingsRow>
 			<SettingsRow label="Volume" for="pref-volume" stack>
 				<div class="flex w-full items-center gap-3 sm:w-48">

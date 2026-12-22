@@ -101,7 +101,7 @@
 			title: 'MCP gateway',
 			short: 'Chatty inside other tools',
 			body: 'Chatty shares its tools over MCP, so Claude Code, Codex, OpenCode or Claude.ai can use your memory, past chats, skills and more. Clients sign in once, and you choose which tools each one gets.',
-			where: 'Settings → API → MCP gateway'
+			where: 'Settings → API → Setup guides'
 		},
 		{
 			id: 'api',

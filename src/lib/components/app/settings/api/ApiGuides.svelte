@@ -55,10 +55,7 @@
 	}
 </script>
 
-<SettingsSection
-	title="Use the API"
-	description="Pick what you want to do for the key, endpoint and setup it needs."
->
+<SettingsSection>
 	<div
 		role="tablist"
 		aria-label="API tasks"
@@ -80,14 +77,14 @@
 				aria-controls="guide-panel"
 				tabindex={selected ? 0 : -1}
 				class={cn(
-					'flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+					'flex items-center gap-2 rounded-xl border p-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:flex-col sm:items-start sm:p-3',
 					selected
 						? 'border-primary/60 bg-primary/5'
 						: 'border-border/60 hover:border-border hover:bg-accent/40'
 				)}
 				onclick={() => onGuideChange(id)}
 			>
-				<span class="flex w-full items-center gap-2">
+				<span class="flex min-w-0 flex-1 items-center gap-2 sm:w-full sm:flex-none">
 					<span
 						class={cn(
 							'flex size-7 shrink-0 items-center justify-center rounded-lg',
@@ -98,10 +95,16 @@
 					</span>
 					<span class="text-sm font-medium">{task.title}</span>
 				</span>
-				<span class="text-xs text-muted-foreground">{task.description}</span>
-				<span class="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-					<code class="rounded bg-muted px-1 py-0.5">{scope}</code>
-					<span>· {count === 0 ? 'no keys' : `${count} ${count === 1 ? 'key' : 'keys'}`}</span>
+				<!-- Phones keep each task to one line, so the guide starts on the first screen. -->
+				<span class="text-xs text-muted-foreground max-sm:hidden">{task.description}</span>
+				<span
+					class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:pr-1 sm:mt-auto"
+				>
+					<code class="rounded bg-muted px-1 py-0.5 max-sm:hidden">{scope}</code>
+					<span
+						><span class="max-sm:hidden" aria-hidden="true">·</span>
+						{count === 0 ? 'no keys' : `${count} ${count === 1 ? 'key' : 'keys'}`}</span
+					>
 				</span>
 			</button>
 		{/each}

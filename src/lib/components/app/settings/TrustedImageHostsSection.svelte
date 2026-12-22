@@ -14,16 +14,20 @@
 
 {#if trusted}
 	<SettingsSection
-		title="Image sites"
-		description="Images in replies from these sites load straight away, through Chatty’s image proxy. Add a site with “Always load from this site” on an image."
+		title="Trusted image sites"
+		description="Images from these sites load without asking, through Chatty’s image proxy."
 	>
 		{#if trusted.hosts.length === 0}
-			<p class="text-sm text-muted-foreground">No sites yet.</p>
+			<p
+				class="rounded-xl border border-dashed border-border/80 px-4 py-3 text-sm text-muted-foreground"
+			>
+				None yet. To add one, choose “Always load from this site” on an image in a reply.
+			</p>
 		{:else}
 			<ul class="flex flex-col divide-y divide-border/60">
 				{#each trusted.hosts as host (host)}
 					<li class="flex min-w-0 items-center justify-between gap-3 py-1.5">
-						<span class="truncate text-sm">{host}</span>
+						<span class="truncate text-sm" title={host}>{host}</span>
 						<Button
 							variant="ghost"
 							size="icon"

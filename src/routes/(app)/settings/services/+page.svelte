@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
@@ -22,6 +23,7 @@
 	import WebSearchModePanel from '$lib/components/app/settings/services/WebSearchModePanel.svelte';
 	import {
 		connectedProviders,
+		WEB_SEARCH_NAMES,
 		type WebSearchProvider
 	} from '$lib/components/app/settings/services/web-search.js';
 	import { formatAge } from '$lib/formats.js';
@@ -37,19 +39,17 @@
 	const aaConnected = $derived(aa.aa.key.source !== null);
 	const aaFailed = $derived(aaConnected && aa.aa.status.lastError !== null);
 
-	/** Every service on this page; a new one adds its id here, a row and a dialog below. */
-	const SERVICE_IDS = [
-		'artificial-analysis',
-		'searxng',
-		'brave',
-		'perplexity',
-		'firecrawl',
-		'google-maps',
-		'presidio'
-	] as const;
-	type ServiceId = (typeof SERVICE_IDS)[number];
+	/** Every service on this page; a new one adds its id and name here, a row and a dialog below. */
+	const SERVICE_NAMES = {
+		...WEB_SEARCH_NAMES,
+		firecrawl: 'Firecrawl',
+		'google-maps': 'Google Maps',
+		'artificial-analysis': 'Artificial Analysis',
+		presidio: 'Presidio'
+	};
+	type ServiceId = keyof typeof SERVICE_NAMES;
 	const isServiceId = (id: string | null): id is ServiceId =>
-		(SERVICE_IDS as readonly (string | null)[]).includes(id);
+		id !== null && Object.hasOwn(SERVICE_NAMES, id);
 
 	/** The service whose settings dialog is open. */
 	let configuring = $state<ServiceId | null>(null);
@@ -72,7 +72,7 @@
 	const firecrawlConnected = $derived(!!firecrawl.source || !!firecrawl.selfHosted);
 	const googleMaps = $derived(data.maps.google);
 	const presidio = $derived(data.presidio);
-	/** Modes, Default and Backup only only mean something with more than one provider. */
+	/** Modes, Default and Backup only mean something with more than one provider. */
 	const wsSeveral = $derived(connectedProviders(ws).length > 1);
 
 	const clock = createClock();
@@ -93,216 +93,169 @@
 
 <SettingsHeader
 	title="Services"
-	description="Third-party services Chatty pulls data from. Keys are stored encrypted and only used on the server."
+	description="External services Chatty connects to. Keys are stored encrypted and only used on the server."
 />
 
-<SettingsSection
-	title="Model data"
-	description="Extra information about the models you use, shown on the Models page."
-	flush
->
-	<ul class="divide-y divide-border/60 border-t border-border/60">
-		<SettingsListItem title="Artificial Analysis">
-			{#snippet leading()}<GaugeIcon class="size-4" />{/snippet}
-			{#snippet badges()}
-				{#if aaConnected}
-					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
-				{/if}
-			{/snippet}
-			{#snippet meta()}
-				{#if aaFailed}
-					<!-- The reason, short enough for one line; the dialog has the full message. -->
-					<span class="flex min-w-0 items-center gap-1 text-destructive"
-						><CircleAlertIcon class="size-3.5 shrink-0" /><span class="shrink-0"
-							>Refresh failed{#if retryAt}, retry at {clockTime(retryAt)}{/if}</span
-						><span class="ml-0.5 truncate">· {aa.aa.status.lastError?.replace(/\.$/, '')}</span
-						></span
-					>
-				{:else if aaConnected && aa.aa.status.fetchedAt}
-					{aa.matched} of {aa.total} models scored · updated {formatAge(
-						clock.now - aa.aa.status.fetchedAt
-					)} ago
-				{:else}
-					Intelligence Index scores to rank and sort your models
-				{/if}
-			{/snippet}
-			{#snippet trailing()}
-				<Button
-					size="sm"
-					variant={aaConnected ? 'outline' : 'default'}
-					onclick={() => (configuring = 'artificial-analysis')}
-				>
-					{aaConnected ? 'Configure' : 'Connect'}
-				</Button>
-			{/snippet}
-		</SettingsListItem>
-	</ul>
-</SettingsSection>
+{#snippet connectedBadge()}
+	<Badge variant="secondary" class="text-success-foreground" title="Connected"
+		><CheckIcon /><span class="max-sm:sr-only">Connected</span></Badge
+	>
+{/snippet}
+
+{#snippet problemBadge(text: string)}
+	<Badge variant="destructive"><CircleAlertIcon />{text}</Badge>
+{/snippet}
+
+{#snippet connectButton(id: ServiceId, connected: boolean)}
+	<Button
+		size="sm"
+		variant="outline"
+		aria-label={`${connected ? 'Configure' : 'Connect'} ${SERVICE_NAMES[id]}`}
+		onclick={() => (configuring = id)}
+	>
+		{connected ? 'Configure' : 'Connect'}
+	</Button>
+{/snippet}
+
+<!-- What the provider does next to the others, e.g. "Default · " before its key. -->
+{#snippet wsRole(id: WebSearchProvider)}
+	{#if wsSeveral && ws.mode === 'fallback' && ws.order.fallback[0] === id}
+		<span class="font-medium text-foreground">Default</span> ·
+	{:else if wsSeveral && ws.order.backup.includes(id)}
+		<span class="font-medium text-foreground">Backup only</span> ·
+	{/if}
+{/snippet}
 
 <SettingsSection
 	title="Web search"
-	description="Lets models search the web and news with the web_search tool. Connect one or more providers."
+	description="Lets models search the web and news with the web_search tool. Connect one or more providers to turn it on."
 	flush
 >
-	{#if wsSeveral}
-		<WebSearchModePanel info={ws} />
-	{/if}
 	<ul class="divide-y divide-border/60 border-t border-border/60">
-		{#snippet wsBadges(id: WebSearchProvider)}
-			{#if ws[id].source}
-				<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
-			{/if}
-			{#if wsSeveral && ws.mode === 'fallback' && ws.order.fallback[0] === id}
-				<Badge variant="outline" class="font-normal text-muted-foreground">Default</Badge>
-			{:else if wsSeveral && ws.order.backup.includes(id)}
-				<Badge variant="outline" class="font-normal text-muted-foreground">Backup only</Badge>
-			{/if}
-		{/snippet}
-		{#snippet wsButton(id: WebSearchProvider)}
-			<Button
-				size="sm"
-				variant={ws[id].source ? 'outline' : 'default'}
-				onclick={() => (configuring = id)}
-			>
-				{ws[id].source ? 'Configure' : 'Connect'}
-			</Button>
-		{/snippet}
 		<SettingsListItem title="SearXNG">
 			{#snippet leading()}<ProviderIcon brand="searxng" decorative />{/snippet}
-			{#snippet badges()}{@render wsBadges('searxng')}{/snippet}
+			{#snippet badges()}{#if ws.searxng.source}{@render connectedBadge()}{/if}{/snippet}
 			{#snippet meta()}
 				{#if ws.searxng.url}
-					<span class="truncate font-mono">{ws.searxng.url}</span>
+					{@render wsRole('searxng')} <span class="font-mono">{ws.searxng.url}</span>
 				{:else}
 					Your own metasearch instance, also on a private network
 				{/if}
 			{/snippet}
-			{#snippet trailing()}{@render wsButton('searxng')}{/snippet}
+			{#snippet trailing()}{@render connectButton('searxng', !!ws.searxng.source)}{/snippet}
 		</SettingsListItem>
 		<SettingsListItem title="Brave Search">
 			{#snippet leading()}<ProviderIcon brand="brave" decorative />{/snippet}
-			{#snippet badges()}{@render wsBadges('brave')}{/snippet}
+			{#snippet badges()}{#if ws.brave.source}{@render connectedBadge()}{/if}{/snippet}
 			{#snippet meta()}
 				{#if ws.brave.hint}
-					API key ••••{ws.brave.hint}
+					{@render wsRole('brave')}
+					<span class="whitespace-nowrap">API key ••••{ws.brave.hint}</span>
 				{:else}
 					Brave's own index: web, news and places
 				{/if}
 			{/snippet}
-			{#snippet trailing()}{@render wsButton('brave')}{/snippet}
+			{#snippet trailing()}{@render connectButton('brave', !!ws.brave.source)}{/snippet}
 		</SettingsListItem>
 		<SettingsListItem title="Perplexity">
 			{#snippet leading()}<ProviderIcon brand="perplexity" decorative />{/snippet}
-			{#snippet badges()}{@render wsBadges('perplexity')}{/snippet}
+			{#snippet badges()}{#if ws.perplexity.source}{@render connectedBadge()}{/if}{/snippet}
 			{#snippet meta()}
 				{#if ws.perplexity.hint}
-					API key ••••{ws.perplexity.hint}
+					{@render wsRole('perplexity')}
+					<span class="whitespace-nowrap">API key ••••{ws.perplexity.hint}</span>
 				{:else}
 					Ranked web results from Perplexity's Search API
 				{/if}
 			{/snippet}
-			{#snippet trailing()}{@render wsButton('perplexity')}{/snippet}
+			{#snippet trailing()}{@render connectButton('perplexity', !!ws.perplexity.source)}{/snippet}
 		</SettingsListItem>
 	</ul>
+	{#if wsSeveral}
+		<WebSearchModePanel info={ws} />
+	{/if}
 </SettingsSection>
 
 <SettingsSection
-	title="Page rendering"
-	description="Loads pages in a browser when the fetch tool can't read them on its own."
+	title="Other services"
+	description="Page rendering, maps, model scores and private data detection. Each works on its own."
 	flush
 >
 	<ul class="divide-y divide-border/60 border-t border-border/60">
 		<SettingsListItem title="Firecrawl">
 			{#snippet leading()}<AppWindowIcon class="size-4" />{/snippet}
-			{#snippet badges()}
-				{#if firecrawlConnected}
-					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
-				{/if}
-			{/snippet}
+			{#snippet badges()}{#if firecrawlConnected}{@render connectedBadge()}{/if}{/snippet}
 			{#snippet meta()}
 				{#if firecrawlCredits}
-					{firecrawlCredits.remaining.toLocaleString()} credits left
+					Page rendering · <span class="whitespace-nowrap"
+						>{firecrawlCredits.remaining.toLocaleString()} credits left</span
+					>
 				{:else if firecrawl.selfHosted}
-					<span class="truncate font-mono">{firecrawl.selfHosted}</span>
+					Page rendering · <span class="font-mono">{firecrawl.selfHosted}</span>
 				{:else if firecrawl.hint}
-					API key ••••{firecrawl.hint}
+					Page rendering · <span class="whitespace-nowrap">API key ••••{firecrawl.hint}</span>
 				{:else}
-					Bot-protected sites, JavaScript apps and PDFs for the fetch tool
+					Renders blocked sites, JavaScript apps and PDFs
 				{/if}
 			{/snippet}
-			{#snippet trailing()}
-				<Button
-					size="sm"
-					variant={firecrawlConnected ? 'outline' : 'default'}
-					onclick={() => (configuring = 'firecrawl')}
-				>
-					{firecrawlConnected ? 'Configure' : 'Connect'}
-				</Button>
-			{/snippet}
+			{#snippet trailing()}{@render connectButton('firecrawl', firecrawlConnected)}{/snippet}
 		</SettingsListItem>
-	</ul>
-</SettingsSection>
-
-<SettingsSection title="Maps" description="Place search and map tiles for chat maps." flush>
-	<ul class="divide-y divide-border/60 border-t border-border/60">
 		<SettingsListItem title="Google Maps">
 			{#snippet leading()}<MapIcon class="size-4" />{/snippet}
-			{#snippet badges()}
+			{#snippet badges()}{#if googleMaps.source}{@render connectedBadge()}{/if}{/snippet}
+			{#snippet meta()}
 				{#if googleMaps.source}
-					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+					Places and map tiles · <span class="whitespace-nowrap">API key ••••{googleMaps.hint}</span
+					>
+				{:else}
+					Places with photos and reviews, and Google tiles for chat maps
+				{/if}
+			{/snippet}
+			{#snippet trailing()}{@render connectButton('google-maps', !!googleMaps.source)}{/snippet}
+		</SettingsListItem>
+		<SettingsListItem title="Artificial Analysis">
+			{#snippet leading()}<GaugeIcon class="size-4" />{/snippet}
+			{#snippet badges()}
+				{#if aaFailed}
+					{@render problemBadge('Refresh failed')}
+				{:else if aaConnected}
+					{@render connectedBadge()}
 				{/if}
 			{/snippet}
 			{#snippet meta()}
-				{#if googleMaps.source}
-					API key ••••{googleMaps.hint}
+				{#if aaFailed}
+					{#if retryAt}Retry at {clockTime(retryAt)} ·{/if}
+					{aa.aa.status.lastError}
+				{:else if aaConnected && aa.aa.status.fetchedAt}
+					{aa.matched} of {aa.total} models ·
+					<span class="whitespace-nowrap"
+						>updated {formatAge(clock.now - aa.aa.status.fetchedAt)} ago</span
+					>
 				{:else}
-					Places with photos and reviews, and Google map tiles
+					Intelligence Index scores to rank and sort the Models page
 				{/if}
 			{/snippet}
-			{#snippet trailing()}
-				<Button
-					size="sm"
-					variant={googleMaps.source ? 'outline' : 'default'}
-					onclick={() => (configuring = 'google-maps')}
-				>
-					{googleMaps.source ? 'Configure' : 'Connect'}
-				</Button>
-			{/snippet}
+			{#snippet trailing()}{@render connectButton('artificial-analysis', aaConnected)}{/snippet}
 		</SettingsListItem>
-	</ul>
-</SettingsSection>
-
-<SettingsSection
-	title="Private data"
-	description="Detectors the private data check asks besides the Decisions model."
-	flush
->
-	<ul class="divide-y divide-border/60 border-t border-border/60">
 		<SettingsListItem title="Presidio">
 			{#snippet leading()}<ScanSearchIcon class="size-4" />{/snippet}
 			{#snippet badges()}
 				{#if presidio.source && presidio.languages}
-					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+					{@render connectedBadge()}
 				{:else if presidio.source}
-					<Badge variant="outline" class="font-normal text-destructive">Not reachable</Badge>
+					{@render problemBadge('Not reachable')}
 				{/if}
 			{/snippet}
 			{#snippet meta()}
-				{#if presidio.url}
-					<span class="truncate font-mono">{presidio.url}</span>
+				{#if presidio.source && !presidio.languages}
+					No answer from <span class="font-mono">{presidio.url}</span>
+				{:else if presidio.url}
+					Private data check · <span class="font-mono">{presidio.url}</span>
 				{:else}
-					Your own PII detector for contact details, bank, card and ID numbers
+					Your own detector of contact, bank, card and ID details for the private data check
 				{/if}
 			{/snippet}
-			{#snippet trailing()}
-				<Button
-					size="sm"
-					variant={presidio.source ? 'outline' : 'default'}
-					onclick={() => (configuring = 'presidio')}
-				>
-					{presidio.source ? 'Configure' : 'Connect'}
-				</Button>
-			{/snippet}
+			{#snippet trailing()}{@render connectButton('presidio', !!presidio.source)}{/snippet}
 		</SettingsListItem>
 	</ul>
 </SettingsSection>

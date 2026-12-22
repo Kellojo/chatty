@@ -71,13 +71,13 @@
 	});
 </script>
 
-<div class="flex flex-col gap-2">
+<div class="flex flex-col gap-2 border-t border-border/60 pt-4">
 	<div class="flex items-start justify-between gap-4">
 		<div class="flex flex-col gap-1">
 			<Label for={id}>Can process private data</Label>
 			<p class="text-xs text-pretty text-muted-foreground">
-				Private chats, notes and agents may only use providers with this on. Turn it on only if you
-				trust where this provider sends data.
+				Lets private chats, notes and agents use this provider. Turn it on only for a provider you
+				trust.
 			</p>
 		</div>
 		<Switch {id} bind:checked class="mt-0.5" />

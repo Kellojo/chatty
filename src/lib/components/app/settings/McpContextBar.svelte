@@ -27,6 +27,12 @@
 	/** Servers named under the bar; the rest are counted. */
 	const NAMED = 3;
 
+	/** Lighter with each segment, so the names under the bar can be matched to it. */
+	const TONES = ['opacity-100', 'opacity-65', 'opacity-40', 'opacity-20'];
+	const tone = (index: number) => TONES[Math.min(index, NAMED)];
+	const modeColor = (entry: ContextEntry) =>
+		entry.always ? 'bg-(--chart-1)' : 'bg-muted-foreground/70';
+
 	/** Always-loaded servers first, then on-demand ones; biggest first within each. */
 	const sorted = $derived(
 		[...entries].sort((a, b) => Number(b.always) - Number(a.always) || b.tokens - a.tokens)
@@ -78,7 +84,7 @@
 					><span class="size-2 rounded-full bg-(--chart-1)"></span>Always loaded</span
 				>
 				<span class="flex items-center gap-1.5"
-					><span class="size-2 rounded-full bg-muted-foreground/45"></span>On demand</span
+					><span class="size-2 rounded-full bg-muted-foreground/70"></span>On demand</span
 				>
 			</div>
 		{/if}
@@ -86,7 +92,7 @@
 	<!-- 2px gaps between segments; each segment opens its own server's details on hover. -->
 	<Tooltip.Provider delayDuration={100} skipDelayDuration={400}>
 		<ul class="flex h-2.5 w-full gap-0.5" aria-label={label}>
-			{#each sorted as entry (entry.id)}
+			{#each sorted as entry, i (entry.id)}
 				<!-- The trigger reaches a little above and below the bar so thin segments are easy to hit. -->
 				<li class="-my-1.5 flex min-w-2" style:flex-grow={entry.tokens} style:flex-basis="0">
 					<Tooltip.Root
@@ -105,9 +111,10 @@
 							<span
 								class={cn(
 									'h-full w-full rounded-[3px] transition-opacity duration-150 group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-1',
+									modeColor(entry),
+									tone(i),
 									// While one server's popup is open, the others step back.
-									openId && openId !== entry.id && 'opacity-70',
-									entry.always ? 'bg-(--chart-1)' : 'bg-muted-foreground/45'
+									openId && openId !== entry.id && 'opacity-25'
 								)}
 							></span>
 						</Tooltip.Trigger>
@@ -140,16 +147,18 @@
 	<!-- Fades while a popup (which opens over it) shows the details instead. -->
 	<p
 		class={cn(
-			'truncate text-xs text-muted-foreground transition-opacity duration-150',
+			'text-xs text-muted-foreground transition-opacity duration-150 sm:truncate',
 			openId && 'opacity-0'
 		)}
 		aria-hidden="true"
 	>
-		{#each sorted.slice(0, NAMED) as entry, i (entry.id)}{#if i > 0}<span class="mx-1.5">·</span
-				>{/if}<span class="text-foreground/80">{entry.name}</span>
-			<span class="tabular-nums">{share(entry.tokens)}%</span
+		{#each sorted.slice(0, NAMED) as entry, i (entry.id)}<span
+				class="mr-3 inline-block whitespace-nowrap"
+				><span class={cn('mr-1.5 inline-block size-2 rounded-full', modeColor(entry), tone(i))}
+				></span><span class="text-foreground/80">{entry.name}</span>
+				<span class="tabular-nums">{share(entry.tokens)}%</span></span
 			>{/each}{#if sorted.length > NAMED}<span class="max-sm:hidden"
-				><span class="mx-1.5">·</span>{sorted.length - NAMED} more</span
+				>{sorted.length - NAMED} more</span
 			>{/if}
 	</p>
 </div>
