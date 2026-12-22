@@ -18,7 +18,7 @@ import {
 import { extractText, listLatestMessages } from '../db/repo/messages.js';
 import { createLogger } from '../logger.js';
 import { BASE_PROMPT } from '../llm/systemPrompt.js';
-import { abortStream } from '../chat/streams.js';
+import { abortStream, getStreamActiveAt } from '../chat/streams.js';
 import { conversationToolAllowlist, runChatTurnHeadless } from '../chat/service.js';
 import { ASK_USER_TOOL } from '../tools/askUser.js';
 import {
@@ -85,27 +85,37 @@ const inFlight = (globalState.__subagentsInFlight ??= new Set<string>());
 const descriptionOf = (title: string) =>
 	title.startsWith(SUBAGENT_TITLE_PREFIX) ? title.slice(SUBAGENT_TITLE_PREFIX.length) : title;
 
+/** How many of a running subagent's latest steps the chat shows. */
+const RECENT_STEPS = 3;
+
 const ENDINGS: ReadonlySet<string> = new Set(['completed', 'failed', 'stopped']);
 
 /**
  * What a running subagent is doing, from its reply as stored so far (the chat
- * engine writes it as it streams): its tool steps and the latest, in words.
+ * engine writes it as it streams): its tool steps and the latest ones, in words.
  */
 function progressOf(db: Db, conversationId: string): SubagentInfo['progress'] {
+	const none = {
+		steps: 0,
+		current: null,
+		recent: [],
+		activeAt: getStreamActiveAt(conversationId)
+	};
 	const last = listLatestMessages(db, conversationId, 1).find((m) => m.role === 'assistant');
-	if (!last) return { steps: 0, current: null };
+	if (!last) return none;
 	let parts: { type: string; toolName?: string; input?: unknown }[];
 	try {
 		parts = JSON.parse(last.parts) as typeof parts;
 	} catch {
-		return { steps: 0, current: null };
+		return none;
 	}
 	const tools = parts.filter((p) => p.type === 'dynamic-tool' || p.type.startsWith('tool-'));
-	const latest = tools.at(-1);
-	if (!latest) return { steps: 0, current: null };
-	const name = latest.type === 'dynamic-tool' ? (latest.toolName ?? 'tool') : latest.type.slice(5);
-	const { label, detail } = describeTool(name, latest.input);
-	return { steps: tools.length, current: detail ? `${label}: ${detail}` : label };
+	const recent = tools.slice(-RECENT_STEPS).map((part) => {
+		const name = part.type === 'dynamic-tool' ? (part.toolName ?? 'tool') : part.type.slice(5);
+		const { label, detail } = describeTool(name, part.input);
+		return detail ? `${label}: ${detail}` : label;
+	});
+	return { ...none, steps: tools.length, current: recent.at(-1) ?? null, recent };
 }
 
 /** The subagent's state for its transcript page and the parent's row. */

@@ -460,6 +460,12 @@ function runningSubagents(state: ThreadState): Rec[] {
 	return itemsOfType(state, 'subagent').filter((item) => !DONE_ITEM.has(String(item.status)));
 }
 
+/** To the half minute, for a time that would otherwise change with every update. */
+const coarseTime = (value: unknown) => {
+	const at = time(value);
+	return at === null ? null : Math.floor(at / 30_000) * 30_000;
+};
+
 /** Whether a subagent in the thread is still at work (it can outlive its turn). */
 export function hasRunningSubagent(state: ThreadState): boolean {
 	return runningSubagents(state).length > 0;
@@ -839,7 +845,10 @@ export function renderRunSegments(
 							running: !DONE_ITEM.has(status),
 							// So the card can say how long it has been (or was) at work.
 							startedAt: time(item.startedAt),
-							completedAt: time(item.completedAt)
+							completedAt: time(item.completedAt),
+							// When it last reported anything. Coarse, since every change of the
+							// input is sent to the chat again.
+							activeAt: coarseTime(item.updatedAt)
 						},
 						str(item.result) ?? { status },
 						status

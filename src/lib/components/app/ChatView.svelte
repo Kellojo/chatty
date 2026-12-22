@@ -37,8 +37,8 @@
 	import CodingDraftCard from './CodingDraftCard.svelte';
 	import MessageTimeline from './MessageTimeline.svelte';
 	import MessageNav from './MessageNav.svelte';
-	import SubagentDock from './SubagentDock.svelte';
-	import { workingSubagents } from '$lib/subagent-overview.js';
+	import SubagentCard from './SubagentCard.svelte';
+	import { currentSubagents } from '$lib/subagent-overview.js';
 	import { hasVisibleContent } from './timeline.js';
 	import { readCompaction } from '$lib/coding-compaction.js';
 	import ThinkingIndicator from './ThinkingIndicator.svelte';
@@ -598,9 +598,9 @@
 		chat.status === 'streaming' || chat.status === 'submitted' || remoteGenerating
 	);
 	const lastAssistant = $derived(chat.messages.findLast((m) => m.role === 'assistant'));
-	/** The subagents at work, for the overview beside the timeline. */
+	/** The current turn's subagents, for the card beside the composer. */
 	const subagentCalls = $derived(
-		workingSubagents(chat.messages, streaming ? (lastAssistant?.id ?? null) : null)
+		currentSubagents(chat.messages, streaming ? (lastAssistant?.id ?? null) : null)
 	);
 	/**
 	 * How full the model's context is, as of the latest reply that measured it.
@@ -1954,6 +1954,18 @@
 				</span>
 			</Button>
 		{/if}
+		<!-- Beside the composer where the pane has room, else a line above it. -->
+		<SubagentCard
+			calls={subagentCalls}
+			conversationId={conversation.id}
+			{scrollEl}
+			inlineOnly={!!canvas}
+			onjump={async () => {
+				if (canvas) setDrawerOpen(true);
+				scroll?.stopScroll();
+				await tick();
+			}}
+		/>
 		<!-- Mounted before any request shows up, so screen readers announce it. -->
 		<span class="sr-only" aria-live="polite">{pendingAnnouncement.polite}</span>
 		<span class="sr-only" aria-live="assertive">{pendingAnnouncement.assertive}</span>
@@ -2218,14 +2230,6 @@
 			{scrollEl}
 			onjump={() => scroll?.stopScroll()}
 			class="message-rail-left! hidden @4xl/chat:block"
-		/>
-		<!-- The subagents at work whose rows are out of view, in the right gutter. -->
-		<SubagentDock
-			calls={subagentCalls}
-			conversationId={conversation.id}
-			{scrollEl}
-			onjump={() => scroll?.stopScroll()}
-			class="absolute top-8 message-rail-right z-10 hidden @min-[60rem]/chat:flex"
 		/>
 	</div>
 {/snippet}

@@ -35,6 +35,18 @@ export interface SubagentToolResult {
 	droppedTools?: string[];
 }
 
+/** How far a running subagent is. */
+export interface SubagentProgress {
+	/** How many tool steps it took. */
+	steps: number;
+	/** The latest step, in words. */
+	current: string | null;
+	/** The latest few steps, oldest first; ends with `current`. */
+	recent: string[];
+	/** When it last produced anything (ms), reasoning and text included. */
+	activeAt: number | null;
+}
+
 /** A subagent as the transcript page and the chat's row see it. */
 export interface SubagentInfo {
 	id: string;
@@ -49,8 +61,8 @@ export interface SubagentInfo {
 	/** When its last message was written; null while it's running. */
 	endedAt: number | null;
 	error: string | null;
-	/** While it runs: how many tool steps it took and the latest one, in words. */
-	progress: { steps: number; current: string | null } | null;
+	/** While it runs. */
+	progress: SubagentProgress | null;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);

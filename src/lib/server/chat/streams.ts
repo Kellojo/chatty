@@ -8,6 +8,8 @@ interface ActiveStream {
 	controller: AbortController;
 	/** When the turn started (ms), for the sidebar's "running for" timer. */
 	startedAt: number;
+	/** When its latest chunk arrived (ms): a stream that says nothing for long may be stuck. */
+	activeAt: number;
 	chunks: UIMessageChunk[];
 	// Set once the replay buffer outgrew MAX_CHUNKS. An incomplete replay would
 	// hand reconnecting clients a message with a hole in it, so replay is then
@@ -56,6 +58,7 @@ export function registerStream(conversationId: string, controller: AbortControll
 	const stream: ActiveStream = {
 		controller,
 		startedAt: Date.now(),
+		activeAt: Date.now(),
 		chunks: [],
 		overflowed: false,
 		listeners: new Set(),
@@ -76,6 +79,7 @@ export function appendChunk(
 ): void {
 	const stream = streams.get(conversationId);
 	if (!stream || (owner && stream.controller !== owner)) return;
+	stream.activeAt = Date.now();
 	if (!stream.overflowed) {
 		pushChunk(stream.chunks, chunk);
 		if (stream.chunks.length > MAX_CHUNKS) {
@@ -228,6 +232,11 @@ export function listActiveStreams(): Array<{ conversationId: string; startedAt: 
 
 export function getStreamStartedAt(conversationId: string): number | null {
 	return streams.get(conversationId)?.startedAt ?? null;
+}
+
+/** When the active stream last produced anything (text, reasoning, a tool step). */
+export function getStreamActiveAt(conversationId: string): number | null {
+	return streams.get(conversationId)?.activeAt ?? null;
 }
 
 export function hasActiveStream(conversationId: string): boolean {

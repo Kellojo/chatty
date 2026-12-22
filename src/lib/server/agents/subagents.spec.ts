@@ -13,7 +13,7 @@ vi.doMock('../chat/service.js', async (importOriginal) => ({
 	runChatTurnHeadless: turn
 }));
 const abortStream = vi.fn();
-vi.doMock('../chat/streams.js', () => ({ abortStream }));
+vi.doMock('../chat/streams.js', () => ({ abortStream, getStreamActiveAt: () => 1234 }));
 
 const { runSubagent, subagentAllowlist, cutReport, SubagentError, SUBAGENT_RESULT_MAX_CHARS } =
 	await import('./subagents.js');
@@ -372,6 +372,8 @@ describe('progress', () => {
 		const progress = describeSubagent(db, 'u1', subId)?.progress;
 		expect(progress?.steps).toBe(2);
 		expect(progress?.current).toMatch(/example\.com\/docs/);
+		expect(progress?.recent).toHaveLength(2);
+		expect(progress?.recent.at(-1)).toBe(progress?.current);
 		finish();
 		await pending;
 		expect(describeSubagent(db, 'u1', subId)?.progress).toBeNull();

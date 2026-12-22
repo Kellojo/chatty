@@ -1,11 +1,11 @@
 <script lang="ts">
-	// Screenshot harness (subagent-dock-shots.svelte.spec.ts): a chat pane laid out like
-	// ChatView's, with the real timeline, queued messages and the subagent dock.
+	// Screenshot harness (subagent-card-shots.svelte.spec.ts): a chat pane laid out like
+	// ChatView's, with the real timeline, queued messages and the subagent card.
 	import { setChatViewContext } from '$lib/components/app/chat-view-context.js';
 	import MessageTimeline from '$lib/components/app/MessageTimeline.svelte';
 	import QueuedMessages from '$lib/components/app/QueuedMessages.svelte';
-	import SubagentDock from '$lib/components/app/SubagentDock.svelte';
-	import { workingSubagents } from '$lib/subagent-overview.js';
+	import SubagentCard from '$lib/components/app/SubagentCard.svelte';
+	import { currentSubagents } from '$lib/subagent-overview.js';
 	import type { QueuedMessage, UIMessage } from '$lib/types.js';
 
 	let {
@@ -30,7 +30,7 @@
 
 	const lastAssistant = $derived(messages.findLast((m) => m.role === 'assistant'));
 	const calls = $derived(
-		workingSubagents(messages, streaming ? (lastAssistant?.id ?? null) : null)
+		currentSubagents(messages, streaming ? (lastAssistant?.id ?? null) : null)
 	);
 </script>
 
@@ -45,14 +45,9 @@
 		<div bind:this={scrollEl} class="min-h-0 flex-1 overflow-y-auto">
 			<MessageTimeline {messages} {streaming} conversationId="chat-1" />
 		</div>
-		<SubagentDock
-			{calls}
-			conversationId="chat-1"
-			{scrollEl}
-			class="message-rail-right absolute top-8 z-10 hidden @min-[60rem]/chat:flex"
-		/>
 	</div>
-	<div class="mx-auto w-full max-w-3xl px-4 pb-4">
+	<div class="relative mx-auto w-full max-w-3xl px-4 pb-4">
+		<SubagentCard {calls} conversationId="chat-1" {scrollEl} />
 		{#if queued.length > 0}
 			<QueuedMessages
 				items={queued}
