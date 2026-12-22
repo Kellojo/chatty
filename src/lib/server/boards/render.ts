@@ -197,7 +197,7 @@ export function boardRenderDocument(
 		theme: RenderTheme;
 		/** HTML items' documents, by item id. */
 		pages: ReadonlyMap<string, string>;
-		/** Image items' sources (data: or http(s) URLs), by item id. */
+		/** Image items' sources (data: URLs), by item id. */
 		images: ReadonlyMap<string, string>;
 	}
 ): BoardRender {

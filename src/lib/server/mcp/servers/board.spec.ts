@@ -27,6 +27,8 @@ const { createBoardServer } = await import('./board.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { createMCPClient } = await import('@ai-sdk/mcp');
 const { getDb, closeDb } = await import('../../db/index.js');
+const { rememberToolImages } = await import('../../db/repo/tool-images.js');
+const { setUserSetting } = await import('../../db/repo/user-settings.js');
 const { createConversation } = await import('../../db/repo/conversations.js');
 const { ensureBoard, getItemHtml, hasBoard, listBoardItems } = await import('../../boards/repo.js');
 const { revertTurns } = await import('../../boards/service.js');
@@ -97,6 +99,31 @@ describe('board MCP server', () => {
 		]);
 		for (const t of Object.values(tools))
 			expect(String(t.description)).toMatch(/^This conversation's canvas:/);
+	});
+
+	it('warns about images the canvas will hold back, on add and on a new src', async () => {
+		rememberToolImages(getDb(), 'u1', ['https://cdn.example/found.png']);
+		setUserSetting(getDb(), 'u1', 'trustedImageHosts', ['trusted.example']);
+		const res = await call('canvas_add_items', {
+			items: [
+				{ id: 'found', type: 'image', src: 'https://cdn.example/found.png' },
+				{ id: 'ok', type: 'image', src: 'https://trusted.example/a.png' },
+				{ id: 'guess', type: 'image', src: 'https://cdn.example/guess.png' }
+			]
+		});
+		expect(res.isError).toBe(false);
+		expect(res.text).toContain('warning: blocked, so the user sees a placeholder: guess.');
+
+		const moved = await call('canvas_update_items', { patches: [{ id: 'guess', x: 900 }] });
+		expect(moved.text).not.toContain('warning');
+		const changed = await call('canvas_update_items', {
+			patches: [{ id: 'ok', src: 'https://other.example/a.png' }]
+		});
+		expect(changed.text).toContain('placeholder: ok.');
+		const fixed = await call('canvas_update_items', {
+			patches: [{ id: 'guess', src: 'https://cdn.example/found.png' }]
+		});
+		expect(fixed.text).not.toContain('warning');
 	});
 
 	it('refuses without a canvas', async () => {
@@ -442,7 +469,7 @@ describe('canvas_screenshot', () => {
 		expect(shots.screenshotBoard).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ id: boardId }),
-			{ target: 'p1', version: 2, fullPage: true, theme: 'dark' }
+			{ userId: 'u1', target: 'p1', version: 2, fullPage: true, theme: 'dark' }
 		);
 		expect(res.content[0].text).toBe('Screenshot of p1 "Home" v2, 390×1200 px, dark.');
 		expect(res.content[1]).toEqual({

@@ -1,10 +1,7 @@
 import { error } from '@sveltejs/kit';
-import { normalizeImageUrl } from '$lib/components/ai/markdown/image-url.js';
 import { getDb } from '$lib/server/db/index.js';
-import { isToolImage } from '$lib/server/db/repo/tool-images.js';
-import { getTrustedImageHosts } from '$lib/server/db/repo/user-settings.js';
 import { untrustedFileHeaders } from '$lib/server/http/untrustedFile.js';
-import { fetchRemoteImage } from '$lib/server/net/remote-image.js';
+import { fetchAllowedImage } from '$lib/server/net/image-access.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -24,14 +21,7 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!locals.user) error(401, { message: 'Unauthorized' });
-	const target = normalizeImageUrl(url.searchParams.get('url'));
-	if (!target) return notFound();
-	const db = getDb();
-	const fromTool = isToolImage(db, locals.user.id, target);
-	if (!fromTool && !getTrustedImageHosts(db, locals.user.id).includes(new URL(target).hostname)) {
-		return notFound();
-	}
-	const image = await fetchRemoteImage(target, { sameHost: !fromTool });
+	const image = await fetchAllowedImage(getDb(), locals.user.id, url.searchParams.get('url'));
 	if (!image) return notFound();
 	return new Response(new Uint8Array(image.body), {
 		headers: {

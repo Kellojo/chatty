@@ -207,7 +207,8 @@ as a bottom sheet (tapping a pin), never as a floating popover.
 | AI tool call streaming | Dashed **ghost** at the final rect with "Adding “Pastéis de Belém”…" (from partial tool input). |
 | AI tool call rejected (zod / unknown id / board too big) | Ghost turns into a red-outlined card for 4s, then disappears; the error goes back to the model as the tool result (`err()` in `servers/shared.ts`) so it can retry, and the chat drawer shows the failed call like any tool error. Nothing half-applied: `applyOps` runs in one SQLite transaction. |
 | HTML fails to render | Iframe posts `error` events via the existing postMessage bridge; card shows **Preview failed to load** + first error line, *Ask AI to fix* (sends error + source to chat), *View source*. Older versions stay usable. A page that never reports ready within 10s shows the same card with "Timed out". |
-| Image missing / blocked host | Grey placeholder with filename + "Image unavailable", keeps its size. |
+| Image missing | Grey placeholder with filename + "Image unavailable", keeps its size. |
+| Image from a blocked host | Placeholder "Blocked: host" with **Load** (this once) and **Trust host**, same rules as images in replies. The canvas tools warn the model about it, and `canvas_screenshot` leaves the image out too. |
 | SSE disconnected | Top-right island shows "Offline · 2 edits queued". Queued ops retry on reconnect. If the server has a newer version of an item, or the item was deleted or moved to another frame in the meantime, that op is **skipped**, never merged blindly. The toast lists the skipped items ("1 edit skipped: ‘Keep it to one screen’ was deleted"), using the same wording as the skipped items after Undo AI changes. |
 | Item `error` state | `props.error?: string` is a transient client field, never stored. |
 

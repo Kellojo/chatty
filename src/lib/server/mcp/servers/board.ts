@@ -31,6 +31,7 @@ import { describeBoard, describeItem, rectText } from '../../boards/describe.js'
 import { CANVAS_WHEN } from '../../boards/prompt.js';
 import { screenshotBoard } from '../../boards/screenshot.js';
 import { BrowserUnavailableError, isBrowserConfigured } from '../../browser/sessions.js';
+import { remoteImageAccess } from '../../net/image-access.js';
 import { readWorkspaceHtml, saveWorkspaceImage } from '../../t3/board-files.js';
 import { CodingTaskError } from '../../t3/tasks.js';
 import type { CallerContext } from '../types.js';
@@ -49,7 +50,12 @@ const propFields = {
 	title: z.string().optional().describe('frame, html or image title'),
 	size: z.enum(TEXT_SIZES).optional().describe('text size'),
 	attachmentId: z.string().optional().describe('image: a conversation attachment id'),
-	src: z.string().optional().describe('image: an http(s) URL'),
+	src: z
+		.string()
+		.optional()
+		.describe(
+			"image: an http(s) URL. Shows by itself only if Chatty's own web search or fetch tool returned that exact URL, or the user trusts its host"
+		),
 	alt: z.string().optional().describe('image: alt text'),
 	points: z
 		.array(point)
@@ -231,6 +237,26 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 		});
 	};
 
+	/** A note on the images among `ids` that the canvas will hold back (image-access.ts), or ''. */
+	const blockedImagesNote = (result: ApplyResult, ids: readonly string[]): string => {
+		const blocked = result.items.filter(
+			(i) =>
+				ids.includes(i.id) &&
+				i.type === 'image' &&
+				!i.props.attachmentId &&
+				i.props.src &&
+				!remoteImageAccess(getDb(), ctx.userId, i.props.src)
+		);
+		if (blocked.length === 0) return '';
+		return (
+			`\n\nwarning: blocked, so the user sees a placeholder: ${blocked.map((i) => i.id).join(', ')}. ` +
+			"Chatty loads only image URLs its own web search or fetch tool returned, or from hosts the user trusts. Use Chatty's fetch tool on the page that shows the image and set src to an image URL from its result" +
+			(byConversation
+				? ', or save the image in your workspace and add it with path.'
+				: ', or ask the user to press "Trust host" on the image.')
+		);
+	};
+
 	server.registerTool(
 		'canvas_get_board',
 		{
@@ -298,7 +324,8 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				const bySpec = new Map(plan.specIndex.map((spec, k) => [spec, created[k]]));
 				const ids = items.map((_, i) => bySpec.get(i)!).filter(Boolean);
 				return text(
-					summarize(result, `added ${ids.length} item${ids.length === 1 ? '' : 's'}:`, ids)
+					summarize(result, `added ${ids.length} item${ids.length === 1 ? '' : 's'}:`, ids) +
+						blockedImagesNote(result, ids)
 				);
 			});
 		}
@@ -333,7 +360,11 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				});
 				const result = apply(b, ops);
 				return text(
-					summarize(result, `updated ${patches.length} item${patches.length === 1 ? '' : 's'}:`)
+					summarize(result, `updated ${patches.length} item${patches.length === 1 ? '' : 's'}:`) +
+						blockedImagesNote(
+							result,
+							patches.filter((p) => p.src !== undefined).map((p) => p.id)
+						)
 				);
 			})
 	);
@@ -531,6 +562,7 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				withBoard(conversation_id, async (b) => {
 					try {
 						const shot = await screenshotBoard(getDb(), b, {
+							userId: ctx.userId,
 							target: id,
 							version,
 							fullPage: full_page,

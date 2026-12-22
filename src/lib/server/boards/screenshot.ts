@@ -8,6 +8,7 @@ import type { Page } from 'playwright-core';
 import type { BoardItem } from '$lib/boards/items.js';
 import type { Db } from '../db/index.js';
 import { getConversationAttachment } from '../db/repo/attachments.js';
+import { fetchAllowedImage } from '../net/image-access.js';
 import { withRenderPage } from '../browser/sessions.js';
 import { resolveAttachment } from '../workspaces.js';
 import { getItemHtml, listBoardItems, type BoardRow } from './repo.js';
@@ -22,6 +23,9 @@ const MAX_PAGE_HEIGHT = 6000;
 /** Images embedded into a board picture: per image and in total. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGES_BYTES = 24 * 1024 * 1024;
+/** Remote images fetched at once, and how long after the first a new batch may still start. */
+const REMOTE_BATCH = 6;
+const REMOTE_IMAGES_MS = 15_000;
 /** How long to wait for a page's network to go quiet (CDNs, fonts) before shooting. */
 const SETTLE_MS = 3000;
 
@@ -34,6 +38,8 @@ export interface CanvasShot {
 }
 
 export interface ShotOptions {
+	/** Whose image rules apply to remote images. */
+	userId: string;
 	/** An item or frame id; the whole board when left out. */
 	target?: string;
 	/** HTML items: this version instead of the current one. */
@@ -84,14 +90,25 @@ async function shootPage(item: BoardItem, html: string, n: number, opts: ShotOpt
 	});
 }
 
-/** Image items' sources: attachments inlined as data: URLs, http(s) URLs as they are. */
-async function imageSources(
+/**
+ * Image items' sources, all inlined as data: URLs. Remote images follow the same rules as on the
+ * canvas (image-access.ts), so the browser never contacts a URL the model made up; one that is
+ * refused or fails is drawn as a placeholder.
+ */
+export async function imageSources(
 	db: Db,
+	userId: string,
 	conversationId: string,
 	items: readonly BoardItem[]
 ): Promise<Map<string, string>> {
 	const out = new Map<string, string>();
+	const remote: Array<{ id: string; src: string }> = [];
 	let budget = MAX_IMAGES_BYTES;
+	const inline = (id: string, mime: string, bytes: Buffer) => {
+		if (bytes.length > MAX_IMAGE_BYTES || bytes.length > budget) return;
+		budget -= bytes.length;
+		out.set(id, `data:${mime};base64,${bytes.toString('base64')}`);
+	};
 	for (const item of items) {
 		if (item.type !== 'image') continue;
 		const { attachmentId, src } = item.props as { attachmentId?: unknown; src?: unknown };
@@ -99,16 +116,19 @@ async function imageSources(
 			const row = getConversationAttachment(db, conversationId, attachmentId);
 			if (!row || !row.mime.startsWith('image/') || row.mime.includes('svg')) continue;
 			try {
-				const bytes = await fs.readFile(await resolveAttachment(row.path));
-				if (bytes.length > MAX_IMAGE_BYTES || bytes.length > budget) continue;
-				budget -= bytes.length;
-				out.set(item.id, `data:${row.mime};base64,${bytes.toString('base64')}`);
+				inline(item.id, row.mime, await fs.readFile(await resolveAttachment(row.path)));
 			} catch {
 				// Missing on disk: drawn as a placeholder.
 			}
-		} else if (typeof src === 'string' && /^https?:\/\//i.test(src)) {
-			out.set(item.id, src);
+		} else if (typeof src === 'string') {
+			remote.push({ id: item.id, src });
 		}
+	}
+	const deadline = Date.now() + REMOTE_IMAGES_MS;
+	for (let i = 0; i < remote.length && budget > 0 && Date.now() < deadline; i += REMOTE_BATCH) {
+		const batch = remote.slice(i, i + REMOTE_BATCH);
+		const images = await Promise.all(batch.map((r) => fetchAllowedImage(db, userId, r.src)));
+		images.forEach((image, k) => image && inline(batch[k].id, image.type, image.body));
 	}
 	return out;
 }
@@ -139,7 +159,7 @@ export async function screenshotBoard(
 		const page = getItemHtml(db, board.id, item.id);
 		if (page) pages.set(item.id, page.content);
 	}
-	const images = await imageSources(db, board.conversation_id, items);
+	const images = await imageSources(db, opts.userId, board.conversation_id, items);
 	const doc = boardRenderDocument(items, { theme: opts.theme, pages, images });
 	const jpeg = await withRenderPage(
 		{ width: doc.width, height: doc.height, colorScheme: opts.theme },

@@ -7,9 +7,12 @@ import { getContext, setContext } from 'svelte';
  */
 export class TrustedImageHosts {
 	#hosts = $state<string[]>([]);
+	/** The hosts the server has: `#hosts` changes first, before its save went through. */
+	#saved = $state<string[]>([]);
 
 	constructor(initial: readonly string[]) {
 		this.#hosts = [...initial];
+		this.#saved = [...initial];
 	}
 
 	get hosts(): readonly string[] {
@@ -18,6 +21,11 @@ export class TrustedImageHosts {
 
 	has(host: string): boolean {
 		return this.#hosts.includes(host.toLowerCase());
+	}
+
+	/** Whether the server knows `host` is trusted, so the image proxy already serves it. */
+	isSaved(host: string): boolean {
+		return this.#saved.includes(host.toLowerCase());
 	}
 
 	/** Adds or removes `host`; resolves false (and rolls back) when it couldn't be saved. */
@@ -30,13 +38,15 @@ export class TrustedImageHosts {
 	}
 
 	async #save(previous: string[]): Promise<boolean> {
+		const hosts = this.#hosts;
 		try {
 			const res = await fetch('/api/user/settings', {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ trustedImageHosts: this.#hosts })
+				body: JSON.stringify({ trustedImageHosts: hosts })
 			});
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			this.#saved = hosts;
 			return true;
 		} catch {
 			this.#hosts = previous;

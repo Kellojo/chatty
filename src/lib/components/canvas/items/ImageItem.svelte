@@ -1,36 +1,99 @@
 <script lang="ts">
+	import ImageIcon from '@lucide/svelte/icons/image';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
 	import type { BoardItem } from '$lib/boards/items.js';
+	import { normalizeImageUrl } from '$lib/components/ai/markdown/image-url.js';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { imageSrc } from '../create.js';
 
 	let { item, conversationId }: { item: BoardItem; conversationId: string } = $props();
 
+	const trustedHosts = getTrustedImageHosts();
 	const src = $derived(imageSrc(conversationId, item.props));
+	/** The image's own URL when it is a remote one, which the image proxy may refuse to load. */
+	const remote = $derived(item.props.attachmentId ? null : normalizeImageUrl(item.props.src));
+	const host = $derived(remote ? new URL(remote).hostname : null);
+	/** Whether the server knows the host is trusted, so the proxy will serve its images. */
+	const trusted = $derived(!!host && !!trustedHosts?.isSaved(host));
+	const name = $derived(String(item.props.title || item.props.alt || 'Image'));
 	const alt = $derived(String(item.props.alt || item.props.title || 'Image'));
+
+	/** The user asked for this image: it loads straight from its host, once. */
+	let requested = $state(false);
+	/** The proxy (or the attachment) didn't load. */
 	let failed = $state(false);
+	/** The direct load the user asked for didn't work either. */
+	let requestFailed = $state(false);
+	const displaySrc = $derived.by(() => {
+		if (requested) return requestFailed ? null : remote;
+		return failed ? null : src;
+	});
+
 	$effect(() => {
 		void src;
+		requested = false;
+		requestFailed = false;
+	});
+	// Trusting a host, here or on another item, lets the proxy try again.
+	$effect(() => {
+		void src;
+		void trusted;
 		failed = false;
 	});
+
+	/** Trusts the host for good; when that can't be saved, this image still loads once. */
+	async function trustHost(h: string) {
+		if (!(await trustedHosts?.set(h, true))) requested = true;
+	}
+	function onerror() {
+		if (requested) requestFailed = true;
+		else failed = true;
+	}
 </script>
 
 <div class="size-full overflow-hidden rounded-xl border border-border bg-muted shadow-sm">
-	{#if src && !failed}
+	{#if displaySrc}
 		<img
-			{src}
+			src={displaySrc}
 			{alt}
 			draggable="false"
 			loading="lazy"
+			referrerpolicy="no-referrer"
 			class="pointer-events-none block size-full object-cover"
-			onerror={() => (failed = true)}
+			{onerror}
 		/>
 	{:else}
 		<div
 			class="flex size-full flex-col items-center justify-center gap-1.5 p-3 text-center text-xs text-muted-foreground"
 		>
-			<ImageOffIcon class="size-5" />
-			<span class="line-clamp-2 font-medium">{item.props.title || item.props.alt || 'Image'}</span>
-			<span>Image unavailable</span>
+			{#if host && !requestFailed}
+				<ImageIcon class="size-5 shrink-0" aria-hidden="true" />
+				<span class="line-clamp-2 font-medium">{name}</span>
+				<span class="line-clamp-2 wrap-anywhere"
+					>{trusted ? `Couldn't load from ${host}` : `Blocked: ${host}`}</span
+				>
+				<div class="flex flex-wrap justify-center gap-1.5" data-canvas-ignore>
+					<Button
+						size="sm"
+						variant="secondary"
+						aria-label="Load {name} from {host}"
+						onclick={() => (requested = true)}>Load</Button
+					>
+					{#if trustedHosts && !trusted}
+						<Button
+							size="sm"
+							variant="ghost"
+							aria-label="Trust {host} and always load its images"
+							onclick={() => trustHost(host)}>Trust host</Button
+						>
+					{/if}
+				</div>
+			{:else}
+				<ImageOffIcon class="size-5 shrink-0" aria-hidden="true" />
+				<span class="line-clamp-2 font-medium">{name}</span>
+				<span>Image unavailable</span>
+			{/if}
 		</div>
 	{/if}
 </div>
