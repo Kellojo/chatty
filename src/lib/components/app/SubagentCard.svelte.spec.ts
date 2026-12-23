@@ -115,6 +115,55 @@ describe('SubagentCard', () => {
 		await expect.poll(view.card).toBeNull();
 	});
 
+	it("shows a coding subagent's latest image, and the ones before it in the viewer", async () => {
+		const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				requests.push(url);
+				return Response.json({
+					steps: 12,
+					recent: ['Edited helm.gd', 'Read two.png'],
+					images: ['one.png', 'two.png'].map((name) => ({
+						id: name,
+						name,
+						url: pixel,
+						thumbUrl: pixel,
+						at: Date.now()
+					}))
+				});
+			})
+		);
+		const coding: SubagentCall = {
+			toolCallId: 'sub/1',
+			messageId: 'm1',
+			native: false,
+			active: true,
+			part: {
+				type: 'dynamic-tool',
+				toolName: 'subagent',
+				toolCallId: 'sub/1',
+				state: 'input-available',
+				input: { description: 'Build the helm', running: true, progress: 'Reading two.png' }
+			}
+		};
+		const view = await show([coding]);
+		await expect.poll(view.card).not.toBeNull();
+		open(view);
+		await expect.poll(() => view.button('Open two.png')).not.toBeNull();
+		expect(requests[0]).toMatch(/\/subagent\/activity\?call=sub%2F1$/);
+		expect(view.text()).toContain('12 steps');
+		expect(view.text()).toContain('Edited helm.gd');
+		view.button('Open two.png')!.click();
+		const viewer = () => document.querySelector<HTMLElement>('[role="dialog"]');
+		await expect.poll(() => viewer()?.innerText ?? '').toContain('2 of 2');
+		viewer()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+		await expect.poll(() => viewer()?.innerText ?? '').toContain('1 of 2');
+		viewer()!.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+		// Nothing new was said about it: not asked again.
+		expect(requests).toHaveLength(1);
+	});
+
 	it('says when one goes quiet', async () => {
 		activeAt = Date.now() - 5 * 60_000;
 		const view = await show([call('a')]);

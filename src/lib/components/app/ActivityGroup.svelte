@@ -8,11 +8,16 @@
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { formatElapsed } from '$lib/formats.js';
+	import { getToolImageSource } from '$lib/components/ai/tool-call-card/tool-output-context.js';
+	import { basename, viewedImagePath } from '$lib/tool-meta.js';
+	import type { SubagentImage } from '$lib/subagent-tool.js';
+	import SubagentImages from './SubagentImages.svelte';
 	import LiveElapsed from './LiveElapsed.svelte';
 	import {
 		previewActivity,
 		reasoningTiming,
 		summarizeActivity,
+		toolName,
 		type IndexedPart,
 		type PartLike
 	} from './timeline.js';
@@ -45,6 +50,17 @@
 			.filter((id): id is string => typeof id === 'string')
 			.join(' ')
 	);
+	const imageSource = getToolImageSource();
+	/** The images these steps opened, where the page can show them. */
+	const images = $derived.by((): SubagentImage[] => {
+		if (!imageSource) return [];
+		return items.flatMap(({ part }) => {
+			const id = (part as { toolCallId?: string }).toolCallId;
+			if (!id || part.state !== 'output-available') return [];
+			const path = viewedImagePath(toolName(part), part.input);
+			return path ? [{ id, name: basename(path), at: null, ...imageSource(id) }] : [];
+		});
+	});
 	const expanded = $derived(userOpen ?? live);
 	/** Short runs read better as plain rows than behind a summary header. */
 	const inline = $derived(summary.steps <= 2 && items.length <= 3);
@@ -197,4 +213,8 @@
 			</div>
 		{/if}
 	</div>
+{/if}
+<!-- Under the steps, folded or not: what it saw is the quickest way to follow along. -->
+{#if images.length > 0}
+	<SubagentImages {images} {live} variant="strip" class="mt-1 mb-1 ml-1 sm:ml-7" />
 {/if}

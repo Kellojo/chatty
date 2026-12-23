@@ -42,7 +42,7 @@ const STATUS = new Map<unknown, SubagentInfo['status']>([
  * The task's subagent started by `call`, and the thread it works in. Going
  * through the task's own thread keeps the T3 server's other threads out of reach.
  */
-async function subagentItem(
+export async function subagentItem(
 	conn: T3Connection,
 	taskThreadId: string,
 	call: string
@@ -67,7 +67,7 @@ async function subagentItem(
 }
 
 /** Runs `fn` against the task's T3 thread, turning failures into CodingTaskErrors. */
-async function onTaskThread<T>(
+export async function onTaskThread<T>(
 	db: Db,
 	userId: string,
 	conversationId: string,

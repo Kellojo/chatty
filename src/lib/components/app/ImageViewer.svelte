@@ -14,6 +14,8 @@
 	import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
+	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import LoaderIcon from '@lucide/svelte/icons/loader';
 
@@ -22,7 +24,8 @@
 		rotation = $bindable(0),
 		src,
 		alt = '',
-		filename
+		filename,
+		series
 	}: {
 		open?: boolean;
 		/** Degrees, any multiple of 90; left unnormalized so turns always animate the short way. */
@@ -30,6 +33,8 @@
 		src: string;
 		alt?: string;
 		filename?: string;
+		/** One of several images: arrow keys and buttons move between them. */
+		series?: { index: number; count: number; step: (by: -1 | 1) => void };
 	} = $props();
 
 	const MIN_ZOOM = 1;
@@ -312,12 +317,16 @@
 					// By physical key, so Caps Lock doesn't swap the directions.
 					rotateBy(e.shiftKey ? -90 : 90);
 					return true;
-				// Arrows look around a zoomed image; at fit they keep their usual meaning.
+				// Arrows look around a zoomed image; at fit they move between images, if there are more.
 				case 'ArrowLeft':
 				case 'ArrowRight':
 				case 'ArrowUp':
 				case 'ArrowDown': {
-					if (zoom <= 1) return false;
+					if (zoom <= 1) {
+						if (!series || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false;
+						series.step(e.key === 'ArrowLeft' ? -1 : 1);
+						return true;
+					}
 					const dx = e.key === 'ArrowLeft' ? PAN_STEP : e.key === 'ArrowRight' ? -PAN_STEP : 0;
 					const dy = e.key === 'ArrowUp' ? PAN_STEP : e.key === 'ArrowDown' ? -PAN_STEP : 0;
 					setPan(panX + dx, panY + dy);
@@ -337,7 +346,7 @@
 <DialogPrimitive.Root bind:open>
 	<DialogPrimitive.Portal>
 		<DialogPrimitive.Overlay
-			class="fixed inset-0 z-50 bg-black/95 duration-150 motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+			class="fixed inset-0 z-50 bg-black/95 backdrop-blur-md duration-150 motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
 		/>
 		<DialogPrimitive.Content
 			class="fixed inset-0 z-50 flex flex-col text-white duration-150 outline-none motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
@@ -357,6 +366,11 @@
 						class={cn('min-w-0 truncate text-sm font-medium', zoom > 1 && 'max-sm:sr-only')}
 						>{title}</DialogPrimitive.Title
 					>
+					{#if series && series.count > 1}
+						<span class="shrink-0 text-xs text-white/60 tabular-nums"
+							>{series.index + 1} of {series.count}</span
+						>
+					{/if}
 					{#if natural}
 						<span class="hidden shrink-0 text-xs text-white/60 tabular-nums sm:inline"
 							>{turns % 180 ? `${natural.h} × ${natural.w}` : `${natural.w} × ${natural.h}`}{bytes
@@ -437,7 +451,7 @@
 
 			<DialogPrimitive.Description class="sr-only">
 				{alt && alt !== title ? `${alt}. ` : ''}Plus and minus zoom, R rotates, arrow keys pan when
-				zoomed, Escape closes.
+				zoomed{series ? ' and move between images otherwise' : ''}, Escape closes.
 			</DialogPrimitive.Description>
 			<p class="sr-only" aria-live="polite">
 				{#if touched}
@@ -497,6 +511,29 @@
 					{/if}
 				{/if}
 			</div>
+			{#if series && series.count > 1}
+				{#each [-1, 1] as const as by (by)}
+					{@const end = series.index === (by < 0 ? 0 : series.count - 1)}
+					<button
+						type="button"
+						class={cn(
+							btn,
+							'absolute top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70',
+							by < 0 ? 'left-2' : 'right-2',
+							end && 'cursor-default opacity-25 hover:bg-black/50',
+							zoom > 1 && 'hidden'
+						)}
+						title={by < 0 ? 'Previous image (←)' : 'Next image (→)'}
+						aria-label={by < 0 ? 'Previous image' : 'Next image'}
+						aria-disabled={end}
+						onclick={() => series.step(by)}
+					>
+						{#if by < 0}<ChevronLeftIcon class="size-5" />{:else}<ChevronRightIcon
+								class="size-5"
+							/>{/if}
+					</button>
+				{/each}
+			{/if}
 		</DialogPrimitive.Content>
 	</DialogPrimitive.Portal>
 </DialogPrimitive.Root>

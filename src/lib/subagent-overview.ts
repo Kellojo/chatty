@@ -6,6 +6,8 @@ import {
 	displayReport,
 	parseSubagentToolResult,
 	RUN_SUBAGENT_TOOL,
+	type CodingSubagentActivity,
+	type SubagentImage,
 	type SubagentInfo
 } from './subagent-tool.js';
 import { describeTool, subagentActivity, toolFailed, type SubagentPhase } from './tool-meta.js';
@@ -51,6 +53,10 @@ export interface SubagentView {
 	activity: string | null;
 	/** Its latest steps, oldest first; `n` is null where steps aren't counted (coding agents). */
 	steps: SubagentStep[];
+	/** Steps taken so far; null where that isn't known. */
+	stepCount: number | null;
+	/** The images it looked at, oldest first. */
+	images: SubagentImage[];
 	/** When it last produced anything (ms), if known. */
 	activeAt: number | null;
 	startedAt: number | null;
@@ -120,8 +126,15 @@ export function currentSubagents(
 	return calls;
 }
 
-/** How the call reads now; `live` is a native subagent's looked-up state. */
-export function subagentView(call: SubagentCall, live: SubagentInfo | null): SubagentView {
+/**
+ * How the call reads now. `live` is a native subagent's looked-up state,
+ * `coding` what T3 has of a coding agent's.
+ */
+export function subagentView(
+	call: SubagentCall,
+	live: SubagentInfo | null,
+	coding: CodingSubagentActivity | null = null
+): SubagentView {
 	const a = args(call.part);
 	if (!call.native) {
 		const running = callRunning(call);
@@ -142,10 +155,14 @@ export function subagentView(call: SubagentCall, live: SubagentInfo | null): Sub
 				call.part.state === 'output-error' ? call.part.errorText : call.part.output,
 				phase
 			),
-			steps:
-				typeof a.progress === 'string' && a.progress.trim()
+			// Its own steps say more than T3's one-line progress, which cuts long commands short.
+			steps: coding?.recent.length
+				? coding.recent.map((text) => ({ n: null, text: shortenUrls(text) }))
+				: typeof a.progress === 'string' && a.progress.trim()
 					? [{ n: null, text: shortenUrls(a.progress.trim()) }]
 					: [],
+			stepCount: coding?.steps ?? null,
+			images: coding?.images ?? [],
 			activeAt: num(a.activeAt),
 			startedAt: num(a.startedAt),
 			endedAt: num(a.completedAt)
@@ -164,6 +181,8 @@ export function subagentView(call: SubagentCall, live: SubagentInfo | null): Sub
 			n: progress!.steps - all.length + i + 1,
 			text: shortenUrls(text)
 		})),
+		stepCount: progress?.steps ?? null,
+		images: live?.images ?? [],
 		activeAt: progress?.activeAt ?? null,
 		startedAt: result?.startedAt ?? live?.startedAt ?? null,
 		endedAt: result?.endedAt ?? live?.endedAt ?? null

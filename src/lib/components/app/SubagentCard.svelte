@@ -4,10 +4,9 @@
 </script>
 
 <script lang="ts">
-	import { onDestroy, tick, untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { toast } from 'svelte-sonner';
-	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
@@ -19,6 +18,10 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { formatElapsed } from '$lib/formats.js';
+	import {
+		codingSubagentActivity,
+		refreshCodingSubagent
+	} from '$lib/state/coding-subagent-activity.svelte.js';
 	import { now } from '$lib/state/now.svelte.js';
 	import { followSubagent, liveSubagent } from '$lib/state/subagent-live.svelte.js';
 	import {
@@ -36,13 +39,14 @@
 	import { CODING_SUBAGENT_TOOL, parseSubagentToolResult } from '$lib/subagent-tool.js';
 	import { cn } from '$lib/utils.js';
 	import AgentRowLinks from '$lib/components/ai/tool-call-card/AgentRowLinks.svelte';
+	import SubagentImages from './SubagentImages.svelte';
 	import { jumpToSubagent } from './subagent-jump.js';
 	import { codingSubagentHref, subagentHref, subagentLink } from './subagent-links.js';
 
 	/**
-	 * The current turn's subagents, one at a time: what the shown one is doing
-	 * (or came back with), and an icon per subagent to look at another. It moves
-	 * to one that fails or goes quiet by itself (see `advanceFocus`).
+	 * The current turn's subagents: a list of all of them, and what the selected
+	 * one is doing (its latest steps and the images it looked at) or came back
+	 * with. It selects one that fails or goes quiet by itself (see `advanceFocus`).
 	 *
 	 * Sits in the composer's row: beside the composer where the pane has room on
 	 * its right, else above it, folded to one line. It shows up once a subagent
@@ -65,12 +69,12 @@
 		onjump?: () => void | Promise<void>;
 	} = $props();
 
-	/** From this many on, finished subagents share one icon with their count. */
+	/** From this many on, finished subagents share one row with their count. */
 	const GROUP_DONE_FROM = 8;
 	/** How long the finished batch stays open before it folds to one line. */
 	const FOLD_AFTER_MS = 10_000;
 	/** Its full width, and the least it needs beside the composer. */
-	const WIDTH = 288;
+	const WIDTH = 340;
 	const MIN_WIDTH = 240;
 	const MARGIN = 16;
 
@@ -79,7 +83,9 @@
 	const views = $derived(
 		calls.map((call) => ({
 			call,
-			view: subagentView(call, call.native ? liveSubagent(conversationId, call.toolCallId) : null)
+			view: call.native
+				? subagentView(call, liveSubagent(conversationId, call.toolCallId))
+				: subagentView(call, null, codingSubagentActivity(conversationId, call.toolCallId))
 		}))
 	);
 	const anyRunning = $derived(views.some(({ view }) => view.phase === 'running'));
@@ -118,6 +124,25 @@
 	});
 	const visible = $derived(items.length > 0 && seenWorking && closedBatch !== batch);
 
+	/** A coding task's subagent works in a chat of its own; null where that can't be read. */
+	const codingHref = (call: SubagentCall) =>
+		call.part.toolName === CODING_SUBAGENT_TOOL
+			? codingSubagentHref(conversationId, call.toolCallId, call.part.input)
+			: null;
+	// The chat only says that a coding agent moved on; its steps and images are read from T3.
+	$effect(() => {
+		if (!visible) return;
+		for (const call of calls) {
+			if (call.native || !codingHref(call)) continue;
+			const { progress, activeAt } = (call.part.input ?? {}) as Record<string, unknown>;
+			refreshCodingSubagent(
+				conversationId,
+				call.toolCallId,
+				JSON.stringify([call.part.state, progress, activeAt])
+			);
+		}
+	});
+
 	// ── which one it shows ───────────────────────────────────────────────────
 	let focus = $state.raw<SubagentFocus>(NO_FOCUS);
 	$effect(() => {
@@ -129,25 +154,18 @@
 	let picked = $state<string | null>(null);
 	/** Gone once its turn is: the next batch starts afresh. */
 	const pickedItem = $derived(items.find((item) => item.id === picked));
-	/** Pointed at or focused: shown for as long. */
-	let previewed = $state<string | null>(null);
-	const shown = $derived(
-		items.find((item) => item.id === previewed) ??
-			pickedItem ??
-			items.find((item) => item.id === focus.id) ??
-			items[0]
-	);
+	const shown = $derived(pickedItem ?? items.find((item) => item.id === focus.id) ?? items[0]);
 
 	const done = $derived(items.filter((item) => item.status === 'done'));
 	let doneExpanded = $state(false);
 	const groupable = $derived(items.length >= GROUP_DONE_FROM && done.length > 1);
 	const grouped = $derived(groupable && !doneExpanded);
-	const icons = $derived(grouped ? items.filter((item) => item.status !== 'done') : items);
+	const rows = $derived(grouped ? items.filter((item) => item.status !== 'done') : items);
 	const summary = $derived(statusSummary(items.map((item) => item.status)));
 	const problems = $derived(
 		items.filter((item) => item.status === 'failed' || item.status === 'quiet')
 	);
-	/** Beside the icons, in the folded line: the problems, or how it all went. */
+	/** In the header and the folded line: the problems, or how it all went. */
 	const headline = $derived.by(() => {
 		if (!anyRunning && items.length > 1)
 			return beside ? summary : `${items.length} subagents: ${summary}`;
@@ -166,9 +184,15 @@
 				: `, ${more.length} more ${more.length === 1 ? 'needs' : 'need'} a look`;
 		return `${first.view.title} ${what}${rest}`;
 	});
-	/** One icon for how the finished batch went. */
-	const outcome = $derived<SubagentStatus>(
-		items.some((item) => item.status === 'failed') ? 'failed' : done.length > 0 ? 'done' : 'stopped'
+	/** One icon for the whole batch: at work, or how it went. */
+	const overall = $derived<SubagentStatus>(
+		anyRunning
+			? 'working'
+			: items.some((item) => item.status === 'failed')
+				? 'failed'
+				: done.length > 0
+					? 'done'
+					: 'stopped'
 	);
 
 	// ── where it sits ────────────────────────────────────────────────────────
@@ -204,14 +228,11 @@
 		return () => clearTimeout(timer);
 	});
 	const isFolded = $derived(folded[place] || (foldedAtEnd && !pickedItem));
-	/** Nothing to switch between: its actions fit beside the status, without a footer. */
-	const single = $derived(!isFolded && items.length === 1);
 
 	function fold(on: boolean) {
 		const focused = anchor?.contains(document.activeElement);
 		folded[place] = on;
 		foldedAtEnd = false;
-		endPreview();
 		if (on) picked = null;
 		// Opening a finished batch: what went wrong is what there is to look at.
 		else if (!anyRunning) picked = items.find((item) => item.status === 'failed')?.id ?? picked;
@@ -237,24 +258,8 @@
 		};
 	}
 
-	/** Sweeping across the icons shouldn't flicker through every subagent. */
-	const HOVER_DELAY_MS = 80;
-	let previewTimer: ReturnType<typeof setTimeout> | undefined;
-	function preview(item: Item, delay = 0) {
-		clearTimeout(previewTimer);
-		if (isFolded) return;
-		if (delay === 0) previewed = item.id;
-		else previewTimer = setTimeout(() => (previewed = item.id), delay);
-	}
-	function endPreview() {
-		clearTimeout(previewTimer);
-		previewed = null;
-	}
-	onDestroy(() => clearTimeout(previewTimer));
-
 	function pick(item: Item) {
 		if (isFolded) fold(false);
-		endPreview();
 		picked = item.id;
 	}
 
@@ -277,8 +282,8 @@
 				parseSubagentToolResult(call.part.output)?.conversationId ??
 				liveSubagent(conversationId, id)?.id;
 			if (chat) href = subagentHref(chat);
-		} else if (call.part.toolName === CODING_SUBAGENT_TOOL) {
-			href = codingSubagentHref(conversationId, id, call.part.input);
+		} else {
+			href = codingHref(call);
 		}
 		return href ? [subagentLink(href, isRunning(status))] : [];
 	}
@@ -323,6 +328,63 @@
 		view.startedAt === null
 			? null
 			: formatElapsed(Math.max(0, (view.endedAt ?? at) - view.startedAt));
+
+	/** What a list row says under the title: the step at work, else how it went. */
+	function rowText({ view, status }: Item): string {
+		if (status === 'starting') return 'Handing off the task…';
+		if (status === 'working') {
+			return opensImage(view) ? view.images.at(-1)!.name : (view.steps.at(-1)?.text ?? 'Working…');
+		}
+		const time = elapsed(view);
+		if (status === 'done' && time) return `Done in ${time}`;
+		return LABEL[status];
+	}
+
+	/** The latest thing each working subagent looked at, for the folded line. */
+	const glances = $derived(
+		items
+			.filter((item) => isRunning(item.status))
+			.flatMap((item) => {
+				const image = item.view.images.at(-1);
+				return image ? [{ item, image }] : [];
+			})
+			.slice(0, 3)
+	);
+
+	/** The latest step opened the latest image. */
+	function opensImage({ steps, images }: SubagentView): boolean {
+		const image = images.at(-1);
+		return !!image && !!steps.at(-1)?.text.endsWith(image.name);
+	}
+	/** The steps under the images; the one that opened the shown image says nothing new. */
+	const stepsBelow = (view: SubagentView) =>
+		opensImage(view) ? view.steps.slice(0, -1) : view.steps;
+
+	/** Whether the list goes on below: it fades out there. */
+	let listGoesOn = $state(false);
+	function watchList(list: HTMLElement) {
+		const update = () => (listGoesOn = list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+		const observer = new ResizeObserver(update);
+		observer.observe(list);
+		for (const child of list.children) observer.observe(child);
+		list.addEventListener('scroll', update, { passive: true });
+		return () => {
+			observer.disconnect();
+			list.removeEventListener('scroll', update);
+		};
+	}
+
+	const anyImages = $derived(items.some((item) => item.view.images.length > 0));
+
+	/** Keeps the selected row in sight when the card moves on by itself. */
+	const keepInView = (selected: boolean) => (row: HTMLElement) => {
+		const list = row.parentElement;
+		if (!selected || !list) return;
+		const top = row.offsetTop - list.offsetTop;
+		if (top < list.scrollTop) list.scrollTop = top;
+		else if (top + row.offsetHeight > list.scrollTop + list.clientHeight)
+			list.scrollTop = top + row.offsetHeight - list.clientHeight;
+	};
 
 	const reduceMotion =
 		typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -377,25 +439,77 @@
 	{/if}
 {/snippet}
 
-{#snippet actions(shown: Item)}
-	<div class="ml-auto flex shrink-0 items-center gap-0.5 self-end">
-		{#if !isFolded && stoppable(shown)}
+{#snippet stopButton(item: Item)}
+	<button
+		type="button"
+		class={cn(iconButton, 'gap-1.5 border px-2.5 text-xs')}
+		{@attach keepFocus}
+		aria-label={`Stop ${item.view.title}`}
+		title="Stop this subagent"
+		aria-disabled={stopping === item.id}
+		onclick={() => void stop(item)}
+	>
+		{#if stopping === item.id}
+			<Loader2Icon class="size-3.5 animate-spin motion-reduce:animate-none" />
+		{:else}
+			<SquareIcon class="size-2.5 fill-current" strokeWidth={3} />
+		{/if}
+		{stopping === item.id ? 'Stopping…' : 'Stop'}
+	</button>
+{/snippet}
+
+{#snippet header()}
+	<div
+		class={cn(
+			'flex min-h-10 shrink-0 items-center gap-1 py-1 pr-1.5 pl-3',
+			!isFolded && 'border-b'
+		)}
+	>
+		<!-- Open, each row at work spins already. -->
+		{#if isFolded || !anyRunning || items.length === 1}
+			<span class="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
+				{@render statusIcon(overall)}
+			</span>
+		{/if}
+		{#if isFolded}
 			<button
 				type="button"
-				class={cn(iconButton, 'gap-1.5 px-2 text-xs')}
-				{@attach keepFocus}
-				aria-label={`Stop ${shown.view.title}`}
-				title="Stop this subagent"
-				aria-disabled={stopping === shown.id}
-				onclick={() => void stop(shown)}
+				class="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[13px] focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none pointer-coarse:py-2.5"
+				onclick={openHeadline}
 			>
-				{#if stopping === shown.id}
-					<Loader2Icon class="size-3.5 animate-spin motion-reduce:animate-none" />
+				{#if detail && !beside}
+					<span class="@max-lg:hidden">{detail}</span>
+					<!-- Narrow: the counts fit, half a title says nothing. -->
+					<span class="@lg:hidden">{items.length > 1 ? headline : detail}</span>
 				{:else}
-					<SquareIcon class="size-2.5 fill-current" strokeWidth={3} />
+					{headline}
 				{/if}
-				{stopping === shown.id ? 'Stopping…' : 'Stop'}
 			</button>
+			{#if !beside}
+				{#each glances as { item, image }, i (item.id)}
+					<button
+						type="button"
+						class={cn(
+							'aspect-video h-7 shrink-0 overflow-hidden rounded border bg-muted transition hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none',
+							i > 1 && '@max-lg:hidden'
+						)}
+						title={item.view.title}
+						aria-label={`See what ${item.view.title} looks at`}
+						onclick={() => pick(item)}
+					>
+						<img src={image.thumbUrl} alt="" class="size-full object-cover" />
+					</button>
+				{/each}
+			{/if}
+		{:else if items.length === 1 && shown}
+			<p class="min-w-0 flex-1 truncate px-1.5 text-sm font-medium" title={shown.view.title}>
+				{shown.view.title}
+			</p>
+		{:else}
+			<p class="min-w-0 flex-1 truncate px-1.5 text-[13px] font-medium">
+				{items.length} subagents
+				<span class="ml-1 font-normal text-muted-foreground">{summary}</span>
+			</p>
 		{/if}
 		<button
 			type="button"
@@ -411,7 +525,7 @@
 		{#if !anyRunning}
 			<button
 				type="button"
-				class={cn(iconButton, 'ml-1.5 text-muted-foreground hover:text-foreground')}
+				class={cn(iconButton, 'text-muted-foreground hover:text-foreground')}
 				aria-label="Close subagents"
 				title="Close"
 				onclick={() => (closedBatch = batch)}
@@ -422,18 +536,130 @@
 	</div>
 {/snippet}
 
+{#snippet row(item: Item)}
+	{@const selected = item === shown}
+	{@const image = item.view.images.at(-1)}
+	<button
+		type="button"
+		class={cn(
+			'flex w-full min-w-0 shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset',
+			selected && 'bg-accent ring-1 ring-foreground/30 ring-inset hover:bg-accent'
+		)}
+		aria-label={`${item.view.title}: ${LABEL[item.status]}`}
+		aria-pressed={selected}
+		{@attach keepInView(selected)}
+		onclick={() => pick(item)}
+	>
+		<span class="flex size-4 shrink-0 items-center justify-center self-start pt-0.5">
+			{@render statusIcon(item.status)}
+		</span>
+		<span class="min-w-0 flex-1">
+			<!-- The selected one's whole title: the details beside the list don't repeat it. -->
+			<span
+				class={cn(
+					'leading-[1.125rem]',
+					selected ? 'line-clamp-2 font-medium break-words' : 'block truncate'
+				)}>{item.view.title}</span
+			>
+			<span
+				class={cn(
+					'block truncate text-xs leading-4 text-muted-foreground',
+					item.status === 'failed' && 'text-destructive',
+					item.status === 'quiet' && 'text-warning-foreground'
+				)}>{rowText(item)}</span
+			>
+		</span>
+		{#if image}
+			<img
+				src={image.thumbUrl}
+				alt=""
+				class="aspect-video h-8 shrink-0 rounded border bg-muted object-cover"
+			/>
+		{:else if anyImages}
+			<!-- Keeps the text of all rows as wide. -->
+			<span class="aspect-video h-8 shrink-0"></span>
+		{/if}
+	</button>
+{/snippet}
+
+{#snippet details(item: Item)}
+	{@const text = item.status === 'done' || item.status === 'failed' ? item.view.activity : null}
+	{@const links = chatLinks(item)}
+	{@const steps = stepsBelow(item.view)}
+	<!-- Where it's wide (a single subagent above the composer), the images sit left of the text. -->
+	<div
+		class={cn(
+			'flex min-w-0 flex-col gap-2 px-3 py-2.5',
+			item.view.images.length > 0 &&
+				'@lg/details:grid @lg/details:grid-cols-[3fr_2fr] @lg/details:grid-rows-[auto_auto_1fr] @lg/details:gap-x-4'
+		)}
+	>
+		<p class="truncate text-xs leading-4 tabular-nums">
+			{@render statusLine(item)}
+			{#if item.view.stepCount}
+				<span class="text-muted-foreground">
+					· {item.view.stepCount}
+					{item.view.stepCount === 1 ? 'step' : 'steps'}
+				</span>
+			{/if}
+		</p>
+		{#key item.id}
+			<SubagentImages
+				images={item.view.images}
+				live={isRunning(item.status)}
+				class="@lg/details:col-start-1 @lg/details:row-span-3 @lg/details:row-start-1"
+			/>
+		{/key}
+		{#if text}
+			<p
+				class={cn(
+					'line-clamp-4 text-xs leading-[1.125rem] break-words',
+					item.status === 'failed' ? 'text-foreground' : 'text-muted-foreground'
+				)}
+			>
+				{text}
+			</p>
+		{:else if steps.length > 0}
+			<ol class="flex flex-col gap-1 text-xs leading-4 text-muted-foreground">
+				{#each steps as step, i (i)}
+					{@const latest = i === steps.length - 1}
+					<li
+						class={cn(
+							'min-w-0',
+							latest ? 'line-clamp-2 break-words text-foreground' : 'truncate',
+							latest && item.view.images.length > 0 && 'line-clamp-1 @lg/details:line-clamp-2',
+							// Under a large image there is only room for the step at work.
+							!latest && item.view.images.length > 0 && 'hidden @lg/details:block'
+						)}
+						title={step.text}
+					>
+						{step.text}
+					</li>
+				{/each}
+			</ol>
+		{/if}
+		<div class="flex min-h-7 items-center gap-x-4">
+			<AgentRowLinks {links} />
+			<button
+				type="button"
+				class="mt-0.5 rounded py-0.5 text-[13px] text-foreground/80 underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:py-2"
+				onclick={() => void jump(item)}>Show in chat</button
+			>
+			{#if stoppable(item)}<span class="ml-auto">{@render stopButton(item)}</span>{/if}
+		</div>
+	</div>
+{/snippet}
+
 <div bind:this={anchor} class={beside ? 'contents' : visible ? '@container mb-2' : 'hidden'}>
 	{#if visible && shown}
-		{@const text =
-			shown.status === 'done' || shown.status === 'failed' ? shown.view.activity : null}
 		<div
 			role="group"
 			aria-label={`Subagents: ${summary}`}
 			class={cn(
 				'flex flex-col overflow-hidden border bg-popover text-[13px] text-popover-foreground',
 				beside
-					? 'absolute bottom-4 left-full z-10 rounded-xl shadow-[0_6px_20px_rgb(0_0_0/0.1)]'
-					: 'rounded-2xl shadow-xs'
+					? 'absolute bottom-4 left-full z-10 max-h-[min(75dvh,42rem)] rounded-xl shadow-[0_6px_20px_rgb(0_0_0/0.1)]'
+					: 'max-h-[min(68dvh,36rem)] rounded-2xl shadow-xs @xl:max-h-[min(55dvh,26rem)]'
 			)}
 			style:width={beside
 				? isFolded
@@ -443,142 +669,44 @@
 			style:max-width={beside ? `${Math.min(WIDTH, gutter - MARGIN)}px` : undefined}
 			transition:fade={{ duration: reduceMotion ? 0 : 150 }}
 			onpointerenter={() => (inside = true)}
-			onpointerleave={() => {
-				inside = false;
-				endPreview();
-			}}
+			onpointerleave={() => (inside = false)}
 			onfocusin={() => (inside = true)}
 			onfocusout={() => (inside = false)}
 		>
+			{@render header()}
 			{#if !isFolded}
-				<div class="px-3.5 pt-2.5 pb-2">
-					<button
-						type="button"
-						class="group/title flex w-full items-start gap-1.5 rounded text-left text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
-						title="Show it in the chat"
-						onclick={() => void jump(shown)}
-					>
-						<span class="line-clamp-2 min-w-0 flex-1 leading-5 break-words">{shown.view.title}</span
-						>
-						<ArrowUpIcon
-							class="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover/title:text-foreground"
-							aria-hidden="true"
-						/>
-					</button>
-					<p class="mt-0.5 flex items-center justify-between gap-3 text-xs leading-4 tabular-nums">
-						<span class="min-w-0 truncate">{@render statusLine(shown)}</span>
-						{#if single}
-							<span class="-my-1.5 -mr-1.5 flex">{@render actions(shown)}</span>
-						{:else}
-							<span class="shrink-0 text-muted-foreground">
-								{#if grouped}
-									{done.length} of {items.length} done
-								{:else}
-									<span class="sr-only">Subagent</span>
-									{items.indexOf(shown) + 1} of {items.length}
-								{/if}
-							</span>
-						{/if}
-					</p>
-					{#if text}
-						<p
-							class={cn(
-								'mt-1.5 line-clamp-4 text-xs leading-[1.125rem] break-words',
-								shown.status === 'failed' ? 'text-foreground' : 'text-muted-foreground'
-							)}
-						>
-							{text}
-						</p>
-					{:else if shown.view.steps.length > 0}
-						<ol class="mt-1.5 flex flex-col gap-1 text-xs leading-4 text-muted-foreground">
-							{#each shown.view.steps as step, i (step.n ?? step.text)}
-								<li
-									class={cn('flex gap-2', i === shown.view.steps.length - 1 && 'text-foreground')}
-								>
-									{#if step.n !== null}<span class="shrink-0 tabular-nums">Step {step.n}</span>{/if}
-									<span
-										class={cn(
-											'min-w-0',
-											i === shown.view.steps.length - 1 ? 'line-clamp-2 break-words' : 'truncate'
-										)}
-										title={step.text}>{step.text}</span
-									>
-								</li>
-							{/each}
-						</ol>
-					{/if}
-					<AgentRowLinks links={chatLinks(shown)} />
-				</div>
-			{/if}
-			{#if !single}
-				<div class={cn('flex min-h-9 items-center gap-0.5 px-2 py-1', !isFolded && 'border-t')}>
-					{#if isFolded && !anyRunning}
-						<span class="flex size-7 shrink-0 items-center justify-center" aria-hidden="true">
-							{@render statusIcon(outcome)}
-						</span>
-					{:else}
+				<!-- The list on top and the selected one below it; side by side where that fits. -->
+				<div class={cn('flex min-h-0 flex-col', !beside && items.length > 1 && '@xl:flex-row')}>
+					{#if items.length > 1}
 						<div
+							{@attach watchList}
 							class={cn(
-								'flex min-w-0 flex-wrap items-center gap-0.5',
-								isFolded && 'max-w-[70%] shrink-0'
+								'flex shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain border-b p-1.5',
+								beside ? 'max-h-56' : 'max-h-[12.5rem]',
+								listGoesOn &&
+									'[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]',
+								!beside && '@xl:max-h-none @xl:w-[45%] @xl:border-r @xl:border-b-0'
 							)}
 						>
-							{#each icons as item (item.id)}
-								<button
-									type="button"
-									class={cn(
-										iconButton,
-										!isFolded && item === shown && 'bg-accent ring-1 ring-border'
-									)}
-									aria-label={`${item.view.title}: ${LABEL[item.status]}`}
-									aria-pressed={!isFolded && item === shown}
-									title={isFolded ? `${item.view.title}: ${LABEL[item.status]}` : undefined}
-									onpointerenter={(e) => {
-										if (e.pointerType !== 'touch') preview(item, HOVER_DELAY_MS);
-									}}
-									onfocus={(e) => {
-										if (e.currentTarget.matches(':focus-visible')) preview(item);
-									}}
-									onblur={endPreview}
-									onclick={() => pick(item)}
-								>
-									{@render statusIcon(item.status)}
-								</button>
-							{/each}
+							{#each rows as item (item.id)}{@render row(item)}{/each}
 							{#if groupable}
 								<button
 									type="button"
-									class={cn(iconButton, 'gap-1 px-1.5 text-xs tabular-nums')}
-									aria-label={`${done.length} done, show each`}
+									class="flex shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset pointer-coarse:py-2.5"
 									aria-expanded={doneExpanded}
-									title={doneExpanded ? 'Hide finished ones' : `${done.length} done, show each`}
 									onclick={() => (doneExpanded = !doneExpanded)}
 								>
-									{#if doneExpanded}
-										Less
-									{:else}
+									<span class="flex size-4 shrink-0 items-center justify-center">
 										{@render statusIcon('done')}
-										{done.length}
-									{/if}
+									</span>
+									{doneExpanded ? 'Hide finished ones' : `${done.length} done, show each`}
 								</button>
 							{/if}
 						</div>
 					{/if}
-					{#if isFolded}
-						<button
-							type="button"
-							class="min-w-0 truncate rounded px-1.5 py-1 text-left text-xs focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none pointer-coarse:py-3"
-							onclick={openHeadline}
-						>
-							{#if detail && !beside}
-								<span class="@max-lg:hidden">{detail}</span>
-								<span class="@lg:hidden">{headline}</span>
-							{:else}
-								{headline}
-							{/if}
-						</button>
-					{/if}
-					{@render actions(shown)}
+					<div class="@container/details min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+						{@render details(shown)}
+					</div>
 				</div>
 			{/if}
 		</div>

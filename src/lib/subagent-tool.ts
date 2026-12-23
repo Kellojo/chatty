@@ -52,6 +52,31 @@ export interface SubagentProgress {
 	activeAt: number | null;
 }
 
+/** An image a subagent looked at (a screenshot it took, a picture it opened). */
+export interface SubagentImage {
+	/** The step that read it, or its attachment. */
+	id: string;
+	name: string;
+	url: string;
+	/** A smaller copy, where there is one. */
+	thumbUrl: string;
+	/** When it was looked at (ms), if known. */
+	at: number | null;
+}
+
+/** Images listed per subagent, the latest ones. */
+export const MAX_SUBAGENT_IMAGES = 100;
+
+/** What a coding task's subagent did so far, read from its own thread. */
+export interface CodingSubagentActivity {
+	/** How many tool steps it took. */
+	steps: number;
+	/** The latest few steps, oldest first. */
+	recent: string[];
+	/** Oldest first. */
+	images: SubagentImage[];
+}
+
 /** A subagent as the transcript page and the chat's row see it. */
 export interface SubagentInfo {
 	/** Its conversation, or for a coding task's subagent the call that started it. */
@@ -69,6 +94,8 @@ export interface SubagentInfo {
 	error: string | null;
 	/** While it runs. */
 	progress: SubagentProgress | null;
+	/** The images it looked at, oldest first. */
+	images?: SubagentImage[];
 }
 
 /** A subagent and its chat, as the transcript page shows it. */

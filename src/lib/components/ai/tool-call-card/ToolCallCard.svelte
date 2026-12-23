@@ -403,8 +403,8 @@
 				<span
 					class={cn(
 						'min-w-0 truncate font-medium text-foreground/90',
-						// A short label of our own; the summary beside it shouldn't squeeze it.
-						nestedSummary && 'shrink-0'
+						// A short label stays whole; what's beside it gives way.
+						(nestedSummary || display.label.length <= 24) && 'shrink-0'
 					)}
 					title={display.label}>{display.label}</span
 				>

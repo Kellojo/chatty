@@ -23,13 +23,15 @@ import { conversationToolAllowlist, runChatTurnHeadless } from '../chat/service.
 import { ASK_USER_TOOL } from '../tools/askUser.js';
 import {
 	MAX_CONCURRENT_SUBAGENTS,
+	MAX_SUBAGENT_IMAGES,
 	REPORT_CUT_MARKER,
 	RUN_SUBAGENT_TOOL,
 	SUBAGENT_TITLE_PREFIX,
+	type SubagentImage,
 	type SubagentInfo,
 	type SubagentToolResult
 } from '$lib/subagent-tool.js';
-import { describeTool } from '$lib/tool-meta.js';
+import { stepText } from '$lib/tool-meta.js';
 
 const log = createLogger('subagents');
 /** Longest report handed back; the transcript keeps all of it. */
@@ -90,32 +92,52 @@ const RECENT_STEPS = 3;
 
 const ENDINGS: ReadonlySet<string> = new Set(['completed', 'failed', 'stopped']);
 
-/**
- * What a running subagent is doing, from its reply as stored so far (the chat
- * engine writes it as it streams): its tool steps and the latest ones, in words.
- */
-function progressOf(db: Db, conversationId: string): SubagentInfo['progress'] {
-	const none = {
-		steps: 0,
-		current: null,
-		recent: [],
+type StoredPart = {
+	type: string;
+	toolName?: string;
+	input?: unknown;
+	url?: unknown;
+	mediaType?: unknown;
+};
+
+/** The parts of the subagent's reply as stored so far (the chat engine writes it as it streams). */
+function replyParts(db: Db, conversationId: string): StoredPart[] {
+	const last = listLatestMessages(db, conversationId, 1).find((m) => m.role === 'assistant');
+	if (!last) return [];
+	try {
+		return JSON.parse(last.parts) as StoredPart[];
+	} catch {
+		return [];
+	}
+}
+
+/** What a running subagent is doing: its tool steps and the latest ones, in words. */
+function progressOf(parts: StoredPart[], conversationId: string): SubagentInfo['progress'] {
+	const tools = parts.filter((p) => p.type === 'dynamic-tool' || p.type.startsWith('tool-'));
+	const recent = tools
+		.slice(-RECENT_STEPS)
+		.map((part) =>
+			stepText(
+				part.type === 'dynamic-tool' ? (part.toolName ?? 'tool') : part.type.slice(5),
+				part.input
+			)
+		);
+	return {
+		steps: tools.length,
+		current: recent.at(-1) ?? null,
+		recent,
 		activeAt: getStreamActiveAt(conversationId)
 	};
-	const last = listLatestMessages(db, conversationId, 1).find((m) => m.role === 'assistant');
-	if (!last) return none;
-	let parts: { type: string; toolName?: string; input?: unknown }[];
-	try {
-		parts = JSON.parse(last.parts) as typeof parts;
-	} catch {
-		return none;
-	}
-	const tools = parts.filter((p) => p.type === 'dynamic-tool' || p.type.startsWith('tool-'));
-	const recent = tools.slice(-RECENT_STEPS).map((part) => {
-		const name = part.type === 'dynamic-tool' ? (part.toolName ?? 'tool') : part.type.slice(5);
-		const { label, detail } = describeTool(name, part.input);
-		return detail ? `${label}: ${detail}` : label;
-	});
-	return { ...none, steps: tools.length, current: recent.at(-1) ?? null, recent };
+}
+
+/** The images its tools made or captured (browser screenshots, generated images). */
+function imagesOf(parts: StoredPart[]): SubagentImage[] {
+	return parts
+		.filter((p) => p.type === 'file' && String(p.mediaType).startsWith('image/'))
+		.map((p) => p.url)
+		.filter((url): url is string => typeof url === 'string')
+		.map((url, i) => ({ id: url, name: `Image ${i + 1}`, url, thumbUrl: url, at: null }))
+		.slice(-MAX_SUBAGENT_IMAGES);
 }
 
 /** The subagent's state for its transcript page and the parent's row. */
@@ -129,8 +151,10 @@ export function describeSubagent(
 	const parent = db
 		.prepare('SELECT title, kind FROM conversations WHERE id = ?')
 		.get(row.subagent_of) as { title: string; kind: string } | undefined;
+	const parts = replyParts(db, row.id);
 	const base = {
 		id: row.id,
+		images: imagesOf(parts),
 		description: descriptionOf(row.title),
 		parentId: row.subagent_of,
 		parentTitle: parent?.title || 'Chat',
@@ -143,7 +167,7 @@ export function describeSubagent(
 			status: 'running',
 			endedAt: null,
 			error: null,
-			progress: progressOf(db, row.id)
+			progress: progressOf(parts, row.id)
 		};
 	}
 	if (row.subagent_status && ENDINGS.has(row.subagent_status)) {

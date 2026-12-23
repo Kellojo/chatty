@@ -4,6 +4,7 @@
  * Shared by builtin MCP tools and coding-agent (T3) items.
  */
 
+import { hasImageExtension } from './coding-assets.js';
 import { parseSubagentToolResult } from './subagent-tool.js';
 
 export type ToolKind =
@@ -301,13 +302,30 @@ function compactArgs(args: Record<string, unknown>): string | null {
 	return text.length <= 80 ? text : null;
 }
 
+/** The image file a step opened to look at it (`Read` of a screenshot), if it did. */
+export function viewedImagePath(name: string, input: unknown): string | null {
+	if (TOOL_META[name]?.kind !== 'read' && name !== 'view_image') return null;
+	const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+	const path = args.file_path ?? args.path;
+	return typeof path === 'string' && hasImageExtension(path) ? path : null;
+}
+
+/** One step in a few words: "Edited helm.gd", "pnpm test", "Searched: sweep_angle". */
+export function stepText(name: string, input: unknown): string {
+	const { label, detail, kind } = describeTool(name, input);
+	if (!detail) return label;
+	if (kind === 'command') return detail;
+	const isPath = PATH_FIELDS.has(TOOL_META[name]?.detail ?? '') || name === 'edit_files';
+	return isPath ? `${label} ${basename(detail)}` : `${label}: ${detail}`;
+}
+
 /** "list_recipes" → "List recipes" for tools from user-added MCP servers. */
 function humanize(name: string): string {
 	const words = name.replace(/[_-]+/g, ' ').trim();
 	return /^[a-z0-9 ]+$/.test(words) ? words.charAt(0).toUpperCase() + words.slice(1) : name;
 }
 
-function basename(path: string): string {
+export function basename(path: string): string {
 	const parts = path.split(/[\\/]/).filter(Boolean);
 	return parts[parts.length - 1] ?? path;
 }
@@ -326,7 +344,9 @@ function fileList(files: unknown): string | null {
 		: names.join(', ');
 }
 
-const LEADING_CD = /^cd\s+("[^"]*"|'[^']*'|\S+)\s*(?:;|&&)\s*/;
+/** Setup in front of the command itself: `cd <dir> &&`, `S=/some/path;`. */
+const LEADING_SETUP =
+	/^(?:(?:cd\s+|(?:export\s+)?[A-Za-z_]\w*=)(?:"[^"]*"|'[^']*'|[^\s;&"'$(]+)\s*(?:;|&&)\s*)+/;
 
 // Coding agents (T3) report tools they don't classify as a free-form title,
 // e.g. "Read C:/repo/file.ts" or "Round 1 sidebar review".
@@ -356,8 +376,8 @@ export function describeTool(name: string, input: unknown): ToolDisplay {
 		if (name === 'question' || name === 'AskUserQuestion') detail = firstQuestion(args.questions);
 		if (detail && meta.detail && PATH_FIELDS.has(meta.detail)) detail = shortPath(detail);
 		if (name === 'TodoWrite') detail = todoSummary(args.todos);
-		// Agents prefix most commands with `cd <repo> &&`; the directory rarely matters.
-		if (detail && meta.kind === 'command') detail = detail.replace(LEADING_CD, '') || detail;
+		// Agents prefix most commands with `cd <repo> &&` and the like; it rarely matters.
+		if (detail && meta.kind === 'command') detail = detail.replace(LEADING_SETUP, '') || detail;
 		// A step title stored as a command ("Preparing workspace") reads best as the label itself.
 		if (meta.kind === 'command' && isTitle(detail)) {
 			return { label: detail!, detail: null, kind: meta.kind, server: null, prose: true };

@@ -18,6 +18,11 @@
 		if (!res.ok) throw new Error(body?.message ?? 'Could not load the output');
 		return body?.output ?? '';
 	}
+
+	function imageSource(step: string) {
+		const url = `${api}/image?${call}&${new URLSearchParams({ step })}`;
+		return { url, thumbUrl: `${url}&thumb=1` };
+	}
 </script>
 
 {#key data.subagent.id}
@@ -29,5 +34,6 @@
 		source={`${api}?${call}`}
 		pollMs={2500}
 		{loadOutput}
+		{imageSource}
 	/>
 {/key}

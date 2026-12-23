@@ -11,7 +11,9 @@
 		type ChatContainerContext
 	} from '$lib/components/ai/chat-container/index.js';
 	import {
+		setToolImageSource,
 		setToolOutputLoader,
+		type ToolImageSource,
 		type ToolOutputLoader
 	} from '$lib/components/ai/tool-call-card/tool-output-context.js';
 	import AgentRunStatus from '$lib/components/app/AgentRunStatus.svelte';
@@ -39,7 +41,8 @@
 		source,
 		pollMs = 1500,
 		stopUrl = null,
-		loadOutput
+		loadOutput,
+		imageSource
 	}: {
 		subagent: SubagentInfo;
 		messages: ChatMessage[];
@@ -53,10 +56,13 @@
 		stopUrl?: string | null;
 		/** Fetches a step's output when it's opened, for transcripts that leave outputs out. */
 		loadOutput?: ToolOutputLoader;
+		/** Where the images its steps opened are; without it they aren't shown. */
+		imageSource?: ToolImageSource;
 	} = $props();
 
 	untrack(() => {
 		if (loadOutput) setToolOutputLoader(loadOutput);
+		if (imageSource) setToolImageSource(imageSource);
 	});
 
 	let subagent = $state.raw(untrack(() => initialSubagent));
