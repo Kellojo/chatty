@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import ChatView from '$lib/components/app/ChatView.svelte';
 	import Lazy from '$lib/components/app/Lazy.svelte';
@@ -10,8 +11,27 @@
 
 	const groups = $derived(pickerModelGroups(data.modelCatalog));
 	$effect.pre(() => syncModelCatalog(data.modelCatalog));
-	// The topbar's Chat | Canvas toggle rewrites `?view=` in place; without it, the load's default.
-	const canvasView = $derived((page.url.searchParams.get('view') ?? data.view) === 'canvas');
+	const conversationId = $derived(data.conversation.id);
+	// The view to show without `?view=`. Read once per conversation, so a reload of the page data
+	// never switches the view under the user (another device may have changed it).
+	let lastView = $derived.by(() => {
+		void conversationId;
+		return untrack(() => data.lastView);
+	});
+	// The topbar's Chat | Canvas toggle rewrites `?view=` in place.
+	const canvasView = $derived((page.url.searchParams.get('view') ?? lastView) === 'canvas');
+
+	/** Remembers the view switched to, so opening the conversation again goes back to it. */
+	function rememberView(view: 'chat' | 'canvas') {
+		lastView = view;
+		// Best effort: on failure the conversation just opens on the view saved before.
+		fetch(`/api/conversations/${conversationId}/view`, {
+			method: 'PUT',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ view }),
+			keepalive: true
+		}).catch(() => {});
+	}
 </script>
 
 {#key data.conversation.id}
@@ -37,6 +57,7 @@
 		canvas={canvasView ? board : undefined}
 		requestExtras={canvasView ? () => session.requestExtras() : undefined}
 		canvasSession={canvasView ? session : undefined}
+		onviewchange={rememberView}
 	/>
 	{#snippet board()}
 		<Lazy when load={() => import('$lib/components/canvas/Canvas.svelte')}>

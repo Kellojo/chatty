@@ -50,6 +50,7 @@
 		privateData = PRIVATE_DATA_OFF,
 		contextUsage = null,
 		view = 'chat',
+		onviewchange,
 		drawerOpen = false,
 		ontoggledrawer,
 		onupdated
@@ -82,6 +83,8 @@
 		contextUsage?: ContextUsage | null;
 		/** Chat or canvas view of this conversation; the toggle switches it through `?view=`. */
 		view?: 'chat' | 'canvas';
+		/** The user switched the view. */
+		onviewchange?: (view: 'chat' | 'canvas') => void;
 		/** Canvas view: whether the chat drawer is open. */
 		drawerOpen?: boolean;
 		/** Canvas view: opens or closes the chat drawer. */
@@ -171,6 +174,7 @@
 
 	function setView(next: 'chat' | 'canvas') {
 		if (next === view) return;
+		onviewchange?.(next);
 		const url = new URL(page.url);
 		url.searchParams.set('view', next);
 		// The page reads the view from the URL, so reload and back/forward keep it.

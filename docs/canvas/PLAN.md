@@ -420,8 +420,10 @@ switch, and nothing else:
 - The page `src/routes/(app)/chat/[id]/+page.svelte` decides the view from `?view=canvas` and
   passes `<Canvas …/>` as the snippet. `+page.server.ts` loads the board when it exists. The
   toggle writes the view back to the URL with `goto(…, { replaceState: true, noScroll: true,
-  keepFocus: true })`, so reload and back/forward keep it. Sidebar links to a conversation that
-  has a board open in canvas view by default. The conversation list query in
+  keepFocus: true })`, so reload and back/forward keep it. Without
+  `?view=`, a conversation with a board opens on the view it was left on (`boards.last_view`, saved
+  by the toggle through `PUT /api/conversations/[id]/view`); a board the AI started counts as left
+  on the chat. The conversation list query in
   `src/lib/server/db/repo/conversations.ts` adds `EXISTS (SELECT 1 FROM boards b WHERE
   b.conversation_id = c.id) AS has_board`, exposed as `hasBoard: boolean` on the list item type.
   The same flag picks the board icon.

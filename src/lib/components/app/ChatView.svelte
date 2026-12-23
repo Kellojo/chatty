@@ -147,7 +147,8 @@
 		privateData = PRIVATE_DATA_OFF,
 		canvas,
 		requestExtras,
-		canvasSession
+		canvasSession,
+		onviewchange
 	}: {
 		conversation: Conversation;
 		/** The newest page of messages; earlier ones load on scroll. */
@@ -181,6 +182,8 @@
 		requestExtras?: () => Record<string, unknown>;
 		/** The canvas's shared state: selection chips, drawer, AI-turn changes. */
 		canvasSession?: CanvasSession;
+		/** The user switched between chat and canvas view. */
+		onviewchange?: (view: 'chat' | 'canvas') => void;
 	} = $props();
 
 	// Local edits apply immediately; reloaded page data (e.g. a task settled or
@@ -1892,6 +1895,7 @@
 		{privateData}
 		contextUsage={isCoding ? null : contextUsage}
 		view={canvas ? 'canvas' : 'chat'}
+		{onviewchange}
 		{drawerOpen}
 		ontoggledrawer={canvasSession ? () => setDrawerOpen(!drawerOpen) : undefined}
 		onupdated={(updated) => {

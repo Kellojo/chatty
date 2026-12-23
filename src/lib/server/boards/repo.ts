@@ -4,11 +4,16 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/index.js';
 import { isItemType, type BoardItem, type BoardSnapshot } from '$lib/boards/items.js';
 
+/** The two views of a conversation that has a canvas. */
+export type ConversationView = 'chat' | 'canvas';
+
 export interface BoardRow {
 	id: string;
 	conversation_id: string;
 	version: number;
 	preset: string;
+	/** The view the user was last on; opening the conversation goes back to it. */
+	last_view: ConversationView;
 	created_at: number;
 	updated_at: number;
 }
@@ -55,7 +60,7 @@ export function getBoardByConversation(db: Db, conversationId: string): BoardRow
 		BoardRow | undefined;
 }
 
-/** Whether the conversation has a canvas (gates the board tools, picks the default view). */
+/** Whether the conversation has a canvas (gates the board tools). */
 export function hasBoard(db: Db, conversationId: string): boolean {
 	return !!db.prepare('SELECT 1 FROM boards WHERE conversation_id = ?').get(conversationId);
 }
@@ -87,9 +92,15 @@ export function ensureBoard(
 	return getBoardByConversation(db, conversationId)!;
 }
 
+/** Remembers the view the user switched to; no-op when the conversation has no board. */
+export function setBoardLastView(db: Db, conversationId: string, view: ConversationView): void {
+	db.prepare('UPDATE boards SET last_view = ? WHERE conversation_id = ?').run(view, conversationId);
+}
+
 /**
  * The canvas of one of the user's chats, created on first use (the MCP gateway names it by
  * conversation id, so a coding agent can start a canvas without the user opening it first).
+ * One created here starts with the chat as its last view: the user hasn't been on the canvas.
  * Undefined for someone else's, deleted or non-chat conversation.
  */
 export function ensureBoardForConversationOwner(
@@ -103,7 +114,12 @@ export function ensureBoardForConversationOwner(
 			 WHERE id = ? AND user_id = ? AND kind = 'chat' AND deleted_at IS NULL`
 		)
 		.get(conversationId, userId);
-	return owned ? ensureBoard(db, conversationId) : undefined;
+	if (!owned) return undefined;
+	const existing = getBoardByConversation(db, conversationId);
+	if (existing) return existing;
+	ensureBoard(db, conversationId);
+	setBoardLastView(db, conversationId, 'chat');
+	return getBoardByConversation(db, conversationId);
 }
 
 /**

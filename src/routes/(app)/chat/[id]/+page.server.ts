@@ -32,7 +32,7 @@ import { modelCatalogInfo } from '$lib/server/llm/model-catalog.js';
 import { getBoardByConversation, loadBoardSnapshot } from '$lib/server/boards/repo.js';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, params, url, untrack, isDataRequest }) => {
+export const load: PageServerLoad = ({ locals, params, isDataRequest }) => {
 	const user = locals.user;
 	if (!user) error(401, { message: 'Unauthorized' });
 	const db = getDb();
@@ -70,13 +70,11 @@ export const load: PageServerLoad = ({ locals, params, url, untrack, isDataReque
 			status: (run?.status as DispatchInfo['status']) ?? null
 		};
 	}
-	// A conversation with a canvas opens on it unless the URL asks for the chat. The Chat | Canvas
-	// toggle only changes `?view=`, which the page reads itself, so it doesn't rerun this load.
 	const boardRow = getBoardByConversation(db, conversation.id);
 	const board = boardRow ? loadBoardSnapshot(db, boardRow) : null;
-	const asked = untrack(() => url.searchParams.get('view'));
-	const view: 'chat' | 'canvas' =
-		(asked ?? (board ? 'canvas' : 'chat')) === 'canvas' ? 'canvas' : 'chat';
+	// A conversation with a canvas opens on the view it was left on. The page reads `?view=`, which
+	// overrides this, itself: switching views must not rerun this load.
+	const lastView = boardRow?.last_view ?? 'chat';
 	// Older messages are fetched on demand from /api/conversations/[id]/messages.
 	const page = listMessagesPage(db, conversation.id)!;
 	return {
@@ -106,6 +104,6 @@ export const load: PageServerLoad = ({ locals, params, url, untrack, isDataReque
 					.map(agentToPublic),
 		generating: hasActiveStream(conversation.id),
 		board,
-		view
+		lastView
 	};
 };
