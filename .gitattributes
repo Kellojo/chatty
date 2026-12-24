@@ -1,4 +1,5 @@
 # Shell scripts run inside Linux containers; CRLF breaks their shebang.
 *.sh text eol=lf
+docker/t3code/git-credential-env text eol=lf
 # Applied to package files byte for byte.
 patches/* text eol=lf

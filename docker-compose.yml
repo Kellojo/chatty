@@ -58,6 +58,15 @@ services:
       - '127.0.0.1:3773:3773'
     environment:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Optional: git and pull requests on GitHub and a Gitea server, and
+      # Chatty's MCP servers for the agents. See the README.
+      GH_TOKEN: ${GH_TOKEN:-}
+      GITEA_TOKEN: ${GITEA_TOKEN:-}
+      GITEA_CLI_HOST: ${GITEA_CLI_HOST:-}
+      GIT_USER_NAME: ${GIT_USER_NAME:-}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
+      CHATTY_API_KEY: ${CHATTY_API_KEY:-}
+      CHATTY_MCP_URL: http://app:3000/api/mcp
     volumes:
       - t3code:/data
     restart: unless-stopped

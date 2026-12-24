@@ -76,6 +76,10 @@ services:
       - '127.0.0.1:3773:3773' # plain HTTP: put HTTPS in front to reach it from elsewhere
     environment:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN}
+      #GH_TOKEN: ${GH_TOKEN}
+      #GITEA_TOKEN: ${GITEA_TOKEN}
+      #GITEA_CLI_HOST: https://git.example.com
+      #CHATTY_API_KEY: ${CHATTY_T3CODE_API_KEY}
     volumes:
       - ./t3code:/data
 
@@ -252,6 +256,17 @@ The `t3code` service runs a [T3 Code](https://github.com/pingdotgg/t3code) serve
 3. Get a sign-in link: `docker compose exec t3code t3 auth pairing create --base-url http://localhost:3773`. It works once and expires after 5 minutes. A browser that opened it stays signed in, until it goes 30 days unused. A fresh token is also printed to the log at every start. Revoke sessions with `t3 auth session revoke <id>` or in T3 Code under **Settings → Sharing & access**.
 
 The port is published on `127.0.0.1` only, since the server speaks plain HTTP. To reach it from elsewhere, put an HTTPS reverse proxy in front on its own (sub)domain, then use that address as `--base-url`. Claude runs in full-access mode inside the container, with the container as the boundary, and it can reach the internet (Anthropic's API, git remotes, package registries).
+
+**Git, pull requests and Chatty's MCP servers.** All optional, set as environment variables on the `t3code` service. Agents can read every one of them, so keep each token as narrow as the host allows.
+
+| Variable                          | What it does                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GH_TOKEN`                        | GitHub: clone and push over HTTPS, and T3 Code's pull requests, issues and checks. Use a fine-grained token limited to the repositories it needs, with Contents and Pull requests read/write.                                                                                                                                                               |
+| `GITEA_TOKEN`, `GITEA_CLI_HOST`   | A Gitea or Forgejo server, e.g. `GITEA_CLI_HOST=https://git.example.com`: clone and push over HTTPS, and pull requests, issues and checks through the bundled [`gt`](https://gitea.com/gitea/cli). Make the token under **Settings → Applications** with repository read/write and user read; to limit it to some repositories, give it to a separate user. |
+| `GIT_USER_NAME`, `GIT_USER_EMAIL` | The author of the agents' commits.                                                                                                                                                                                                                                                                                                                          |
+| `CHATTY_API_KEY`                  | A Chatty API key with the MCP gateway scope: every agent session gets Chatty's MCP servers, as far as the key allows. `CHATTY_MCP_URL` sets the address (default `http://chatty:3000/api/mcp`, Chatty's container on the same network).                                                                                                                     |
+
+The tokens stay in the environment: git asks a credential helper that answers from `GH_TOKEN` and `GITEA_TOKEN` per host, and `gt` reads `GITEA_TOKEN` itself. Chatty's server is added once to T3 Code's settings as `${CHATTY_API_KEY}`, which T3 Code fills in when a session starts; change it in **Settings → Tools** like any other server. Remotes must use `https://` addresses for the tokens to apply.
 
 ## Private data
 

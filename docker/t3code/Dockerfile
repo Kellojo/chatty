@@ -7,6 +7,8 @@
 FROM node:24-trixie-slim
 
 ARG T3CODE_VERSION=0.1.17
+# Gitea's CLI, which T3 Code uses for Gitea pull requests, issues and checks.
+ARG GT_VERSION=2.3.0
 ARG TARGETARCH
 
 RUN apt-get update \
@@ -27,6 +29,22 @@ RUN set -eu; \
     ln -s /opt/t3/t3 /usr/local/bin/t3; \
     rm -f /tmp/*
 
+# gt from Gitea's download server, verified against its published checksum.
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in amd64|arm64) arch=${TARGETARCH:-amd64} ;; *) echo "unsupported arch ${TARGETARCH}" >&2; exit 1 ;; esac; \
+    file="gitea-cli-${GT_VERSION}-linux-${arch}"; \
+    cd /tmp; \
+    curl -fsSLO "https://dl.gitea.com/gitea-cli/${GT_VERSION}/${file}"; \
+    curl -fsSLO "https://dl.gitea.com/gitea-cli/${GT_VERSION}/${file}.sha256"; \
+    sha256sum -c "${file}.sha256"; \
+    install -m 755 "${file}" /usr/local/bin/gt; \
+    rm -f /tmp/*
+
+# Git asks git-credential-env for HTTPS logins: GH_TOKEN for github.com,
+# GITEA_TOKEN for the Gitea server, straight from the environment.
+COPY --chmod=755 git-credential-env /usr/local/bin/git-credential-env
+RUN git config --system credential.helper env
+
 # /data is the user's home: T3 Code's database, the Claude Code install and
 # login, git credentials, and the projects in ~/projects. Login shells reset
 # PATH in /etc/profile, so profile.d puts ~/.local/bin (where claude is) back.
@@ -41,6 +59,7 @@ ENV HOME=/data \
     T3CODE_TELEMETRY_ENABLED=false
 
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY add-chatty-mcp.mjs /usr/local/lib/t3code/add-chatty-mcp.mjs
 
 VOLUME /data
 WORKDIR /data

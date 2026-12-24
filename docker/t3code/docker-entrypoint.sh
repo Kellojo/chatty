@@ -14,5 +14,20 @@ if ! command -v claude >/dev/null 2>&1; then
   fi
 fi
 
+# Compose passes optional variables as empty strings; drop those, so T3 Code,
+# gt and the agents see them as not set rather than as an empty token.
+for name in CLAUDE_CODE_OAUTH_TOKEN GH_TOKEN GITEA_TOKEN GITEA_CLI_HOST CHATTY_API_KEY; do
+  eval "[ -n \"\${$name:-}\" ] || unset $name"
+done
+
+# Commit author for agents' commits.
+[ -n "${GIT_USER_NAME:-}" ] && git config --global user.name "$GIT_USER_NAME"
+[ -n "${GIT_USER_EMAIL:-}" ] && git config --global user.email "$GIT_USER_EMAIL"
+
+# Chatty's MCP servers for every agent session, when Chatty gave us a key.
+if [ -n "${CHATTY_API_KEY:-}" ]; then
+  node /usr/local/lib/t3code/add-chatty-mcp.mjs || echo "Could not add Chatty's MCP server." >&2
+fi
+
 cd "$HOME/projects"
 exec "$@"
