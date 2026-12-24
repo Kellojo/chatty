@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { BoardItem, BoardSnapshot } from '$lib/boards/items.js';
 import Canvas from './Canvas.svelte';
@@ -55,6 +56,7 @@ const board: BoardSnapshot = { id: 'b1', conversationId: 'c1', version: 3, prese
 
 describe('Canvas', () => {
 	it('renders the board items, tools and keeps the session in sync', async () => {
+		await page.viewport(1280, 800);
 		const session = new CanvasSession();
 		const screen = render(Canvas, { conversationId: 'c1', initialBoard: board, session });
 		await expect
@@ -85,5 +87,49 @@ describe('Canvas', () => {
 
 		session.deselect('n1');
 		await expect.poll(() => session.chips.length).toBe(0);
+	});
+
+	it.each([
+		['mouse', 'mouse'],
+		['a finger', 'touch']
+	])('only pans and zooms on phones, dragging with %s', async (_, pointerType) => {
+		await page.viewport(390, 844);
+		const session = new CanvasSession();
+		const screen = render(Canvas, { conversationId: 'c1', initialBoard: board, session });
+		await expect.poll(() => session.viewport).toBeDefined();
+		await expect.element(screen.getByRole('toolbar', { name: 'View' })).toBeInTheDocument();
+		expect(screen.getByRole('toolbar', { name: 'Board tools' }).query()).toBeNull();
+		expect(screen.getByRole('button', { name: /^Undo/ }).query()).toBeNull();
+		expect(screen.getByRole('button', { name: /Switch version/ }).query()).toBeNull();
+
+		// Dragging an item moves the camera, not the item, and selects nothing.
+		const note = document.querySelector<HTMLElement>('[data-item-id="n1"]')!;
+		const before = note.getBoundingClientRect();
+		const left = note.style.left;
+		const at = (dx: number, dy: number) => ({
+			bubbles: true,
+			cancelable: true,
+			clientX: before.x + 10 + dx,
+			clientY: before.y + 10 + dy,
+			button: 0,
+			pointerId: 1,
+			pointerType
+		});
+		note.dispatchEvent(new PointerEvent('pointerdown', at(0, 0)));
+		note.dispatchEvent(new PointerEvent('pointermove', at(40, 30)));
+		note.dispatchEvent(new PointerEvent('pointerup', at(40, 30)));
+		await expect.poll(() => Math.round(note.getBoundingClientRect().x - before.x)).toBe(40);
+		expect(note.style.left).toBe(left);
+		expect(session.chips).toEqual([]);
+
+		// Neither double-tapping nor the keyboard edits or adds anything.
+		note.dispatchEvent(new MouseEvent('dblclick', at(40, 30)));
+		note.parentElement!.parentElement!.dispatchEvent(new MouseEvent('dblclick', at(0, 300)));
+		for (const init of [{ key: 'a', ctrlKey: true }, { key: 'Delete' }, { key: 'n' }])
+			document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+		await new Promise((r) => setTimeout(r, 50));
+		expect(document.querySelector('[contenteditable="plaintext-only"]')).toBeNull();
+		expect(document.querySelectorAll('[data-item-id]').length).toBe(items.length);
+		expect(session.chips).toEqual([]);
 	});
 });

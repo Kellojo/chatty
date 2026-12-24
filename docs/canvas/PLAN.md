@@ -1,6 +1,6 @@
 # Canvas — plan
 
-A whiteboard you work on *with* the AI. You talk to it through the same floating chat bar as a
+A whiteboard you work on _with_ the AI. You talk to it through the same floating chat bar as a
 normal chat; it answers by placing and editing things on the board: live HTML previews, images,
 sticky notes, frames, maps, links. You can add your own items and leave comments that the AI
 reads and resolves. Works in normal chat and in coding mode.
@@ -9,12 +9,12 @@ Mocks: [`mocks/canvas.html`](mocks/canvas.html) — open with `?state=design|tri
 
 ## 1. What it's for (the jobs to be done)
 
-| Job | What the board holds | What the AI does |
-|---|---|---|
-| **Design an interface** | 2–4 HTML variants in a frame, reference screenshots, notes | Writes variants as self-contained HTML, revises a variant into a new *version*, answers comments pinned on a variant, makes a "variant of this" |
-| **Plan a trip** | Map, one frame per day with place cards, checklist note, budget | Searches places/web, lays out days, keeps map pins in sync with place cards, flags gotchas as notes |
-| **Brainstorm / plan** | Sticky notes, frames as clusters, arrows | Generates notes, clusters them into frames, summarises a frame into a text item |
-| **Coding** (coding mode) | `html_render` outputs, workspace screenshots, notes | The T3 agent's HTML renders and images land on the board automatically; the agent can also call board tools through Chatty's MCP gateway |
+| Job                      | What the board holds                                            | What the AI does                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Design an interface**  | 2–4 HTML variants in a frame, reference screenshots, notes      | Writes variants as self-contained HTML, revises a variant into a new _version_, answers comments pinned on a variant, makes a "variant of this" |
+| **Plan a trip**          | Map, one frame per day with place cards, checklist note, budget | Searches places/web, lays out days, keeps map pins in sync with place cards, flags gotchas as notes                                             |
+| **Brainstorm / plan**    | Sticky notes, frames as clusters, arrows                        | Generates notes, clusters them into frames, summarises a frame into a text item                                                                 |
+| **Coding** (coding mode) | `html_render` outputs, workspace screenshots, notes             | The T3 agent's HTML renders and images land on the board automatically; the agent can also call board tools through Chatty's MCP gateway        |
 
 Non-goals for v1: realtime multi-user collaboration, freehand-drawing fidelity (pen is basic),
 Excalidraw/Figma import, presentation mode.
@@ -28,7 +28,7 @@ Excalidraw/Figma import, presentation mode.
    sidebar creates a conversation and opens it in canvas view. Everything a chat has (model
    picker, memory, attachments, branches, coding mode) just works, and the transcript is
    still there in Chat view or the canvas's chat drawer.
-   *Why:* coding mode already reuses `ChatView` + `/api/chat`; a separate board entity would need
+   _Why:_ coding mode already reuses `ChatView` + `/api/chat`; a separate board entity would need
    its own model loop and would fork coding support.
    **ChatView hosts the canvas.** Canvas view is ChatView with a different layout, not a second
    chat client, so every composer feature keeps working unchanged: queue, attachments, skills,
@@ -38,7 +38,7 @@ Excalidraw/Figma import, presentation mode.
 
 2. **Own DOM renderer in Svelte, not Excalidraw.** Items are real DOM nodes inside one
    `transform: translate() scale()` world layer.
-   *Why:* the core items (sandboxed HTML iframes, images, markdown, maps) are DOM anyway.
+   _Why:_ the core items (sandboxed HTML iframes, images, markdown, maps) are DOM anyway.
    Excalidraw can't host arbitrary HTML (allow-listed embeds only), and the whiteboard repo shows
    the React-island cost (prop ping-pong, theme workarounds, MutationObserver toolbar hacks).
    The v1 lesson from that repo — a 1.4k-line `BoardController` — is avoided by splitting into
@@ -62,9 +62,9 @@ Excalidraw/Figma import, presentation mode.
 6. **HTML is served sandboxed, never inlined.** `GET /api/boards/[id]/items/[itemId]/html?v=`
    checks that the board's conversation belongs to the session user (404 otherwise) and returns
    `sandboxedHtmlResponse()` from `src/lib/server/t3/html-render.ts` (CSP `sandbox allow-scripts
-   allow-forms allow-downloads; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+allow-forms allow-downloads; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
    nosniff, no-referrer, no-store). The `<iframe>` repeats it: `sandbox="allow-scripts
-   allow-forms allow-downloads"`, `referrerpolicy="no-referrer"`, `loading="lazy"`.
+allow-forms allow-downloads"`, `referrerpolicy="no-referrer"`, `loading="lazy"`.
    `allow-same-origin`, `allow-top-navigation` and `allow-popups` are **never** granted, so a
    page can't read Chatty cookies or navigate the app; links go through the existing
    `ui/open-link` postMessage (`src/lib/html-render.ts`) and the link-safety modal. Iframes are
@@ -86,23 +86,23 @@ Today the whiteboard app is connected to Chatty as an external MCP server (`crea
 `add_elements`, `get_board`, … through `mcp/clientManager.ts`), so Chatty can already draw on
 whiteboard boards from a normal chat. That stays.
 
-| | whiteboard (Excalidraw) | Chatty canvas |
-|---|---|---|
-| Purpose | Drawing tool the AI can also edit | AI chat whose output is laid out on a board |
-| Live HTML, comments, sticky notes, chat bar, coding mode | — | ✓ |
-| Multi-user realtime, rich drawing, shapes, folders | ✓ | — (single user; tabs stay in sync) |
+|                                                          | whiteboard (Excalidraw)           | Chatty canvas                               |
+| -------------------------------------------------------- | --------------------------------- | ------------------------------------------- |
+| Purpose                                                  | Drawing tool the AI can also edit | AI chat whose output is laid out on a board |
+| Live HTML, comments, sticky notes, chat bar, coding mode | —                                 | ✓                                           |
+| Multi-user realtime, rich drawing, shapes, folders       | ✓                                 | — (single user; tabs stay in sync)          |
 
 **Ported, not shared.** The two repos have no common package, and their element models differ
 (Excalidraw elements vs. canvas items), so code is copied and adapted, never imported across
 repos. The ported pieces:
 
-| From whiteboard | To Chatty | Notes |
-|---|---|---|
-| Simple-spec → full element expansion (`src/lib/server/mcp/elements.ts`) | `src/lib/server/boards/placement.ts` + `items.ts` defaults | Keeps the idea, adds placement. Whiteboard relied on prompt rules, and models overlapped items. |
-| `describeElements` compact read-back | `src/lib/server/boards/describe.ts` | Same output style: ids, rounded rects, labels, non-default colours only. |
-| Text-size estimate (`CHAR_WIDTH = 0.5 × fontSize`, greedy wrap) | `src/lib/boards/geometry.ts` `estimateTextSize` | Used to size AI-placed notes before the client measures them. |
-| Image fetch with SSRF block + MIME sniff (`src/lib/server/mcp/images.ts`) | Phase 3 `add_items({type:'image', url})` | Chatty already has an `api/image` proxy with its own trust rules. That proxy is the first choice; the port is only needed if the model passes arbitrary URLs. |
-| Live map (`src/lib/board/live-map.ts`) | Phase 3 `map` item | Chatty already ships leaflet; the port is the item wrapper, not the map. |
+| From whiteboard                                                           | To Chatty                                                  | Notes                                                                                                                                                         |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simple-spec → full element expansion (`src/lib/server/mcp/elements.ts`)   | `src/lib/server/boards/placement.ts` + `items.ts` defaults | Keeps the idea, adds placement. Whiteboard relied on prompt rules, and models overlapped items.                                                               |
+| `describeElements` compact read-back                                      | `src/lib/server/boards/describe.ts`                        | Same output style: ids, rounded rects, labels, non-default colours only.                                                                                      |
+| Text-size estimate (`CHAR_WIDTH = 0.5 × fontSize`, greedy wrap)           | `src/lib/boards/geometry.ts` `estimateTextSize`            | Used to size AI-placed notes before the client measures them.                                                                                                 |
+| Image fetch with SSRF block + MIME sniff (`src/lib/server/mcp/images.ts`) | Phase 3 `add_items({type:'image', url})`                   | Chatty already has an `api/image` proxy with its own trust rules. That proxy is the first choice; the port is only needed if the model passes arbitrary URLs. |
+| Live map (`src/lib/board/live-map.ts`)                                    | Phase 3 `map` item                                         | Chatty already ships leaflet; the port is the item wrapper, not the map.                                                                                      |
 
 **Tool collision.** Tool names are global and unprefixed: `buildTools` keeps raw MCP names and
 skips a later server's tool if the name is already taken, logging only a warning. Whiteboard
@@ -112,6 +112,7 @@ already owns `get_board`, `list_boards`, `create_board`, `add_elements`, `update
 test builds the catalog with the builtin board server plus a fake external server that exposes
 whiteboard's tool names, and asserts both sets are present. With names disjoint, the rules are
 about choosing the right tool:
+
 - The board section of the system prompt (§6.3) says: "This conversation has a canvas. Use the
   `canvas_*` tools for it. Use whiteboard tools only when the user names their whiteboard app or a
   whiteboard board."
@@ -146,8 +147,8 @@ No whiteboard changes are needed.
     board: the drawer's composer (§3.2) shows the same chips and "Ask AI" thread context, and
     the draft text moves between dock and drawer.
   - **Reply card** above the bar: the latest assistant text, collapsed to ~3 lines, with
-    *Show changes* (zooms to and flashes the changed items), *Undo AI changes* (reverts the whole
-    turn's ops), *Open chat*. It folds into a one-line "Chatty updated 2 items" pill when you
+    _Show changes_ (zooms to and flashes the changed items), _Undo AI changes_ (reverts the whole
+    turn's ops), _Open chat_. It folds into a one-line "Chatty updated 2 items" pill when you
     start panning or editing, or after 8 s without hover. It never covers board content you are
     working on.
   - **Status pill** while streaming: "Placing 3 variants…" + Stop.
@@ -164,7 +165,7 @@ open. Board tool calls render as compact rows ("Added 11 items to the board · S
 ### 3.3 HTML item focus & versions — mock `focus`
 
 Selecting an HTML item shows a context toolbar: **Interact**, **version picker** (v3 ▾ with
-summaries, *Compare side by side*, *Restore this version*, which appends a new version that
+summaries, _Compare side by side_, _Restore this version_, which appends a new version that
 copies the old content, so history is never rewritten), **Source** (read-only code view, reuse the coding file
 viewer's highlighter), **Open** (full-tab sandboxed page), **Duplicate as variant**, ⋯ (resize
 presets: mobile 390, tablet 768, desktop 1280; delete). Compare creates a temporary split view of
@@ -173,14 +174,14 @@ two versions, not new board items.
 ### 3.4 Empty canvas — mock `empty`
 
 "What are we working on?" with four templates: **UI design**, **Trip plan**, **Brainstorm**,
-**Blank**. A template sets the board's *preset* (adds a short system-prompt section, see §6.3) and
+**Blank**. A template sets the board's _preset_ (adds a short system-prompt section, see §6.3) and
 seeds a frame or two. The chat bar placeholder shows example prompts.
 
 ### 3.5 Mobile — mock `mobile`
 
-Top bar collapses to back · title (opens the menu) · icon-only Chat/Canvas toggle. The tool strip becomes a
-horizontal pill above the chat bar (select, hand, note, text, image, comment, + more). One-finger
-drag pans in Hand mode or on empty canvas; pinch zooms; long-press selects. The reply card shrinks
+Top bar collapses to back · title (opens the menu) · icon-only Chat/Canvas toggle. The board is
+**view only**: no tool strip, undo/redo, selection or editing. One-finger drag pans from anywhere,
+also on items; pinch or the zoom menu zooms. Changes go through the chat. The reply card shrinks
 to one line ("Tap to open chat") and opens the drawer as a bottom sheet. Comment threads also open
 as a bottom sheet (tapping a pin), never as a floating popover.
 
@@ -201,16 +202,16 @@ as a bottom sheet (tapping a pin), never as a floating popover.
 
 ### 3.7 Loading, error and empty states — mocks `trip` (ghost), `focus` (failed card)
 
-| Situation | What you see |
-|---|---|
-| Board loading | Islands render immediately; items fade in; skeleton rects from the cached last layout. |
-| AI tool call streaming | Dashed **ghost** at the final rect with "Adding “Pastéis de Belém”…" (from partial tool input). |
-| AI tool call rejected (zod / unknown id / board too big) | Ghost turns into a red-outlined card for 4s, then disappears; the error goes back to the model as the tool result (`err()` in `servers/shared.ts`) so it can retry, and the chat drawer shows the failed call like any tool error. Nothing half-applied: `applyOps` runs in one SQLite transaction. |
-| HTML fails to render | Iframe posts `error` events via the existing postMessage bridge; card shows **Preview failed to load** + first error line, *Ask AI to fix* (sends error + source to chat), *View source*. Older versions stay usable. A page that never reports ready within 10s shows the same card with "Timed out". |
-| Image missing | Grey placeholder with filename + "Image unavailable", keeps its size. |
-| Image from a blocked host | Placeholder "Blocked: host" with **Load** (this once) and **Trust host**, same rules as images in replies. The canvas tools warn the model about it, and `canvas_screenshot` leaves the image out too. |
-| SSE disconnected | Top-right island shows "Offline · 2 edits queued". Queued ops retry on reconnect. If the server has a newer version of an item, or the item was deleted or moved to another frame in the meantime, that op is **skipped**, never merged blindly. The toast lists the skipped items ("1 edit skipped: ‘Keep it to one screen’ was deleted"), using the same wording as the skipped items after Undo AI changes. |
-| Item `error` state | `props.error?: string` is a transient client field, never stored. |
+| Situation                                                | What you see                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Board loading                                            | Islands render immediately; items fade in; skeleton rects from the cached last layout.                                                                                                                                                                                                                                                                                                                         |
+| AI tool call streaming                                   | Dashed **ghost** at the final rect with "Adding “Pastéis de Belém”…" (from partial tool input).                                                                                                                                                                                                                                                                                                                |
+| AI tool call rejected (zod / unknown id / board too big) | Ghost turns into a red-outlined card for 4s, then disappears; the error goes back to the model as the tool result (`err()` in `servers/shared.ts`) so it can retry, and the chat drawer shows the failed call like any tool error. Nothing half-applied: `applyOps` runs in one SQLite transaction.                                                                                                            |
+| HTML fails to render                                     | Iframe posts `error` events via the existing postMessage bridge; card shows **Preview failed to load** + first error line, _Ask AI to fix_ (sends error + source to chat), _View source_. Older versions stay usable. A page that never reports ready within 10s shows the same card with "Timed out".                                                                                                         |
+| Image missing                                            | Grey placeholder with filename + "Image unavailable", keeps its size.                                                                                                                                                                                                                                                                                                                                          |
+| Image from a blocked host                                | Placeholder "Blocked: host" with **Load** (this once) and **Trust host**, same rules as images in replies. The canvas tools warn the model about it, and `canvas_screenshot` leaves the image out too.                                                                                                                                                                                                         |
+| SSE disconnected                                         | Top-right island shows "Offline · 2 edits queued". Queued ops retry on reconnect. If the server has a newer version of an item, or the item was deleted or moved to another frame in the meantime, that op is **skipped**, never merged blindly. The toast lists the skipped items ("1 edit skipped: ‘Keep it to one screen’ was deleted"), using the same wording as the skipped items after Undo AI changes. |
+| Item `error` state                                       | `props.error?: string` is a transient client field, never stored.                                                                                                                                                                                                                                                                                                                                              |
 
 ### 3.8 Accessibility & keyboard
 
@@ -218,7 +219,7 @@ as a bottom sheet (tapping a pin), never as a floating popover.
   left-to-right, children inside their frame) → top-right island → chat dock. `F6` cycles between
   these regions.
 - **Items are focusable** (`tabindex="0"`, `role="group"`, `aria-label="Note: Keep it to one
-  screen"`, `aria-roledescription="board item"`). Arrow keys nudge 1px (Shift: 10px), Enter edits
+screen"`, `aria-roledescription="board item"`). Arrow keys nudge 1px (Shift: 10px), Enter edits
   text or enters Interact for HTML/maps, Esc steps back out, Delete removes, `/` focuses the chat
   bar. All toolbar buttons have labels + tooltips with the shortcut.
 - **Visible focus**: 2px `--ring` outline, distinct from the blue selection outline.
@@ -334,6 +335,7 @@ unaffected. Keys with `NULL` access resolve through `defaultMcpAccess`, so the h
 rule covers them too.
 
 **Lifecycle & growth.**
+
 - Deleting a conversation soft-deletes it as today; when the existing purge in
   `src/lib/server/jobs.ts` hard-deletes it, `ON DELETE CASCADE` removes the board, items,
   versions, ops and comments. Board-image attachments go with the conversation's attachments.
@@ -350,6 +352,7 @@ rule covers them too.
 
 **Reference integrity.** `parent_id`, arrow `from`/`to` and map `markers[].itemId` point at other
 items, and the JSON ones can't have foreign keys, so `applyOps` owns them:
+
 - An op that references a missing or soft-deleted item is rejected with a named error ("arrow
   a3: `to` item n9 does not exist").
 - Deleting an item updates its dependants **in the same transaction, as extra logged ops**. An
@@ -366,19 +369,19 @@ Images reuse `attachments` (`props.attachmentId`); workspace/remote images reuse
 
 **Item `props` per type** (zod schemas in `src/lib/boards/items.ts`, shared by client and server):
 
-| type | props |
-|---|---|
-| note | `text, color: yellow\|pink\|green\|blue\|purple\|gray` |
-| text | `text, size: s\|m\|l\|xl, align` |
-| image | `attachmentId \| src, alt, fit` |
-| html | `title, viewport: {w,h}` (content lives in versions) |
-| markdown | `markdown` |
-| link | `url, title?, description?, image?` |
-| frame | `title, color?` |
-| arrow | `from?, to?, points?, label?, style` |
-| map | `center, zoom, markers: [{itemId?, lat, lng, label, color}]` |
-| place | `name, lat?, lng?, time?, duration?, cost?, tags[], imageSrc?, url?` |
-| drawing | `points, stroke, width` |
+| type     | props                                                                |
+| -------- | -------------------------------------------------------------------- |
+| note     | `text, color: yellow\|pink\|green\|blue\|purple\|gray`               |
+| text     | `text, size: s\|m\|l\|xl, align`                                     |
+| image    | `attachmentId \| src, alt, fit`                                      |
+| html     | `title, viewport: {w,h}` (content lives in versions)                 |
+| markdown | `markdown`                                                           |
+| link     | `url, title?, description?, image?`                                  |
+| frame    | `title, color?`                                                      |
+| arrow    | `from?, to?, points?, label?, style`                                 |
+| map      | `center, zoom, markers: [{itemId?, lat, lng, label, color}]`         |
+| place    | `name, lat?, lng?, time?, duration?, cost?, tags[], imageSrc?, url?` |
+| drawing  | `points, stroke, width`                                              |
 
 ## 5. Code structure
 
@@ -409,6 +412,7 @@ src/lib/components/canvas/
 
 **How ChatView hosts it.** `ChatView.svelte` (~2k lines) gets two optional props and a layout
 switch, and nothing else:
+
 - `canvas?: Snippet`: when set, the root becomes `relative`, the snippet renders as an
   `absolute inset-0` layer behind everything, and the `ChatContainer` + `MessageTimeline` block
   renders inside the drawer (`CanvasDrawer.svelte`, toggled from the topbar) instead of the main
@@ -420,12 +424,12 @@ switch, and nothing else:
 - The page `src/routes/(app)/chat/[id]/+page.svelte` decides the view from `?view=canvas` and
   passes `<Canvas …/>` as the snippet. `+page.server.ts` loads the board when it exists. The
   toggle writes the view back to the URL with `goto(…, { replaceState: true, noScroll: true,
-  keepFocus: true })`, so reload and back/forward keep it. Without
+keepFocus: true })`, so reload and back/forward keep it. Without
   `?view=`, a conversation with a board opens on the view it was left on (`boards.last_view`, saved
   by the toggle through `PUT /api/conversations/[id]/view`); a board the AI started counts as left
   on the chat. The conversation list query in
   `src/lib/server/db/repo/conversations.ts` adds `EXISTS (SELECT 1 FROM boards b WHERE
-  b.conversation_id = c.id) AS has_board`, exposed as `hasBoard: boolean` on the list item type.
+b.conversation_id = c.id) AS has_board`, exposed as `hasBoard: boolean` on the list item type.
   The same flag picks the board icon.
 - Coding conversations keep all their topbar and composer extras in canvas view: the coding
   context bar, task bar, pending-request cards and file dialog, because they are ChatView's own.
@@ -442,7 +446,7 @@ switch, and nothing else:
   existing `src/lib/chat-send.ts`, and ChatView calls it. A server-project unit test asserts that
   `extras` is merged for both a normal send and a regenerate, and absent when not given. Mounting
   all of ChatView in a browser test isn't needed for this.
-- *Done-criterion for the ChatView change:* Chat view renders and behaves exactly as before.
+- _Done-criterion for the ChatView change:_ Chat view renders and behaves exactly as before.
   The existing `MessageNav.svelte.spec.ts` / `CodingFileDialog.svelte.spec.ts` and `pnpm check`
   pass, and a manual smoke test of send, regenerate, a coding turn and a queued message passes in
   both views.
@@ -452,8 +456,9 @@ most **8 live iframes** exist at once (nearest to the viewport centre win). Ever
 and any HTML item below 35% zoom, shows its **snapshot** or, if none exists yet, a skeleton
 with the title and version.
 
-*Snapshots are optional, and nothing depends on them existing.*
-- **Baseline (Phase 1b):** a *title card*: title, version, viewport size, and a tiny colour strip
+_Snapshots are optional, and nothing depends on them existing._
+
+- **Baseline (Phase 1b):** a _title card_: title, version, viewport size, and a tiny colour strip
   taken from the page's `<meta name="theme-color">` or body background if it is cheap to read.
   Hovering or selecting a title card mounts the live iframe, which takes one of the 8 live
   slots, so you can always see the real thing. The minimap draws plain rects and never uses
@@ -477,16 +482,16 @@ with the title and version.
 All tools are scoped to the board of the current conversation (`CallerContext.conversationId`);
 the gateway variant takes an explicit `board_id` (§6.4).
 
-| tool | input | notes |
-|---|---|---|
-| `canvas_get_board` | `{ frame?, include_html?: false }` | Compact description: ids, type, rounded rect, parent, short text, comment threads (unresolved), current viewport + selection. HTML source only on request. |
-| `canvas_add_items` | `{ items: ItemSpec[] }` | Geometry optional → placement helper. `parent` puts items in a frame grid. Client ids allowed so arrows can reference new items in the same call. Returns ids + final rects. |
-| `canvas_update_items` | `{ patches: {id, …partial}[] }` | Moving a frame moves children; arrows follow. |
-| `canvas_set_html` | `{ id?, title, html, summary, parent?, viewport? }` | Creates an HTML item or appends a version. `summary` labels the version. The prompt asks for **< 30 KB per document** (inline CSS, no base64 images; use image items or URLs). The hard cap is 512 KB. Tool arguments that fail to parse as JSON (typical when a local model truncates) return a distinct error, "your tool call was cut off after N characters; send a smaller document or split styles", not the zod message. |
-| `canvas_delete_items` | `{ ids, with_children? }` | Soft delete. |
-| `canvas_arrange` | `{ ids \| frame, layout: grid\|row\|column, gap? }` | Deterministic layout so the model never has to compute coordinates for tidy-ups. |
-| `canvas_reply_comment` | `{ thread_id, body, resolve? }` | |
-| `canvas_view_item` | `{ id }` | Returns the item's snapshot (§5) as an image so the model can check its own HTML. Only registered when the conversation's model supports image input (existing model capability flags); `canvas_get_board` always includes image `alt` text and HTML titles and summaries, so text-only models still know what's there. Phase 3. |
+| tool                   | input                                               | notes                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canvas_get_board`     | `{ frame?, include_html?: false }`                  | Compact description: ids, type, rounded rect, parent, short text, comment threads (unresolved), current viewport + selection. HTML source only on request.                                                                                                                                                                                                                                                                      |
+| `canvas_add_items`     | `{ items: ItemSpec[] }`                             | Geometry optional → placement helper. `parent` puts items in a frame grid. Client ids allowed so arrows can reference new items in the same call. Returns ids + final rects.                                                                                                                                                                                                                                                    |
+| `canvas_update_items`  | `{ patches: {id, …partial}[] }`                     | Moving a frame moves children; arrows follow.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `canvas_set_html`      | `{ id?, title, html, summary, parent?, viewport? }` | Creates an HTML item or appends a version. `summary` labels the version. The prompt asks for **< 30 KB per document** (inline CSS, no base64 images; use image items or URLs). The hard cap is 512 KB. Tool arguments that fail to parse as JSON (typical when a local model truncates) return a distinct error, "your tool call was cut off after N characters; send a smaller document or split styles", not the zod message. |
+| `canvas_delete_items`  | `{ ids, with_children? }`                           | Soft delete.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `canvas_arrange`       | `{ ids \| frame, layout: grid\|row\|column, gap? }` | Deterministic layout so the model never has to compute coordinates for tidy-ups.                                                                                                                                                                                                                                                                                                                                                |
+| `canvas_reply_comment` | `{ thread_id, body, resolve? }`                     |                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `canvas_view_item`     | `{ id }`                                            | Returns the item's snapshot (§5) as an image so the model can check its own HTML. Only registered when the conversation's model supports image input (existing model capability flags); `canvas_get_board` always includes image `alt` text and HTML titles and summaries, so text-only models still know what's there. Phase 3.                                                                                                |
 
 Existing tools compose: `generate_image` → `add_items({type:'image', attachmentId})`;
 `search_places` / `web_search` → `place` items.
@@ -518,6 +523,7 @@ regenerate or branch (the server returns 400 on `branchFrom`), so the regenerate
 §6.5 doesn't apply to them.
 
 **Where each piece goes:**
+
 - `bodySchema` in `src/routes/api/chat/+server.ts` gets `board: boardContextSchema.optional()`.
   The schema is `src/lib/boards/context.ts` (ids ≤ 50, viewport rect, threadId?), shared with
   the client, and it flows through `ChatTurnRequest` into `runChatTurn`.
@@ -561,7 +567,8 @@ Coding turns run on T3, so Chatty's in-process tools aren't available to the age
 renders — open in chat" link card instead of flooding the board.
 
 **As built:**
-- *Projection* (`server/t3/board-projection.ts`, `server/boards/projection.ts`, migration 0103):
+
+- _Projection_ (`server/t3/board-projection.ts`, `server/boards/projection.ts`, migration 0103):
   the follower offers each finished `html_render` call once. T3 tool calls have no render id
   to re-render under, so **a page rendered again under the same title** (among projected pages
   still on the board) becomes a new version; each call id is recorded in `board_projections`
@@ -571,14 +578,14 @@ renders — open in chat" link card instead of flooding the board.
   over 512 KB; a page that still doesn't fit, and pages past the 20th of a turn, are counted on
   one grey note per turn. If the user deleted the "Agent output" frame, pages go on the board
   without it. Coding turns have no image parts, so only pages are projected.
-- *Screenshots.* `canvas_screenshot` (chat and gateway, offered when `BROWSER_WS_URL` is set)
+- _Screenshots._ `canvas_screenshot` (chat and gateway, offered when `BROWSER_WS_URL` is set)
   returns a JPEG of the whole board, one frame with its contents, or one item, so an agent can
   look at what it built, e.g. between iterations of a page. An html item is rendered on its own at
   its size (`full_page`: its scroll height, up to 6000 px), any `version`; boards and frames are
   laid out as static HTML by `boards/render.ts` (pages in sandboxed iframes, attachments inlined)
   and scaled to fit 1600 px. Shots run in a throwaway context on the shared browser
   (`withRenderPage`), through the egress proxy like the browser tools; `theme` picks light or dark.
-- *Workspace files by path.* Through the gateway, `canvas_set_html` and the html and image
+- _Workspace files by path._ Through the gateway, `canvas_set_html` and the html and image
   items of `canvas_add_items` take `path` (a file inside the coding task's workspace) instead of
   the page or picture itself. Chatty reads it from the coding machine through T3
   (`t3/board-files.ts`: pages with `projects.readFile`, read whole, up to the 512 KB a version
@@ -588,7 +595,7 @@ renders — open in chat" link card instead of flooding the board.
   their tools have no `path`.
 - Canvas HTML items send Chatty's theme with T3's host protocol, as the chat's inline frames
   do, so projected pages look the same in both.
-- *Gateway tools* take `conversation_id` (not `board_id`). Every coding turn's text carries it,
+- _Gateway tools_ take `conversation_id` (not `board_id`). Every coding turn's text carries it,
   and a gateway call on one of the key owner's chats creates the board if it has none, so the
   user never has to open the canvas first. The line says when a canvas is worth it (visual
   work: interface designs, mockups, diagrams, visualizations, or when the user asks; everything
@@ -604,7 +611,7 @@ Phase 2 ships projection; gateway tools in Phase 3.
 
 - `applyOps` publishes a new `ServerEvent` variant (add it to the union in `src/lib/types.ts`;
   the bus is typed by it): `{ type: 'board.updated'; conversationId; boardId; version; items:
-  BoardItem[]; deleted: string[] }`. Item rows are sent without HTML content: the iframe loads
+BoardItem[]; deleted: string[] }`. Item rows are sent without HTML content: the iframe loads
   the current version from the HTML route, so payloads stay small. The canvas subscribes with
   the existing `onServerEvent` in `src/lib/state/events.svelte.ts`. It ignores events whose
   `version` is ≤ the one it has, and refetches the board if it sees a gap (version jumped by more
@@ -626,8 +633,8 @@ Phase 2 ships projection; gateway tools in Phase 3.
   is a denormalised copy of the latest `turn_id` that touched the item, and it only drives the
   "AI" badge. `applyOps` sets it on AI ops and clears it to NULL on any user op that touches the
   item, so the badge disappears once you edit the item and stays gone in every tab.
-- **Edits:** editing a user message sends a *new* user message with `branchFrom = <old message
-  id>`. Before running the new turn, the server reverts the ops of every turn whose `turn_id` is
+- **Edits:** editing a user message sends a _new_ user message with `branchFrom = <old message
+id>`. Before running the new turn, the server reverts the ops of every turn whose `turn_id` is
   the old message id **or any later user message on the active branch**, newest first. These are
   exactly the replies the edit makes disappear from view. The new turn's ops then carry the new
   id. Regenerate works the same way, with the old and new ids being equal.
@@ -644,7 +651,7 @@ Phase 2 ships projection; gateway tools in Phase 3.
 - **Comments are part of a turn.** `canvas_reply_comment` writes `kind = 'comment'` ops. Undo AI
   changes deletes the AI's replies and re-opens the threads it resolved.
 - **Undo has two scopes, and they don't mix:**
-  - **⌘Z / ⇧⌘Z** undo *your own* ops in *this tab* (`history.svelte.ts`, in memory, cleared on
+  - **⌘Z / ⇧⌘Z** undo _your own_ ops in _this tab_ (`history.svelte.ts`, in memory, cleared on
     reload). AI ops never enter this stack, so ⌘Z can't silently revert something the AI did and
     you never saw. If an op you're undoing targets an item the AI has since changed (its version
     moved on), that step is skipped and a toast says why.
@@ -653,15 +660,15 @@ Phase 2 ships projection; gateway tools in Phase 3.
     are skipped and listed in the toast. The revert is itself logged as user ops, so ⌘Z redoes
     it. Other tabs just receive the resulting `board.updated`.
 
-
 ## 7. Phases
 
 **Phase 0 — groundwork (2–3 days)**
+
 - Migration 0101 (tables + builtin seed row), `items.ts`, `geometry.ts` (placement, text
   estimate) with unit tests, `repo.ts`, `service.applyOps` with tests, `board.updated` in
   `ServerEvent`.
 - ChatView `canvas` / `requestExtras` props + layout switch (§5), with Chat view unchanged.
-- *Done when:*
+- _Done when:_
   - `applyOps` unit tests show these hold:
     - one call bumps `boards.version` by exactly 1 and publishes exactly one `board.updated`;
     - an invalid op rolls back the whole batch;
@@ -671,6 +678,7 @@ Phase 2 ships projection; gateway tools in Phase 3.
   - A gateway test shows that a new API key's `defaultMcpAccess` excludes `builtin-board`.
 
 **Phase 1a — canvas you can use by hand (≈2 weeks)**
+
 - Route `(app)/chat/[id]` gets `?view=canvas`; Chat | Canvas toggle in `ChatTopbar`;
   "New canvas" in sidebar; board icon on canvas conversations.
 - Board API + `applyOps` + `board.updated` SSE; viewport, select/move/resize, snapping, local
@@ -679,7 +687,7 @@ Phase 2 ships projection; gateway tools in Phase 3.
 - 1a is **online-only**: edits are sent immediately, and a failed request shows a toast and
   refetches the board. Other tabs stay in sync through `board.updated`. The offline queue (§3.7)
   is Phase 2b.
-- *Cut line if 1a runs long:* snapping and the minimap slip to Phase 2. Arrow binding/re-routing
+- _Cut line if 1a runs long:_ snapping and the minimap slip to Phase 2. Arrow binding/re-routing
   and the pen are already in Phase 2b.
 - Done when: a board seeded with 200 notes + 10 images (seed script `scripts/seed-board.ts`)
   pans and zooms smoothly. **Check:** a manual Chrome DevTools Performance recording of 5 s of
@@ -688,11 +696,12 @@ Phase 2 ships projection; gateway tools in Phase 3.
   stay in sync with a second tab.
 
 **Phase 1b — AI on the board (≈1 week)**
+
 - Board MCP server: `canvas_get_board`, `canvas_add_items`, `canvas_update_items`, `canvas_set_html`, `canvas_delete_items`,
   `canvas_arrange`; placement helper; HTML items + sandbox route + failed-render card.
 - Chat dock with selection chips and reply card, drawer, the `board` body field, and the coding
-  selection line (§6.2). In 1b the reply card has **Show changes** and **Open chat** only. *Undo
-  AI changes* arrives with Phase 2.
+  selection line (§6.2). In 1b the reply card has **Show changes** and **Open chat** only. _Undo
+  AI changes_ arrives with Phase 2.
 - **Revert on regenerate/edit, server-side and automatic** (§6.5 "Edits"): runs **inside
   `prepareTurn`, right after it resolves the `branchFrom` anchor** (the `getMessage` lookup) and
   before `buildTools`. By then `claimStream` has aborted and released any running turn for the
@@ -716,17 +725,20 @@ Phase 2 ships projection; gateway tools in Phase 3.
   automatic projection waits for Phase 2.
 
 **Phase 2 — working with the AI (≈1.5 weeks)**
+
 - Comments + Ask AI + `canvas_reply_comment`; version picker/compare/restore; Undo AI changes + turn
   mapping for regenerate; ghosts while streaming; context toolbar; templates/presets + empty
   state.
 - Coding mode projection of `html_render`/images.
 
 **Phase 2b — reach (≈1 week)**
+
 - Arrow binding + re-routing, pen/drawing items.
 - Mobile layout (§3.5) and touch gestures; the rest of §3.8 (F6 regions, board outline,
   aria-live, reduced motion); offline queue UI.
 
 **Phase 3 — depth**
+
 - Map + place items (reuse leaflet + `search_places`), link cards/embeds, HTML snapshots +
   `canvas_view_item` for self-review, gateway tools for coding agents, export (PNG of frame, HTML zip
   of variants), board thumbnails in the sidebar.

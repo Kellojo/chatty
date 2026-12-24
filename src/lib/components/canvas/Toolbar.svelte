@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The left tool island (a horizontal strip above the composer on phones).
+	// The left tool island (phones have none: the board is view only there).
 	import type { Component } from 'svelte';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import FrameIcon from '@lucide/svelte/icons/frame';
@@ -15,15 +15,12 @@
 	let {
 		tool,
 		onselect,
-		onimage,
-		phoneBottom = 140
+		onimage
 	}: {
 		tool: Tool;
 		onselect: (tool: Tool) => void;
 		/** The image button opens the file picker right away. */
 		onimage: () => void;
-		/** Phones: px from the bottom, so the strip sits above the composer and reply card. */
-		phoneBottom?: number;
 	} = $props();
 
 	interface ToolDef {
@@ -51,8 +48,7 @@
 </script>
 
 <div
-	class="absolute top-1/2 left-3 z-[15] flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-[0_1px_2px_oklch(0_0_0/6%),0_4px_16px_oklch(0_0_0/8%)] max-sm:top-auto max-sm:bottom-(--phone-bottom) max-sm:left-1/2 max-sm:max-w-[calc(100%-1.5rem)] max-sm:-translate-x-1/2 max-sm:translate-y-0 max-sm:flex-row max-sm:overflow-x-auto"
-	style:--phone-bottom="{phoneBottom}px"
+	class="absolute top-1/2 left-3 z-[15] flex -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-[0_1px_2px_oklch(0_0_0/6%),0_4px_16px_oklch(0_0_0/8%)]"
 	role="toolbar"
 	aria-label="Board tools"
 	aria-orientation="vertical"
@@ -60,9 +56,7 @@
 >
 	{#each groups as group, gi (gi)}
 		{#if gi > 0}
-			<div
-				class="mx-auto my-0.5 h-px w-5 bg-border max-sm:mx-0.5 max-sm:my-auto max-sm:h-5 max-sm:w-px"
-			></div>
+			<div class="mx-auto my-0.5 h-px w-5 bg-border"></div>
 		{/if}
 		{#each group as t (t.id)}
 			<Tooltip.Root>

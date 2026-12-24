@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The top-right island: undo/redo, zoom level (with a zoom menu) and zoom to fit.
+	// View only boards keep just the zoom controls.
 	import Redo2Icon from '@lucide/svelte/icons/redo-2';
 	import ScanIcon from '@lucide/svelte/icons/scan';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
@@ -8,6 +9,7 @@
 
 	let {
 		zoom,
+		readOnly,
 		canUndo,
 		canRedo,
 		onundo,
@@ -16,6 +18,7 @@
 		onfit
 	}: {
 		zoom: number;
+		readOnly: boolean;
 		canUndo: boolean;
 		canRedo: boolean;
 		onundo: () => void;
@@ -42,24 +45,26 @@
 	aria-label="View"
 	data-canvas-ignore
 >
-	<Tooltip.Root>
-		<Tooltip.Trigger class={btn} aria-label="Undo ({mod}Z)" disabled={!canUndo} onclick={onundo}>
-			<Undo2Icon class="size-4" />
-		</Tooltip.Trigger>
-		{@render tip('Undo', `${mod}Z`)}
-	</Tooltip.Root>
-	<Tooltip.Root>
-		<Tooltip.Trigger
-			class={btn}
-			aria-label="Redo ({mod}Shift+Z)"
-			disabled={!canRedo}
-			onclick={onredo}
-		>
-			<Redo2Icon class="size-4" />
-		</Tooltip.Trigger>
-		{@render tip('Redo', `${mod}⇧Z`)}
-	</Tooltip.Root>
-	<div class="mx-0.5 h-5 w-px bg-border"></div>
+	{#if !readOnly}
+		<Tooltip.Root>
+			<Tooltip.Trigger class={btn} aria-label="Undo ({mod}Z)" disabled={!canUndo} onclick={onundo}>
+				<Undo2Icon class="size-4" />
+			</Tooltip.Trigger>
+			{@render tip('Undo', `${mod}Z`)}
+		</Tooltip.Root>
+		<Tooltip.Root>
+			<Tooltip.Trigger
+				class={btn}
+				aria-label="Redo ({mod}Shift+Z)"
+				disabled={!canRedo}
+				onclick={onredo}
+			>
+				<Redo2Icon class="size-4" />
+			</Tooltip.Trigger>
+			{@render tip('Redo', `${mod}⇧Z`)}
+		</Tooltip.Root>
+		<div class="mx-0.5 h-5 w-px bg-border"></div>
+	{/if}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="inline-flex h-[34px] min-w-[52px] items-center justify-center rounded-lg px-1.5 text-[12.5px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent"

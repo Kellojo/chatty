@@ -16,6 +16,7 @@
 		boardId,
 		conversationId,
 		tabbable,
+		readOnly,
 		editing,
 		interacting,
 		live,
@@ -33,6 +34,8 @@
 		conversationId: string;
 		/** The one item in the Tab sequence (the canvas moves focus between items itself). */
 		tabbable: boolean;
+		/** View only: no control on the item may change the board. */
+		readOnly: boolean;
 		editing: boolean;
 		interacting: boolean;
 		live: boolean;
@@ -87,7 +90,14 @@
 	{:else if item.type === 'image'}
 		<ImageItem {item} {conversationId} />
 	{:else if item.type === 'html'}
-		<HtmlItem {item} {boardId} {live} {interacting} onversion={(n) => onversion(item.id, n)} />
+		<HtmlItem
+			{item}
+			{boardId}
+			{live}
+			{readOnly}
+			{interacting}
+			onversion={(n) => onversion(item.id, n)}
+		/>
 	{:else if item.type === 'arrow'}
 		<ArrowItem {item} />
 	{/if}

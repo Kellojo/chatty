@@ -11,6 +11,7 @@
 		item,
 		boardId,
 		live,
+		readOnly,
 		interacting,
 		onversion
 	}: {
@@ -18,6 +19,8 @@
 		boardId: string;
 		/** Whether this item may run a live iframe (at most 8 do; others show a title card). */
 		live: boolean;
+		/** Shows the version without the menu that switches it (a change for everyone). */
+		readOnly: boolean;
 		interacting: boolean;
 		onversion: (n: number) => void;
 	} = $props();
@@ -63,7 +66,7 @@
 		<span class="truncate text-foreground">{title}</span>
 		<span class="flex-1"></span>
 		{#if item.aiTurnId}<AiBadge />{/if}
-		{#if count > 1}
+		{#if count > 1 && !readOnly}
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger
 					data-canvas-ignore

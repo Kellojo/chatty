@@ -1,9 +1,10 @@
 <script lang="ts">
 	// The board editor: wires the store, camera, selection and history to pointer, keyboard,
 	// paste and drop input, renders the items and the islands, and keeps the CanvasSession
-	// (composer chips, visible area, "Show changes") in sync.
+	// (composer chips, visible area, "Show changes") in sync. On phones the board is view only:
+	// it pans and zooms, nothing can be selected or changed.
 	import { onMount, tick, untrack } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 	import {
 		boundsOf,
@@ -51,6 +52,13 @@
 	const selection = new Selection(store, viewport, history);
 	const pinch = new PinchTracker();
 
+	/** Phones (the shell's mobile layout, or a phone on its side) only pan and zoom the board. */
+	const phone = new MediaQuery(
+		'(max-width: 767px), ((pointer: coarse) and (max-height: 500px))',
+		false
+	);
+	const readOnly = $derived(phone.current);
+
 	/** Width of ChatView's chat drawer when open (it covers the board's right side). */
 	const DRAWER_W = 392;
 	/** At most this many HTML items run a live iframe at once. */
@@ -80,6 +88,8 @@
 	const bottomClear = $derived(Math.max(DEFAULT_INSETS.bottom, session.bottomChrome + 16));
 	const insets = $derived<Insets>({
 		...DEFAULT_INSETS,
+		// No tool strip to keep clear of when view only.
+		left: readOnly ? DEFAULT_INSETS.right : DEFAULT_INSETS.left,
 		bottom: bottomClear,
 		right: DEFAULT_INSETS.right + (sideDrawer ? DRAWER_W : 0)
 	});
@@ -138,7 +148,7 @@
 	const cursor = $derived(
 		panning
 			? 'grabbing'
-			: spaceDown || tool === 'hand'
+			: readOnly || spaceDown || tool === 'hand'
 				? 'grab'
 				: tool !== 'select'
 					? 'crosshair'
@@ -226,6 +236,19 @@
 			selection.prune();
 			if (editingId && !store.items[editingId]) editingId = null;
 			if (interactId && !store.items[interactId]) interactId = null;
+		});
+	});
+
+	// Turning view only (a window made narrow, a tablet rotated) leaves nothing half-edited.
+	$effect(() => {
+		if (!readOnly) return;
+		untrack(() => {
+			selection.cancel();
+			selection.clear();
+			arrowDraft = null;
+			editingId = null;
+			interactId = null;
+			tool = 'select';
 		});
 	});
 
@@ -440,6 +463,7 @@
 			e.button === 1 ||
 			spaceDown ||
 			tool === 'hand' ||
+			(readOnly && e.button === 0) ||
 			(e.pointerType === 'touch' && !id && !handleEl && tool === 'select');
 		if (panMode) {
 			panning = { cx: e.clientX, cy: e.clientY, vx: viewport.x, vy: viewport.y };
@@ -513,6 +537,7 @@
 	}
 
 	function ondblclick(e: MouseEvent) {
+		if (readOnly) return;
 		const target = e.target as Element;
 		if (target.closest('[data-canvas-ignore]') || tool !== 'select') return;
 		const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
@@ -574,6 +599,7 @@
 	}
 
 	function run(cmd: CanvasCommand, e: KeyboardEvent) {
+		if (readOnly && !cmd.kind.startsWith('zoom')) return;
 		switch (cmd.kind) {
 			case 'tool':
 				setTool(cmd.tool);
@@ -654,7 +680,7 @@
 	function onfocusitem(id: string, el: HTMLElement) {
 		focusId = id;
 		if (!el.matches(':focus-visible') || selection.active) return;
-		if (!selection.has(id)) selection.set([id]);
+		if (!readOnly && !selection.has(id)) selection.set([id]);
 		// Bring a keyboard-focused item into view.
 		const it = store.items[id];
 		if (!it) return;
@@ -672,8 +698,9 @@
 		return usableCenter();
 	}
 
+	// View only: pasted and dropped files are left to ChatView, which attaches them to the message.
 	function onpaste(e: ClipboardEvent) {
-		if (isTypingTarget(e.target)) return;
+		if (readOnly || isTypingTarget(e.target)) return;
 		const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
 		const text = e.clipboardData?.getData('text/plain') ?? '';
 		if (files.length === 0 && !text.trim()) return;
@@ -698,13 +725,14 @@
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 
 	function ondragover(e: DragEvent) {
-		if (!hasFiles(e)) return;
+		if (readOnly || !hasFiles(e)) return;
 		e.preventDefault();
 		e.stopPropagation();
 		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
 	}
 
 	function ondrop(e: DragEvent) {
+		if (readOnly) return;
 		const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
 		if (files.length === 0) return; // Other files: ChatView attaches them to the message.
 		e.preventDefault();
@@ -744,12 +772,9 @@
 	{ondragover}
 	{ondrop}
 >
-	<Toolbar
-		{tool}
-		onselect={setTool}
-		onimage={() => fileInput?.click()}
-		phoneBottom={session.bottomChrome + 8}
-	/>
+	{#if !readOnly}
+		<Toolbar {tool} onselect={setTool} onimage={() => fileInput?.click()} />
+	{/if}
 
 	<div
 		class="absolute top-0 left-0 z-0 origin-top-left {animating
@@ -765,6 +790,7 @@
 				boardId={store.boardId}
 				{conversationId}
 				tabbable={item.id === tabEntry}
+				{readOnly}
 				editing={editingId === item.id}
 				interacting={interactId === item.id}
 				live={liveHtml.has(item.id)}
@@ -808,6 +834,7 @@
 	>
 		<ViewControls
 			zoom={viewport.z}
+			{readOnly}
 			canUndo={history.canUndo}
 			canRedo={history.canRedo}
 			onundo={() => void history.undo()}
