@@ -477,9 +477,10 @@
 
 	// Projects with several tasks fold away too, each on its own (remembered).
 	const FOLDED_PROJECTS_KEY = 'chatty.sidebar.foldedProjects';
+	/** By list key, which holds the section: a project can be open in Recent and folded in Working. */
 	const foldedProjects = new SvelteSet<string>();
-	function toggleProject(project: string) {
-		if (!foldedProjects.delete(project)) foldedProjects.add(project);
+	function toggleProject(key: string) {
+		if (!foldedProjects.delete(key)) foldedProjects.add(key);
 		try {
 			localStorage.setItem(FOLDED_PROJECTS_KEY, JSON.stringify([...foldedProjects]));
 		} catch {
@@ -750,12 +751,16 @@
 	 * `workingLast`: the whole list puts chats that are working at its end (above the
 	 * Settled shelf), out of the way of the ones to read or answer; they rejoin their
 	 * group once they finish. Narrowed lists keep them second, where they're found.
-	 * A project with several tasks stays in one piece, though: all of it goes in Recent,
-	 * so its tasks don't change places as they start and stop.
+	 * A project with several tasks in both has a header in each.
 	 */
 	function groupByState(items: Conversation[], workingLast = false): Group[] {
 		const needs: Group = { label: 'Needs you', items: [] };
-		const working: Group = { label: 'Working', items: [], collapsible: workingLast };
+		const working: Group = {
+			label: 'Working',
+			items: [],
+			collapsible: workingLast,
+			byProject: workingLast
+		};
 		const pinned: Group = { label: 'Pinned', items: [] };
 		const recent: Group = { label: 'Recent', items: [], byProject: workingLast };
 		for (const c of items) {
@@ -767,16 +772,6 @@
 		}
 		// The server lists pinned chats first; the state groups go by activity alone.
 		needs.items.sort(byActivity);
-		if (workingLast) {
-			const inProject = new Set(
-				groupByProject([...recent.items, ...working.items]).flatMap((g) =>
-					g.project === null ? [] : g.items
-				)
-			);
-			recent.items.push(...working.items.filter((c) => inProject.has(c)));
-			recent.items.sort(byActivity);
-			working.items = working.items.filter((c) => !inProject.has(c));
-		}
 		working.items.sort(byActivity);
 		const groups = workingLast
 			? [needs, pinned, recent, working]
@@ -832,19 +827,16 @@
 		nested
 	});
 	/**
-	 * Rows with tasks of the same project together under a header of their own, at the
-	 * place of the newest one; the ones still working come last.
+	 * A section's rows with tasks of the same project together under a header of their
+	 * own, at the place of the newest one.
 	 */
-	function projectEntries(rows: Conversation[]): ListEntry[] {
-		return groupByProject(rows).flatMap(({ project, items: tasks }): ListEntry[] => {
-			if (project === null) return tasks.map((c) => toRow(c));
-			const items = [
-				...tasks.filter((c) => !isWorking(rowState(c))),
-				...tasks.filter((c) => isWorking(rowState(c)))
-			];
+	function projectEntries(section: string, rows: Conversation[]): ListEntry[] {
+		return groupByProject(rows).flatMap(({ project, items }): ListEntry[] => {
+			if (project === null) return items.map((c) => toRow(c));
+			const key = `project:${section}:${project}`;
 			return [
-				{ kind: 'project', key: `project:${project}`, project, items },
-				...(foldedProjects.has(project)
+				{ kind: 'project', key, project, items },
+				...(foldedProjects.has(key)
 					? []
 					: items.map((c, i) => toRow(c, project, i === items.length - 1 ? 'last' : 'middle')))
 			];
@@ -852,7 +844,7 @@
 	}
 	function groupEntries(g: Group): ListEntry[] {
 		if (g.collapsible && !workingOpen) return [];
-		return g.byProject ? projectEntries(g.items) : g.items.map((c) => toRow(c));
+		return g.byProject ? projectEntries(g.label, g.items) : g.items.map((c) => toRow(c));
 	}
 	const visibleEntries = $derived(
 		visibleGroups.flatMap((g): ListEntry[] => [
@@ -1271,8 +1263,8 @@
 
 <!-- A project with several tasks: its name over their rows. Folded, it reads as a
      row itself, with the tasks' titles as its second line. -->
-{#snippet projectHeader(project: string, items: Conversation[])}
-	{@const open = !foldedProjects.has(project)}
+{#snippet projectHeader(key: string, project: string, items: Conversation[])}
+	{@const open = !foldedProjects.has(key)}
 	<!-- What's going on in it, the most telling first: that one gets the pill. -->
 	{@const activity = PROJECT_STATES.map(({ state, word }) => ({
 		state,
@@ -1303,7 +1295,7 @@
 			...(open ? [] : items.map(displayTitle))
 		].join(', ')}
 		title={[[project, ...counts].join(' · '), ...(open ? [] : items.map(displayTitle))].join('\n')}
-		onclick={() => toggleProject(project)}
+		onclick={() => toggleProject(key)}
 	>
 		<span
 			class="{open
@@ -2180,7 +2172,7 @@
 					{:else if entry?.kind === 'header'}
 						<p class="px-2 pt-4 pb-1.5 text-xs font-semibold text-foreground/55">{entry.label}</p>
 					{:else if entry?.kind === 'project'}
-						{@render projectHeader(entry.project, entry.items)}
+						{@render projectHeader(entry.key, entry.project, entry.items)}
 					{:else if entry?.kind === 'row'}
 						<!-- Some air after a project's last task sets the next row apart from it. -->
 						<div class={entry.nested === 'last' ? 'pb-1' : ''}>

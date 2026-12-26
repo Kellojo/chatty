@@ -344,6 +344,10 @@ describe('Sidebar projects', () => {
 			projectTitle: 'Slopquest',
 			status: 'interrupted'
 		}),
+		task('design', 'Multiplayer Robot Roguelike Design', 'Three biomes to start with', 95, {
+			projectTitle: 'Slopquest',
+			status: 'idle'
+		}),
 		conv('trip', 'Trip packing list', { preview: 'Do not forget the adapters' }),
 		task('notes', 'Slopquest quick notes', 'The note watch reached its two-hour limit', 1, {
 			projectTitle: 'Slopquest',
@@ -385,27 +389,30 @@ describe('Sidebar projects', () => {
 				`# ${el.textContent!.replace(/\s+/g, ' ').trim()}`
 		);
 
-	it('gathers all tasks of a project in Recent, working ones last, only when there are several', async () => {
+	it('groups a project within Recent and within Working, only when it has several there', async () => {
 		const screen = renderTasks();
 		expect(listed(screen.container)).toEqual([
-			'trip',
-			'# Slopquest 3',
+			'# Slopquest 2',
 			'trailer',
+			'design',
+			'trip',
+			// Working
+			'# Slopquest 2',
 			'notes',
 			'netcode',
-			// Working, below the group's section.
 			'store',
 			'models'
 		]);
 		screen.unmount();
-		const single = renderTasks(tasks.filter((c) => c.id !== 'netcode' && c.id !== 'notes'));
+		// One task in each section is no group.
+		const single = renderTasks(tasks.filter((c) => c.id !== 'netcode' && c.id !== 'design'));
 		expect(single.container.querySelector('[data-project-toggle]')).toBeNull();
 	});
 
-	it('folds a project into one row and remembers it', async () => {
+	it("folds a section's project into one row and remembers it", async () => {
 		const screen = renderTasks();
 		const header = screen.getByRole('button', {
-			name: /^Slopquest, 3 tasks, 1 working, 1 waiting/
+			name: /^Slopquest, 2 tasks, 1 working, 1 waiting/
 		});
 		await expect.element(header).toHaveAttribute('aria-expanded', 'true');
 		await header.click();
@@ -413,14 +420,18 @@ describe('Sidebar projects', () => {
 		await expect
 			.poll(() => listed(screen.container))
 			.toEqual([
+				// The one in Recent stays open.
+				'# Slopquest 2',
+				'trailer',
+				'design',
 				'trip',
-				expect.stringMatching(/Working .*Trailer for Lahi · Quick notes · Netcode/),
+				expect.stringMatching(/Working .*Quick notes · Netcode/),
 				'store',
 				'models'
 			]);
 		screen.unmount();
 		const again = renderTasks();
-		const restored = again.getByRole('button', { name: /^Slopquest, 3 tasks/ });
+		const restored = again.getByRole('button', { name: /^Slopquest, 2 tasks, 1 working/ });
 		await expect.element(restored).toHaveAttribute('aria-expanded', 'false');
 		await restored.click();
 		await expect.poll(() => listed(again.container)).toContain('netcode');
@@ -428,15 +439,12 @@ describe('Sidebar projects', () => {
 	});
 
 	it("shows a folded project's finished reply first, or when it last changed", async () => {
-		localStorage.setItem(FOLDED, '["Slopquest"]');
+		localStorage.setItem(FOLDED, '["project:Recent:Slopquest"]');
 		const unread = renderTasks(tasks, ['trailer']);
 		const header = () => document.querySelector('[data-project-toggle]')!.textContent;
-		await expect.poll(header).toMatch(/Done.*1 working · 1 waiting/s);
+		await expect.poll(header).toMatch(/Done/);
 		unread.unmount();
-		const idle = tasks.map((c) =>
-			c.coding ? { ...c, coding: { ...c.coding, status: 'idle' as const, runStartedAt: null } } : c
-		);
-		renderTasks(idle);
+		renderTasks();
 		await expect.poll(() => document.querySelector('[data-project-toggle] time')).not.toBeNull();
 	});
 
@@ -453,12 +461,14 @@ describe('Sidebar projects', () => {
 			await browserPage.viewport(width, 820);
 			document.documentElement.classList.toggle('dark', dark);
 			document.body.className = 'bg-background text-foreground';
-			if (folded) localStorage.setItem(FOLDED, '["Slopquest"]');
+			if (folded) {
+				localStorage.setItem(FOLDED, '["project:Recent:Slopquest","project:Working:Slopquest"]');
+			}
 			const screen = renderTasks();
 			screen.container.style.height = '820px';
 			if (width < 768) screen.container.querySelector('aside')!.style.width = '100%';
 			await new Promise((r) => setTimeout(r, 700));
-			expect(screen.container.querySelectorAll('[data-project-toggle]').length).toBe(1);
+			expect(screen.container.querySelectorAll('[data-project-toggle]').length).toBe(2);
 			unscaleRunner();
 			await browserPage.screenshot({
 				path: `${SHOTS}/project-${name}.png`,
