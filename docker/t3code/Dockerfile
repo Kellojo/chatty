@@ -11,9 +11,14 @@ ARG T3CODE_VERSION=0.1.17
 ARG GT_VERSION=2.3.0
 ARG TARGETARCH
 
+# Python for the agents' scripts and projects. Node and npm come with the base
+# image; pnpm is Corepack's shim, so each project gets the pnpm version its
+# packageManager field names, downloaded into ~/.cache on first use.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini \
- && rm -rf /var/lib/apt/lists/*
+    python3 python3-pip python3-venv python-is-python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && corepack enable pnpm && rm -rf /tmp/*
 
 # The official release build, verified against the release's SHA256SUMS.
 RUN set -eu; \
@@ -27,7 +32,7 @@ RUN set -eu; \
     mkdir -p /opt/t3; \
     tar -xzf "${archive}" -C /opt/t3 --strip-components=1; \
     ln -s /opt/t3/t3 /usr/local/bin/t3; \
-    rm -f /tmp/*
+    rm -rf /tmp/*
 
 # gt from Gitea's download server, verified against its published checksum.
 RUN set -eu; \
@@ -38,7 +43,7 @@ RUN set -eu; \
     curl -fsSLO "https://dl.gitea.com/gitea-cli/${GT_VERSION}/${file}.sha256"; \
     sha256sum -c "${file}.sha256"; \
     install -m 755 "${file}" /usr/local/bin/gt; \
-    rm -f /tmp/*
+    rm -rf /tmp/*
 
 # Git asks git-credential-env for HTTPS logins: GH_TOKEN for github.com,
 # GITEA_TOKEN for the Gitea server, straight from the environment.
@@ -48,6 +53,7 @@ RUN git config --system credential.helper env
 # /data is the user's home: T3 Code's database, the Claude Code install and
 # login, git credentials, and the projects in ~/projects. Login shells reset
 # PATH in /etc/profile, so profile.d puts ~/.local/bin (where claude is) back.
+# `npm install -g` also installs there, since /usr/local belongs to root.
 RUN usermod --home /data --shell /bin/bash node && mkdir -p /data && chown node:node /data \
  && echo 'export PATH="$HOME/.local/bin:$PATH"' > /etc/profile.d/local-bin.sh
 ENV HOME=/data \
@@ -56,7 +62,9 @@ ENV HOME=/data \
     SHELL=/bin/bash \
     T3CODE_HOST=0.0.0.0 \
     T3CODE_PORT=3773 \
-    T3CODE_TELEMETRY_ENABLED=false
+    T3CODE_TELEMETRY_ENABLED=false \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    NPM_CONFIG_PREFIX=/data/.local
 
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY add-chatty-mcp.mjs /usr/local/lib/t3code/add-chatty-mcp.mjs
