@@ -3,7 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { fade } from 'svelte/transition';
@@ -18,6 +18,8 @@
 	import CircleDotDashedIcon from '@lucide/svelte/icons/circle-dot-dashed';
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import MailIcon from '@lucide/svelte/icons/mail';
@@ -59,6 +61,7 @@
 	import { shortcutLabel } from '$lib/state/shortcuts.js';
 	import { formatAge, formatListTime } from '$lib/formats.js';
 	import { version } from '$lib/version.js';
+	import { groupByProject, titleInProject } from '$lib/project-groups.js';
 	import type { Conversation } from '$lib/types.js';
 	import type { CodingTaskStatus } from '$lib/coding-environments.js';
 	import { CODING_PR_STATE_STYLE, WAITING_HINT } from '$lib/coding-status.js';
@@ -472,6 +475,27 @@
 		}
 	}
 
+	// Projects with several tasks working fold away too, each on its own (remembered).
+	const FOLDED_PROJECTS_KEY = 'chatty.sidebar.foldedProjects';
+	const foldedProjects = new SvelteSet<string>();
+	function toggleProject(project: string) {
+		if (!foldedProjects.delete(project)) foldedProjects.add(project);
+		try {
+			localStorage.setItem(FOLDED_PROJECTS_KEY, JSON.stringify([...foldedProjects]));
+		} catch {
+			// storage unavailable; the project just won't remember its state
+		}
+	}
+	function restoreFoldedProjects() {
+		try {
+			const saved: unknown = JSON.parse(localStorage.getItem(FOLDED_PROJECTS_KEY) ?? '[]');
+			if (!Array.isArray(saved)) return;
+			for (const p of saved) if (typeof p === 'string') foldedProjects.add(p);
+		} catch {
+			// storage unavailable or unreadable; every project starts open
+		}
+	}
+
 	function toggleSettledShelf() {
 		settledOpen = !settledOpen;
 		try {
@@ -593,6 +617,7 @@
 		} catch {
 			workingOpen = true;
 		}
+		restoreFoldedProjects();
 		refreshAgentStats();
 		refreshMemoryCount();
 		refreshSkillCount();
@@ -768,7 +793,34 @@
 	// can animate rows moving between groups, not just within one.
 	type ListEntry =
 		| { kind: 'header'; key: string; label: string; collapsible?: boolean }
-		| { kind: 'row'; key: string; conversation: Conversation };
+		| { kind: 'project'; key: string; project: string; items: Conversation[] }
+		| { kind: 'row'; key: string; conversation: Conversation; project?: string; nested?: Nesting };
+	/** A row listed under its project's header; the last one ends the guide line. */
+	type Nesting = 'middle' | 'last';
+
+	const toRow = (c: Conversation, project?: string, nested?: Nesting): ListEntry => ({
+		kind: 'row',
+		key: c.id,
+		conversation: c,
+		project,
+		nested
+	});
+	/** Working rows, with tasks of the same project together under a header of their own. */
+	function projectEntries(items: Conversation[]): ListEntry[] {
+		return groupByProject(items).flatMap(({ project, items }): ListEntry[] => {
+			if (project === null) return items.map((c) => toRow(c));
+			return [
+				{ kind: 'project', key: `project:${project}`, project, items },
+				...(foldedProjects.has(project)
+					? []
+					: items.map((c, i) => toRow(c, project, i === items.length - 1 ? 'last' : 'middle')))
+			];
+		});
+	}
+	function groupEntries(g: Group): ListEntry[] {
+		if (!g.collapsible) return g.items.map((c) => toRow(c));
+		return workingOpen ? projectEntries(g.items) : [];
+	}
 	const visibleEntries = $derived(
 		visibleGroups.flatMap((g): ListEntry[] => [
 			...(g.label
@@ -781,33 +833,22 @@
 						} satisfies ListEntry
 					]
 				: []),
-			...(g.collapsible && !workingOpen ? [] : g.items).map((c): ListEntry => ({
-				kind: 'row',
-				key: c.id,
-				conversation: c
-			}))
+			...groupEntries(g)
 		])
 	);
 
 	// The list renders from keys alone, and keeps the same array while they're
 	// unchanged: a refresh that only updates rows' contents then doesn't rerun
 	// the keyed each, whose `animate:flip` measures every row on each run.
-	// Rows read their conversation from `entryRows` instead.
-	type ListSlot = Exclude<ListEntry, { kind: 'row' }> | { kind: 'row'; key: string };
-	let lastSlots: ListSlot[] = [];
-	const listSlots = $derived.by(() => {
-		// A header's key holds its label, so equal keys mean an equal list.
-		const next = visibleEntries.map((e): ListSlot =>
-			e.kind === 'row' ? { kind: 'row', key: e.key } : e
-		);
-		const same =
-			next.length === lastSlots.length && next.every((s, i) => s.key === lastSlots[i].key);
-		if (!same) lastSlots = next;
-		return lastSlots;
+	// Rows and project headers read their contents from `liveEntries` instead.
+	let lastKeys: string[] = [];
+	const listKeys = $derived.by(() => {
+		const next = visibleEntries.map((e) => e.key);
+		const same = next.length === lastKeys.length && next.every((key, i) => key === lastKeys[i]);
+		if (!same) lastKeys = next;
+		return lastKeys;
 	});
-	const entryRows = $derived(
-		new Map(visibleEntries.flatMap((e) => (e.kind === 'row' ? [[e.key, e.conversation]] : [])))
-	);
+	const liveEntries = $derived(new Map(visibleEntries.map((e) => [e.key, e])));
 
 	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 	const flipDuration = $derived(reducedMotion.current ? 0 : 200);
@@ -1175,7 +1216,114 @@
 	</span>
 {/snippet}
 
-{#snippet row(c: Conversation)}
+<!-- The mark in a status pill, for the states that lead a row. -->
+{#snippet statusMark(state: RowState)}
+	{#if state === 'working'}
+		<!-- Synced so every working row's spinner turns together. -->
+		<span class="flex animate-spin motion-reduce:hidden" {@attach syncAnimation}>
+			<LoaderCircleIcon class="size-3" strokeWidth={2.5} />
+		</span>
+		<!-- A frozen spinner looks broken; reduced motion gets a still mark. -->
+		<CircleDotDashedIcon class="hidden size-3 motion-reduce:block" strokeWidth={2.5} />
+	{:else if state === 'waiting'}
+		<WaitingMark />
+	{:else if state === 'needs-you'}
+		<CircleAlertIcon class="size-3" strokeWidth={2.5} />
+	{:else if state === 'failed'}
+		<TriangleAlertIcon class="size-3" strokeWidth={2.5} />
+	{:else}
+		<span class="size-1.5 rounded-full bg-current"></span>
+	{/if}
+{/snippet}
+
+<!-- A project with several tasks working: its name over their rows. Folded, it reads as a
+     row itself, with the tasks' titles as its second line. -->
+{#snippet projectHeader(project: string, items: Conversation[])}
+	{@const open = !foldedProjects.has(project)}
+	{@const working = items.filter((c) => rowState(c) === 'working')}
+	{@const state = working.length > 0 ? 'working' : 'waiting'}
+	{@const starts = working.flatMap((c) => c.coding?.runStartedAt ?? [])}
+	{@const counts = [
+		working.length > 0 ? `${working.length} working` : null,
+		items.length > working.length ? `${items.length - working.length} waiting` : null
+	]
+		.filter(Boolean)
+		.join(', ')}
+	{@const status = rowStatus(items[0], state)}
+	{@const holdsCurrent = !open && items.some((c) => c.id === currentId)}
+	<button
+		type="button"
+		class="group/project flex w-full items-start gap-2.5 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring {open
+			? 'pt-2.5 pb-0.5 text-[13px] text-foreground/75 hover:text-foreground pointer-coarse:py-2.5'
+			: 'mb-1 py-2.5 text-sm text-foreground/85 hover:text-foreground dark:text-foreground/80'} {holdsCurrent &&
+		!selecting
+			? 'bg-accent text-accent-foreground dark:bg-foreground/10'
+			: 'hover:bg-accent/50'}"
+		data-project-toggle
+		aria-expanded={open}
+		aria-label={[
+			`${project}, ${items.length} tasks, ${counts}`,
+			...(open ? [] : items.map(displayTitle))
+		].join(', ')}
+		title={[`${project} · ${counts}`, ...(open ? [] : items.map(displayTitle))].join('\n')}
+		onclick={() => toggleProject(project)}
+	>
+		<span
+			class="{open
+				? 'mt-0.5'
+				: 'mt-[3px]'} shrink-0 text-muted-foreground group-hover/project:text-foreground"
+			aria-hidden="true"
+		>
+			{#if open}<FolderOpenIcon class="size-3.5" />{:else}<FolderIcon class="size-3.5" />{/if}
+		</span>
+		<span class="flex min-w-0 flex-1 flex-col">
+			<span class="flex min-w-0 items-center gap-1.5">
+				<span class="min-w-0 truncate leading-5">{project}</span>
+				<span
+					class="min-w-4 shrink-0 rounded-full bg-foreground/10 px-1 text-center text-[11px] leading-4 font-medium text-foreground/85 tabular-nums"
+					>{items.length}</span
+				>
+				<!-- By the name, so the right edge stays the rows' status column. -->
+				<ChevronRightIcon
+					class="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover/project:text-foreground motion-reduce:transition-none {open
+						? 'rotate-90'
+						: ''}"
+					aria-hidden="true"
+				/>
+				{#if !open && status}
+					<span
+						class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] leading-[18px] font-medium max-md:text-xs {status.tint} {status.tone}"
+						aria-hidden="true"
+					>
+						<span class="flex size-3 items-center justify-center">
+							{@render statusMark(state)}
+						</span>
+						{status.label}
+						<!-- The longest run speaks for the project. -->
+						{#if starts.length > 0}
+							<CodingRunTimer startedAt={Math.min(...starts)} dot={false} coarse />
+						{/if}
+					</span>
+				{/if}
+			</span>
+			{#if !open}
+				<span class="mt-1 flex min-w-0 text-xs leading-4 text-muted-foreground">
+					<span class="min-w-0 truncate"
+						>{items.map((c) => titleInProject(displayTitle(c), project)).join(' · ')}</span
+					>
+					<!-- What the pill leaves out. -->
+					{#if working.length > 0 && items.length > working.length}
+						<span class="shrink-0 pl-2 text-foreground/75 tabular-nums"
+							>{items.length - working.length} waiting</span
+						>
+					{/if}
+				</span>
+			{/if}
+		</span>
+	</button>
+{/snippet}
+
+{#snippet row(c: Conversation, project?: string, nested?: Nesting)}
 	{@const snoozedUntil = isSnoozed(c) ? c.snoozedUntil : null}
 	<!-- Snoozed rows are put away for now, like settled ones: quiet until they wake. -->
 	{@const settled = c.settledAt !== null || snoozedUntil !== null}
@@ -1184,7 +1332,8 @@
 		!settled && (state === 'needs-you' || state === 'failed' || state === 'unread')}
 	{@const status = rowStatus(c, state)}
 	{@const leads = state === 'working' || state === 'waiting' || attention}
-	{@const source = c.coding ? c.coding.projectTitle : chatSource(c)}
+	<!-- Under a project's header the project goes without saying. -->
+	{@const source = project ? '' : c.coding ? c.coding.projectTitle : chatSource(c)}
 	<!-- In search results: the query's words marked in the title, and when only a
 	     message matched, a snippet of it, so every result shows why it's there. -->
 	{@const titleParts = searchResults ? highlightTerms(displayTitle(c), searchTerms) : null}
@@ -1229,7 +1378,18 @@
 			title={rowTitle(c, state)}
 			onclick={(e) => onRowClick(e, c)}
 		>
-			{#if c.coding}
+			{#if nested}
+				<!-- A line down from the project's folder, in place of the type icon. -->
+				<span class="relative w-3.5 shrink-0 self-stretch" aria-hidden="true">
+					<span
+						class="absolute -top-3.5 left-1/2 w-px -translate-x-1/2 bg-foreground/25 {nested ===
+						'last'
+							? 'bottom-0'
+							: '-bottom-2.5'}"
+					></span>
+				</span>
+				<span class="sr-only">Coding task:</span>
+			{:else if c.coding}
 				<CodeIcon class="mt-[3px] size-3.5 shrink-0 {iconTone}" aria-hidden="true" />
 				<span class="sr-only">Coding task:</span>
 			{:else if c.origin === 'dispatch'}
@@ -1254,7 +1414,9 @@
 							: state === 'idle' && !settled && c.id !== currentId && !selected.has(c.id)
 								? 'text-foreground/85 group-focus-within:text-foreground group-hover:text-foreground dark:text-foreground/80'
 								: ''}"
-						>{#if titleParts}{@render highlighted(titleParts)}{:else}{displayTitle(c)}{/if}</span
+						>{#if titleParts}{@render highlighted(titleParts)}{:else}{project
+								? titleInProject(displayTitle(c), project)
+								: displayTitle(c)}{/if}</span
 					>
 					{#if showPrivate && c.private}
 						{@render privateMark()}
@@ -1271,25 +1433,7 @@
 						>
 							{#if leads && !settled}
 								<span class="flex size-3 items-center justify-center" aria-hidden="true">
-									{#if state === 'working'}
-										<!-- Synced so every working row's spinner turns together. -->
-										<span class="flex animate-spin motion-reduce:hidden" {@attach syncAnimation}>
-											<LoaderCircleIcon class="size-3" strokeWidth={2.5} />
-										</span>
-										<!-- A frozen spinner looks broken; reduced motion gets a still mark. -->
-										<CircleDotDashedIcon
-											class="hidden size-3 motion-reduce:block"
-											strokeWidth={2.5}
-										/>
-									{:else if state === 'waiting'}
-										<WaitingMark />
-									{:else if state === 'needs-you'}
-										<CircleAlertIcon class="size-3" strokeWidth={2.5} />
-									{:else if state === 'failed'}
-										<TriangleAlertIcon class="size-3" strokeWidth={2.5} />
-									{:else}
-										<span class="size-1.5 rounded-full bg-current"></span>
-									{/if}
+									{@render statusMark(state)}
 								</span>
 							{/if}
 							{status.label}
@@ -1967,13 +2111,13 @@
 			bind:this={listEl}
 			class="flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-2 pb-6"
 		>
-			{#each listSlots as entry (entry.key)}
-				{@const conversation = entry.kind === 'row' ? entryRows.get(entry.key) : undefined}
+			{#each listKeys as key (key)}
+				{@const entry = liveEntries.get(key)}
 				<div
 					animate:flip={{ duration: flipDuration, easing: cubicOut }}
 					transition:fade={{ duration: fadeDuration }}
 				>
-					{#if entry.kind === 'header' && entry.collapsible}
+					{#if entry?.kind === 'header' && entry.collapsible}
 						<button
 							type="button"
 							class="group/working mt-2.5 flex w-full items-center gap-1.5 rounded-md px-2 pt-1.5 pb-1.5 text-xs font-semibold text-foreground/55 outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
@@ -1991,10 +2135,15 @@
 								aria-hidden="true"
 							/>
 						</button>
-					{:else if entry.kind === 'header'}
+					{:else if entry?.kind === 'header'}
 						<p class="px-2 pt-4 pb-1.5 text-xs font-semibold text-foreground/55">{entry.label}</p>
-					{:else if conversation}
-						{@render row(conversation)}
+					{:else if entry?.kind === 'project'}
+						{@render projectHeader(entry.project, entry.items)}
+					{:else if entry?.kind === 'row'}
+						<!-- Some air after a project's last task sets the next row apart from it. -->
+						<div class={entry.nested === 'last' ? 'pb-1' : ''}>
+							{@render row(entry.conversation, entry.project, entry.nested)}
+						</div>
 					{/if}
 				</div>
 			{:else}

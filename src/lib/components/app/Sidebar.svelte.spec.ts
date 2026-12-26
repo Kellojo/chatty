@@ -99,6 +99,14 @@ const unreadIds = ['failed', 'unread-chat', 'unread-task'];
 
 const SHOTS = import.meta.env.VITE_SIDEBAR_SHOTS as string | undefined;
 
+/** The runner scales its iframe down to fit; undo that for full-size captures. */
+function unscaleRunner() {
+	const host = window.frameElement?.parentElement;
+	if (!host) return;
+	host.style.transform = 'none';
+	host.setAttribute('data-scale', '1');
+}
+
 describe('Sidebar row states', () => {
 	afterEach(() => {
 		serverActiveChats.clear();
@@ -181,12 +189,7 @@ describe('Sidebar row states', () => {
 				expect(nav).not.toBeNull();
 				await new Promise((r) => setTimeout(r, 400));
 				if (SHOTS) {
-					// The runner scales its iframe down to fit; undo that for full-size captures.
-					const host = window.frameElement?.parentElement;
-					if (host) {
-						host.style.transform = 'none';
-						host.setAttribute('data-scale', '1');
-					}
+					unscaleRunner();
 					await browserPage.screenshot({
 						path: `${SHOTS}/${viewport.name}-${theme}.png`,
 						scale: 'css',
@@ -312,6 +315,143 @@ describe('Sidebar inbox', () => {
 		localStorage.removeItem('chatty.sidebar.workingOpen');
 		serverActiveChats.clear();
 	});
+});
+
+describe('Sidebar projects', () => {
+	const FOLDED = 'chatty.sidebar.foldedProjects';
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		localStorage.removeItem(FOLDED);
+		document.documentElement.classList.remove('dark');
+	});
+
+	const task = (
+		id: string,
+		title: string,
+		preview: string,
+		age: number,
+		patch: Partial<CodingConversationSummary>
+	) => conv(id, title, { preview, updatedAt: now - age * 60_000, coding: coding(patch) });
+	const running = (projectTitle: string, minutes: number) => ({
+		projectTitle,
+		status: 'running' as const,
+		runStartedAt: now - minutes * 60_000
+	});
+	const tasks = [
+		task('trailer', 'Slopquest trailer for Lahi', "Good, then I'll keep Gary", 90, {
+			projectTitle: 'Slopquest',
+			status: 'interrupted'
+		}),
+		conv('trip', 'Trip packing list', { preview: 'Do not forget the adapters' }),
+		task('notes', 'Slopquest quick notes', 'The note watch reached its two-hour limit', 1, {
+			projectTitle: 'Slopquest',
+			status: 'waiting'
+		}),
+		task('store', 'Asset Store Listing Improvements', "don't want external assets", 2, {
+			...running('Asset Store', 7)
+		}),
+		task('netcode', 'Slopquest netcode and prediction', 'The browser takes the simple path', 3, {
+			...running('Slopquest', 22)
+		}),
+		task('models', 'LM Studio Neutrino 2 Model List', 'do 1', 4, {
+			projectTitle: 'lmstudio-tools',
+			status: 'waiting'
+		})
+	];
+
+	function renderTasks(conversations = tasks) {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{}', { status: 404 }))
+		);
+		return render(Sidebar, {
+			user: { name: 'Ada Lovelace', email: 'ada@example.com', image: null, role: 'user' },
+			conversations,
+			hasMore: false,
+			unreadIds: [],
+			settledCount: 804,
+			autoSettleDays: 14,
+			onclose: () => {},
+			onshowshortcuts: () => {}
+		});
+	}
+	/** Row ids and project headers, in order. */
+	const listed = (container: HTMLElement) =>
+		[...container.querySelectorAll('nav [data-project-toggle], nav a[data-conversation-id]')].map(
+			(el) =>
+				el.getAttribute('data-conversation-id') ??
+				`# ${el.textContent!.replace(/\s+/g, ' ').trim()}`
+		);
+
+	it('gathers the working tasks of one project, only when there are several', async () => {
+		const screen = renderTasks();
+		expect(listed(screen.container)).toEqual([
+			'trailer',
+			'trip',
+			'# Slopquest 2',
+			'notes',
+			'netcode',
+			'store',
+			'models'
+		]);
+		screen.unmount();
+		const single = renderTasks(tasks.filter((c) => c.id !== 'netcode'));
+		expect(single.container.querySelector('[data-project-toggle]')).toBeNull();
+	});
+
+	it('folds a project into one row and remembers it', async () => {
+		const screen = renderTasks();
+		const header = screen.getByRole('button', {
+			name: /^Slopquest, 2 tasks, 1 working, 1 waiting/
+		});
+		await expect.element(header).toHaveAttribute('aria-expanded', 'true');
+		await header.click();
+		await expect.element(header).toHaveAttribute('aria-expanded', 'false');
+		await expect
+			.poll(() => listed(screen.container))
+			.toEqual([
+				'trailer',
+				'trip',
+				expect.stringMatching(/Working .*Quick notes · Netcode and prediction/),
+				'store',
+				'models'
+			]);
+		screen.unmount();
+		const again = renderTasks();
+		const restored = again.getByRole('button', { name: /^Slopquest, 2 tasks/ });
+		await expect.element(restored).toHaveAttribute('aria-expanded', 'false');
+		await restored.click();
+		await expect.poll(() => listed(again.container)).toContain('netcode');
+		expect(localStorage.getItem(FOLDED)).toBe('[]');
+	});
+
+	// Screenshots: `VITE_SIDEBAR_SHOTS=<dir> pnpm exec vitest run --project client Sidebar.svelte -t shoots`.
+	for (const { name, width, dark, folded } of [
+		{ name: 'open-dark', width: 1000, dark: true, folded: false },
+		{ name: 'folded-dark', width: 1000, dark: true, folded: true },
+		{ name: 'open-light', width: 1000, dark: false, folded: false },
+		{ name: 'folded-light', width: 1000, dark: false, folded: true },
+		{ name: 'open-mobile', width: 390, dark: true, folded: false },
+		{ name: 'folded-mobile', width: 390, dark: true, folded: true }
+	]) {
+		it.runIf(SHOTS)(`shoots a project (${name})`, async () => {
+			await browserPage.viewport(width, 820);
+			document.documentElement.classList.toggle('dark', dark);
+			document.body.className = 'bg-background text-foreground';
+			if (folded) localStorage.setItem(FOLDED, '["Slopquest"]');
+			const screen = renderTasks();
+			screen.container.style.height = '820px';
+			if (width < 768) screen.container.querySelector('aside')!.style.width = '100%';
+			await new Promise((r) => setTimeout(r, 700));
+			expect(screen.container.querySelectorAll('[data-project-toggle]').length).toBe(1);
+			unscaleRunner();
+			await browserPage.screenshot({
+				path: `${SHOTS}/project-${name}.png`,
+				scale: 'css',
+				element: screen.container.querySelector('aside') as HTMLElement
+			});
+		});
+	}
 });
 
 describe('Sidebar paging', () => {
