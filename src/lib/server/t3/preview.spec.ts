@@ -183,6 +183,16 @@ describe('parseStreamMessage', () => {
 		});
 	});
 
+	it("decodes the agent's pointer", () => {
+		expect(
+			parseStreamMessage('{"type":"pointer","phase":"click","x":12.5,"y":0,"sequence":3}')
+		).toEqual({ type: 'pointer', phase: 'click', x: 12.5, y: 0, sequence: 3 });
+		expect(
+			parseStreamMessage('{"type":"pointer","phase":"drag","x":1,"y":1,"sequence":3}')
+		).toBeNull();
+		expect(parseStreamMessage('{"type":"pointer","phase":"move","x":1}')).toBeNull();
+	});
+
 	it('drops other kinds and junk', () => {
 		expect(parseStreamMessage('{"type":"clipboard","text":"x"}')).toBeNull();
 		expect(parseStreamMessage('{"type":"control","controller":"root"}')).toBeNull();
@@ -240,6 +250,23 @@ describe('openPreviewViewer', () => {
 		const results = await Promise.allSettled([1, 2, 3, 4, 5].map((i) => open(`tab-${i}`)));
 		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(4);
 		expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+		closeAllPreviewViewers();
+	});
+
+	it("acknowledges T3's empty timing message without passing it on as a frame", async () => {
+		const frames: Uint8Array[] = [];
+		await openPreviewViewer({} as never, 'u1', 'c1', 'tab-1', size, {
+			onFrame: (jpeg) => frames.push(jpeg),
+			onEvent: () => {}
+		});
+		const socket = sockets.at(-1)!;
+		const receive = (data: ArrayBuffer) =>
+			socket.dispatchEvent(Object.assign(new Event('message'), { data }));
+		receive(new ArrayBuffer(0));
+		expect(frames).toHaveLength(0);
+		expect(socket.send).toHaveBeenCalledExactlyOnceWith('{"type":"ack"}');
+		receive(new Uint8Array([1, 2]).buffer);
+		expect(frames).toEqual([new Uint8Array([1, 2])]);
 		closeAllPreviewViewers();
 	});
 

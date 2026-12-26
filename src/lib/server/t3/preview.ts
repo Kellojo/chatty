@@ -3,8 +3,8 @@
 // T3 runs preview tabs in a browser on the coding machine (`preview.list` lists
 // a thread's tabs). `/api/preview-stream/ws?threadId&tabId` streams one tab:
 // binary messages are JPEG frames, each acknowledged with `{"type":"ack"}`
-// before the next is sent; text messages are JSON state (`viewport`, `control`,
-// `popup`, …). Viewers with the `preview:operate` scope may send input
+// (an empty one only times the link: acknowledge it, there is nothing to show);
+// text messages are JSON state (`viewport`, `control`, `pointer`, `popup`, …). Viewers with the `preview:operate` scope may send input
 // (`mouse`, `key`, `navigate`, …) on the same socket. Close code 4404 means the
 // tab is gone, 4503 that the host can't run its browser.
 //
@@ -248,6 +248,17 @@ export function parseStreamMessage(data: string): PreviewStreamEvent | null {
 				? { type: 'control', canOperate: m.canOperate === true, controller }
 				: null;
 		}
+		case 'pointer': {
+			const x = finite(m.x);
+			const y = finite(m.y);
+			const sequence = finite(m.sequence);
+			return x !== null &&
+				y !== null &&
+				sequence !== null &&
+				(m.phase === 'move' || m.phase === 'click')
+				? { type: 'pointer', phase: m.phase, x, y, sequence }
+				: null;
+		}
 		case 'popup': {
 			const tabId = text(m.tabId);
 			return tabId ? { type: 'popup', tabId } : null;
@@ -376,7 +387,9 @@ export async function openPreviewViewer(
 	ws.addEventListener('message', (event) => {
 		if (ended) return;
 		if (event.data instanceof ArrayBuffer) {
-			handlers.onFrame(new Uint8Array(event.data));
+			// Sent ahead of a frame to time the link; passed on, it would blank the view.
+			if (event.data.byteLength === 0) send({ type: 'ack' });
+			else handlers.onFrame(new Uint8Array(event.data));
 		} else if (typeof event.data === 'string') {
 			const parsed = parseStreamMessage(event.data);
 			if (parsed) handlers.onEvent(parsed);

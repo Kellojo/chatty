@@ -181,16 +181,24 @@ describe.skipIf(!LIVE_WS_URL || STRICT)('browser tools against a live browser', 
 		await c.call('browser_open', { url: `${base}/login` });
 		const [tab] = await sessions.describeTabs('conv-login', 'u1');
 		// The user types the password themselves, in the preview.
+		const pointers: string[] = [];
 		const viewer = sessions.openBrowserViewer(
 			'conv-login',
 			'u1',
 			tab.tabId,
 			{ maxWidth: 800, maxHeight: 600 },
-			{ onFrame: () => viewer.ack(), onEvent: () => undefined }
+			{
+				onFrame: () => viewer.ack(),
+				onEvent: (e) => {
+					if (e.type === 'pointer') pointers.push(e.phase);
+				}
+			}
 		);
 		const snap = textOf(await c.call('browser_snapshot'));
 		const ref = /textbox "Password" \[ref=(e\d+)\]/.exec(snap)?.[1];
 		await c.call('browser_click', { ref });
+		// Whoever watches sees the mouse go there and click.
+		expect(pointers).toEqual(['move', 'click']);
 		await sessions.sendBrowserInput('conv-login', 'u1', viewer.id, [
 			{ type: 'takeControl' },
 			{ type: 'text', text: 'hunter2secret' },

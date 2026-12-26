@@ -20,6 +20,8 @@
 	import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
 	import XIcon from '@lucide/svelte/icons/x';
+	import AgentCursor from './AgentCursor.svelte';
+	import { createPreviewFrameDecoder } from '$lib/preview-frames.js';
 	import {
 		MAX_PREVIEW_INPUT_BATCH,
 		fitSize,
@@ -28,6 +30,7 @@
 		type CodingBrowserActivity,
 		type CodingPreviewTab,
 		type PreviewController,
+		type PreviewPointer,
 		type PreviewStreamEvent
 	} from '$lib/coding-preview.js';
 
@@ -52,6 +55,8 @@
 	const UPSIZE_DEBOUNCE_MS = 400;
 	/** T3 only draws a tab it shows; say so when frames don't come. */
 	const NO_FRAME_HINT_MS = 8000;
+	/** Narrower than this (picture-in-picture, phones), the page gets a smaller agent cursor. */
+	const SMALL_CURSOR_BELOW = 480;
 	/** Where the picture-in-picture makes sense: a wide screen with a mouse. */
 	const PIP_MEDIA = '(min-width: 1024px) and (pointer: fine)';
 
@@ -113,15 +118,18 @@
 	let selectedTabId = $state<string | null>(null);
 	const selected = $derived(tabs?.find((t) => t.tabId === selectedTabId) ?? null);
 
-	let frame = $state<string | null>(null);
+	/** The picture on show; replaced only once the next one is decoded. */
+	let frame = $state.raw<ImageBitmap | null>(null);
 	let viewport = $state<{ width: number; height: number } | null>(null);
 	let control = $state<{ canOperate: boolean; controller: PreviewController } | null>(null);
+	/** The agent's mouse, once it used it in this tab. */
+	let agentPointer = $state.raw<PreviewPointer | null>(null);
 	let streamMessage = $state<string | null>(null);
 	let viewerId: string | null = null;
 	let urlDraft = $state('');
 	let urlEditing = $state(false);
 
-	let imgEl = $state<HTMLImageElement | null>(null);
+	let canvasEl = $state<HTMLCanvasElement | null>(null);
 	let surfaceEl = $state<HTMLDivElement | null>(null);
 
 	/** Whether your input goes to the page, from the dialog or the picture-in-picture. */
@@ -211,6 +219,27 @@
 		return () => observer.disconnect();
 	});
 
+	function showFrame(next: ImageBitmap | null): void {
+		const previous = frame;
+		frame = next;
+		previous?.close();
+		if (!next) frameSize = null;
+		else if (frameSize?.width !== next.width || frameSize.height !== next.height) {
+			frameSize = { width: next.width, height: next.height };
+		}
+	}
+
+	// Paints the frame, also onto the canvas of a view that just took over.
+	$effect(() => {
+		const canvas = canvasEl;
+		const picture = frame;
+		if (!canvas || !picture) return;
+		// Setting the size clears the canvas, but nothing is shown before the draw below.
+		if (canvas.width !== picture.width) canvas.width = picture.width;
+		if (canvas.height !== picture.height) canvas.height = picture.height;
+		canvas.getContext('2d')?.drawImage(picture, 0, 0);
+	});
+
 	/** The last frame's pixel size, for when T3 hasn't reported the page's size. */
 	let frameSize = $state<{ width: number; height: number } | null>(null);
 	/** The page's size; frames vary in resolution (T3 halves them while scrolling). */
@@ -251,12 +280,16 @@
 		let hintTimer: ReturnType<typeof setTimeout> | null = null;
 		let reconnects = 0;
 		let stopped = false;
+		const decoder = createPreviewFrameDecoder((next) => {
+			showFrame(next);
+			noFrameHint = false;
+		});
 
 		const connect = (keepFrame = false) => {
 			if (!keepFrame) {
-				frame = null;
-				frameSize = null;
+				showFrame(null);
 				viewport = null;
+				agentPointer = null;
 			}
 			control = null;
 			viewerId = null;
@@ -280,8 +313,7 @@
 				if (source === es && frame === null) noFrameHint = true;
 			}, NO_FRAME_HINT_MS);
 			es.addEventListener('frame', (event) => {
-				frame = `data:image/jpeg;base64,${(event as MessageEvent<string>).data}`;
-				noFrameHint = false;
+				decoder.push((event as MessageEvent<string>).data);
 				reconnects = 0;
 			});
 			es.addEventListener('state', (event) => {
@@ -313,7 +345,7 @@
 			}
 			reconnects++;
 			streamMessage = 'Reconnecting…';
-			retryTimer = setTimeout(() => connect(), 1000 * reconnects);
+			retryTimer = setTimeout(() => connect(true), 1000 * reconnects);
 		};
 
 		const onStreamEvent = (event: PreviewStreamEvent, es: EventSource) => {
@@ -326,6 +358,9 @@
 					return;
 				case 'control':
 					control = { canOperate: event.canOperate, controller: event.controller };
+					return;
+				case 'pointer':
+					agentPointer = event;
 					return;
 				case 'popup':
 					wantedTabId = event.tabId;
@@ -351,6 +386,7 @@
 		untrack(() => connect(upsizing && frame !== null));
 		return () => {
 			stopped = true;
+			decoder.stop();
 			controller.abort();
 			if (retryTimer) clearTimeout(retryTimer);
 			if (hintTimer) clearTimeout(hintTimer);
@@ -403,10 +439,8 @@
 	}
 
 	function pagePoint(event: MouseEvent): { x: number; y: number } | null {
-		if (!imgEl) return null;
-		const size = viewport ?? { width: imgEl.naturalWidth, height: imgEl.naturalHeight };
-		if (!size.width || !size.height) return null;
-		return toPagePoint(event.clientX, event.clientY, imgEl.getBoundingClientRect(), size);
+		if (!canvasEl || !pageSize) return null;
+		return toPagePoint(event.clientX, event.clientY, canvasEl.getBoundingClientRect(), pageSize);
 	}
 
 	const BUTTONS = ['left', 'middle', 'right'] as const;
@@ -417,7 +451,7 @@
 		if (!point) return;
 		if (action === 'down') {
 			surfaceEl?.focus();
-			imgEl?.setPointerCapture(event.pointerId);
+			canvasEl?.setPointerCapture(event.pointerId);
 		}
 		event.preventDefault();
 		send({
@@ -433,7 +467,7 @@
 
 	// Registered by hand: Svelte's wheel handlers are passive and can't stop the dialog scrolling.
 	$effect(() => {
-		const el = imgEl;
+		const el = canvasEl;
 		if (!el) return;
 		const onWheel = (event: WheelEvent) => {
 			if (!driving) return;
@@ -522,7 +556,8 @@
 		onkeyup={(e) => key(e, 'up')}
 		onpaste={paste}
 	>
-		{#if tabsError}
+		<!-- A failed refresh of the tab list doesn't take down a stream that works. -->
+		{#if tabsError && !frame}
 			<p class="px-6 text-center text-sm text-muted-foreground">{tabsError}</p>
 		{:else if tabs === null}
 			<LoaderCircleIcon class="size-5 animate-spin text-muted-foreground" />
@@ -536,33 +571,36 @@
 				{/if}
 			</p>
 		{:else if frame}
-			<img
-				bind:this={imgEl}
-				src={frame}
-				alt={selected ? `Page: ${tabLabel(selected)}` : 'Browser page'}
-				draggable="false"
+			<div
+				class="relative max-h-full max-w-full"
 				style:width={display ? `${display.width}px` : undefined}
 				style:height={display ? `${display.height}px` : undefined}
-				class="block max-h-full max-w-full object-contain select-none {driving
-					? 'cursor-default'
-					: open
-						? 'cursor-not-allowed'
-						: ''}"
-				onload={() => {
-					const img = imgEl;
-					if (
-						img &&
-						(frameSize?.width !== img.naturalWidth || frameSize?.height !== img.naturalHeight)
-					) {
-						frameSize = { width: img.naturalWidth, height: img.naturalHeight };
-					}
-				}}
-				data-no-swipe={driving ? '' : undefined}
-				onpointerdown={(e) => pointer(e, 'down')}
-				onpointerup={(e) => pointer(e, 'up')}
-				onpointermove={(e) => pointer(e, 'move')}
-				oncontextmenu={(e) => driving && e.preventDefault()}
-			/>
+			>
+				<!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role -->
+				<canvas
+					bind:this={canvasEl}
+					role="img"
+					aria-label={selected ? `Page: ${tabLabel(selected)}` : 'Browser page'}
+					class="block size-full select-none {driving
+						? 'cursor-default'
+						: open
+							? 'cursor-not-allowed'
+							: ''}"
+					data-no-swipe={driving ? '' : undefined}
+					onpointerdown={(e) => pointer(e, 'down')}
+					onpointerup={(e) => pointer(e, 'up')}
+					onpointermove={(e) => pointer(e, 'move')}
+					oncontextmenu={(e) => driving && e.preventDefault()}
+				></canvas>
+				{#if agentPointer && display && pageSize && !driving}
+					<AgentCursor
+						pointer={agentPointer}
+						left={(agentPointer.x / pageSize.width) * display.width}
+						top={(agentPointer.y / pageSize.height) * display.height}
+						small={display.width < SMALL_CURSOR_BELOW}
+					/>
+				{/if}
+			</div>
 		{:else if !streamMessage}
 			<LoaderCircleIcon class="size-5 animate-spin text-muted-foreground" />
 		{/if}
@@ -714,14 +752,19 @@
 
 		{@render surface('flex-1')}
 
-		{#if control}
+		{#if selected}
+			<!-- Always there, so the page doesn't change size when the stream reconnects. -->
 			<p class="text-xs text-muted-foreground">
-				{CONTROLLER_LABEL[control.controller]}{#if !control.canOperate}
-					· View only.{#if source === 'coding'}
-						Re-pair this coding environment in Settings to click and type in its browser tabs.
+				{#if !control}
+					{streamMessage ? 'Not connected' : 'Connecting…'}
+				{:else}
+					{CONTROLLER_LABEL[control.controller]}{#if !control.canOperate}
+						· View only.{#if source === 'coding'}
+							Re-pair this coding environment in Settings to click and type in its browser tabs.
+						{/if}
+					{:else if driving}
+						· Click the page to type into it.
 					{/if}
-				{:else if driving}
-					· Click the page to type into it.
 				{/if}
 			</p>
 		{/if}

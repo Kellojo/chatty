@@ -12,7 +12,8 @@
 // keyboard input while the model's browser tools wait for it to hand back.
 
 import { randomUUID } from 'node:crypto';
-import type { Browser, BrowserContext, Page } from 'playwright-core';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import type {
 	CodingPreviewTab,
 	PreviewController,
@@ -55,6 +56,11 @@ const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TABS = 8;
 const MAX_VIEWERS_PER_USER = 4;
 const FRAME_QUALITY = 80;
+/** How long the agent's cursor takes to glide to a spot in the preview (see AgentCursor.svelte). */
+const CURSOR_GLIDE_MS = 160;
+/** The ripple shows this long before the click lands. */
+const CURSOR_CLICK_LEAD_MS = 40;
+const CURSOR_LOCATE_TIMEOUT_MS = 1_000;
 
 export class BrowserUnavailableError extends Error {}
 
@@ -609,6 +615,41 @@ function broadcastControl(session: BrowserSession): void {
 
 function emit(session: BrowserSession, event: PreviewStreamEvent): void {
 	for (const viewer of session.viewers.values()) viewer.handlers.onEvent(event);
+}
+
+let pointerSequence = 0;
+
+/**
+ * Shows whoever watches the tab where the model is about to act, before it does.
+ * Costs nothing when nobody watches, and never fails the action itself.
+ */
+export async function pointAt(
+	session: BrowserSession,
+	tab: Tab,
+	target: Locator,
+	phase: 'move' | 'click'
+): Promise<void> {
+	const watchers = () => [...session.viewers.values()].filter((v) => v.tabId === tab.id);
+	if (watchers().length === 0) return;
+	const timeout = CURSOR_LOCATE_TIMEOUT_MS;
+	const box = await target
+		.scrollIntoViewIfNeeded({ timeout })
+		.then(() => target.boundingBox({ timeout }))
+		.catch(() => null);
+	if (!box) return;
+	const x = box.x + box.width / 2;
+	const y = box.y + box.height / 2;
+	const show = (next: 'move' | 'click') => {
+		const sequence = ++pointerSequence;
+		for (const viewer of watchers()) {
+			viewer.handlers.onEvent({ type: 'pointer', phase: next, x, y, sequence });
+		}
+	};
+	show('move');
+	await sleep(CURSOR_GLIDE_MS);
+	if (phase !== 'click') return;
+	show('click');
+	await sleep(CURSOR_CLICK_LEAD_MS);
 }
 
 function endViewer(

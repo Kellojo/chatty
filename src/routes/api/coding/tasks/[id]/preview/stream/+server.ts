@@ -18,8 +18,8 @@ function dimension(value: string | null, fallback: number, max: number): number 
  * `state` events JSON ({@link PreviewStreamEvent}). The first state event is
  * `ready` with the viewer id that input is posted to; the last is `end`.
  *
- * T3 sends a frame only after the previous one is acknowledged, so frames are
- * acked once this response has room for them: a slow page slows the stream
+ * T3 holds frames back until earlier ones are acknowledged (it may have a few
+ * under way on a fast link), and counts the acks, so each frame is acked once this response has room for them: a slow page slows the stream
  * instead of queueing frames in memory.
  */
 export const GET: RequestHandler = ({ locals, params, url, request }) => {
@@ -34,7 +34,7 @@ export const GET: RequestHandler = ({ locals, params, url, request }) => {
 	const encoder = new TextEncoder();
 	let viewer: PreviewViewer | null = null;
 	let closed = false;
-	let ackOwed = false;
+	let acksOwed = 0;
 	let heartbeat: ReturnType<typeof setInterval> | null = null;
 
 	const stream = new ReadableStream<Uint8Array>(
@@ -72,7 +72,7 @@ export const GET: RequestHandler = ({ locals, params, url, request }) => {
 							return;
 						}
 						if ((controller.desiredSize ?? 0) > 0) viewer?.ack();
-						else ackOwed = true;
+						else acksOwed++;
 					},
 					onEvent: (event) => {
 						state(event);
@@ -96,9 +96,7 @@ export const GET: RequestHandler = ({ locals, params, url, request }) => {
 				);
 			},
 			pull() {
-				if (!ackOwed) return;
-				ackOwed = false;
-				viewer?.ack();
+				for (; acksOwed > 0; acksOwed--) viewer?.ack();
 			},
 			cancel() {
 				closed = true;

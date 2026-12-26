@@ -19,6 +19,14 @@ export interface CodingPreviewTab {
 /** Who is driving the tab, from the viewer's point of view. */
 export type PreviewController = 'you' | 'another-viewer' | 'agent' | 'unclaimed';
 
+/** Where the agent's mouse is, in the page's CSS pixels. `sequence` grows with every report. */
+export interface PreviewPointer {
+	phase: 'move' | 'click';
+	x: number;
+	y: number;
+	sequence: number;
+}
+
 /** State the stream reports besides frames. */
 export type PreviewStreamEvent =
 	| { type: 'ready'; viewerId: string }
@@ -30,6 +38,8 @@ export type PreviewStreamEvent =
 			canOperate: boolean;
 			controller: PreviewController;
 	  }
+	/** The agent moved its mouse or clicked. */
+	| ({ type: 'pointer' } & PreviewPointer)
 	/** The page opened a popup tab. */
 	| { type: 'popup'; tabId: string }
 	| { type: 'end'; reason: PreviewEndReason; message: string };

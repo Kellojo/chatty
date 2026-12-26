@@ -22,6 +22,7 @@ import {
 	navigate,
 	pageSnapshot,
 	newTab,
+	pointAt,
 	selectTab,
 	tabInfo,
 	withSession,
@@ -222,6 +223,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				const locator = tab.page.getByRef(target);
+				await pointAt(session, tab, locator, 'click');
 				if (double) await locator.dblclick({ button });
 				else await locator.click({ button });
 				await settle(tab);
@@ -246,6 +248,7 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
 				const locator = tab.page.getByRef(target);
+				await pointAt(session, tab, locator, 'move');
 				await locator.fill(value);
 				if (submit) {
 					await locator.press('Enter');
@@ -266,7 +269,9 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 		async ({ ref: target, values }, extra) =>
 			call(extra.signal, async (session) => {
 				const tab = await activeTab(session);
-				await tab.page.getByRef(target).selectOption(values);
+				const locator = tab.page.getByRef(target);
+				await pointAt(session, tab, locator, 'move');
+				await locator.selectOption(values);
 				return pageResult(session, tab, 'Selected.', { changes: true });
 			})
 	);
