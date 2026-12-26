@@ -85,7 +85,7 @@ describe('createSpeechPlayback (server voice)', () => {
 		expect(a.sources).toHaveLength(2);
 		expect(playback.loading).toBe(false);
 		// The second chunk is already loaded into `b`.
-		expect(b.src).toMatch(/^blob:/);
+		await expect.poll(() => b.src).toMatch(/^blob:/);
 		expect(b.preload).toBe('auto');
 		// The second chunk is already on its way while the first plays.
 		expect(bodies).toHaveLength(2);

@@ -229,9 +229,14 @@ describe('Code', () => {
 		await expect.poll(() => scroller().hasAttribute('data-more-end')).toBe(true);
 		expect(scroller().hasAttribute('data-more-start')).toBe(false);
 		expect(getComputedStyle(scroller()).maskImage).toContain('gradient');
-		// Scrolled to the end, the fade moves to the start.
-		scroller().scrollLeft = scroller().scrollWidth;
-		await expect.poll(() => scroller().hasAttribute('data-more-start')).toBe(true);
+		// Scrolled to the end, the fade moves to the start. Highlighting may still swap the
+		// block for a new one, at its start again, so scroll until it holds.
+		await expect
+			.poll(() => {
+				scroller().scrollLeft = scroller().scrollWidth;
+				return scroller().hasAttribute('data-more-start');
+			})
+			.toBe(true);
 		expect(scroller().hasAttribute('data-more-end')).toBe(false);
 	});
 });
