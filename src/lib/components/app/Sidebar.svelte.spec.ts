@@ -81,7 +81,7 @@ const conversations: Conversation[] = [
 		preview: 'Here are five dishes you can prep on Friday evening'
 	}),
 	conv('unread-task', 'Add dark mode toggle', {
-		coding: coding({ pullRequest: { state: 'open' } })
+		coding: coding({ projectTitle: 'web-shop', pullRequest: { state: 'open' } })
 	}),
 	conv('current', 'The chat I have open'),
 	conv('read-chat', 'Explain vector clocks', {
@@ -89,9 +89,11 @@ const conversations: Conversation[] = [
 		preview: 'Each node keeps a counter per node it has heard from'
 	}),
 	conv('read-task', 'Refactor scheduler', {
-		coding: coding({ pullRequest: { state: 'merged' } })
+		coding: coding({ projectTitle: 'scheduler', pullRequest: { state: 'merged' } })
 	}),
-	conv('stopped', 'Bump dependencies', { coding: coding({ status: 'interrupted' }) }),
+	conv('stopped', 'Bump dependencies', {
+		coding: coding({ projectTitle: 'homelab', status: 'interrupted' })
+	}),
 	conv('read-old', 'Trip packing list', { updatedAt: now - 3 * 86_400_000 })
 ];
 
@@ -359,7 +361,7 @@ describe('Sidebar projects', () => {
 		})
 	];
 
-	function renderTasks(conversations = tasks) {
+	function renderTasks(conversations = tasks, unreadIds: string[] = []) {
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => new Response('{}', { status: 404 }))
@@ -368,7 +370,7 @@ describe('Sidebar projects', () => {
 			user: { name: 'Ada Lovelace', email: 'ada@example.com', image: null, role: 'user' },
 			conversations,
 			hasMore: false,
-			unreadIds: [],
+			unreadIds,
 			settledCount: 804,
 			autoSettleDays: 14,
 			onclose: () => {},
@@ -383,26 +385,27 @@ describe('Sidebar projects', () => {
 				`# ${el.textContent!.replace(/\s+/g, ' ').trim()}`
 		);
 
-	it('gathers the working tasks of one project, only when there are several', async () => {
+	it('gathers all tasks of a project in Recent, working ones last, only when there are several', async () => {
 		const screen = renderTasks();
 		expect(listed(screen.container)).toEqual([
-			'trailer',
 			'trip',
-			'# Slopquest 2',
+			'# Slopquest 3',
+			'trailer',
 			'notes',
 			'netcode',
+			// Working, below the group's section.
 			'store',
 			'models'
 		]);
 		screen.unmount();
-		const single = renderTasks(tasks.filter((c) => c.id !== 'netcode'));
+		const single = renderTasks(tasks.filter((c) => c.id !== 'netcode' && c.id !== 'notes'));
 		expect(single.container.querySelector('[data-project-toggle]')).toBeNull();
 	});
 
 	it('folds a project into one row and remembers it', async () => {
 		const screen = renderTasks();
 		const header = screen.getByRole('button', {
-			name: /^Slopquest, 2 tasks, 1 working, 1 waiting/
+			name: /^Slopquest, 3 tasks, 1 working, 1 waiting/
 		});
 		await expect.element(header).toHaveAttribute('aria-expanded', 'true');
 		await header.click();
@@ -410,19 +413,31 @@ describe('Sidebar projects', () => {
 		await expect
 			.poll(() => listed(screen.container))
 			.toEqual([
-				'trailer',
 				'trip',
-				expect.stringMatching(/Working .*Quick notes · Netcode and prediction/),
+				expect.stringMatching(/Working .*Trailer for Lahi · Quick notes · Netcode/),
 				'store',
 				'models'
 			]);
 		screen.unmount();
 		const again = renderTasks();
-		const restored = again.getByRole('button', { name: /^Slopquest, 2 tasks/ });
+		const restored = again.getByRole('button', { name: /^Slopquest, 3 tasks/ });
 		await expect.element(restored).toHaveAttribute('aria-expanded', 'false');
 		await restored.click();
 		await expect.poll(() => listed(again.container)).toContain('netcode');
 		expect(localStorage.getItem(FOLDED)).toBe('[]');
+	});
+
+	it("shows a folded project's finished reply first, or when it last changed", async () => {
+		localStorage.setItem(FOLDED, '["Slopquest"]');
+		const unread = renderTasks(tasks, ['trailer']);
+		const header = () => document.querySelector('[data-project-toggle]')!.textContent;
+		await expect.poll(header).toMatch(/Done.*1 working · 1 waiting/s);
+		unread.unmount();
+		const idle = tasks.map((c) =>
+			c.coding ? { ...c, coding: { ...c.coding, status: 'idle' as const, runStartedAt: null } } : c
+		);
+		renderTasks(idle);
+		await expect.poll(() => document.querySelector('[data-project-toggle] time')).not.toBeNull();
 	});
 
 	// Screenshots: `VITE_SIDEBAR_SHOTS=<dir> pnpm exec vitest run --project client Sidebar.svelte -t shoots`.
