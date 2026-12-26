@@ -13,7 +13,8 @@ async function loadModules() {
 	return { db: getDb(), providers, models, registry };
 }
 
-describe('llm registry', () => {
+// Every test loads the modules afresh; the first load is slow under a busy test run.
+describe('llm registry', { timeout: 30_000 }, () => {
 	beforeEach(() => {
 		vi.stubGlobal(
 			'fetch',

@@ -37,6 +37,7 @@ const FETCH_FILES: Record<string, string> = {
 	'lib/server/speech/voices.ts': 'voice listing, no content',
 	'lib/server/llm/registry.ts': 'model listing, no content',
 	'lib/server/llm/lmstudio.ts': 'model probe, no content',
+	'lib/server/llm/openrouterCredits.ts': 'the provider balance, no content',
 	'lib/server/llm/openrouterImage.ts': 'built by resolveImageModel, which checks privacy',
 	'lib/server/mcp/oauth.ts': 'OAuth discovery and tokens, no content',
 	'lib/server/mcp/access.ts': 'transport of personal MCP servers; tools are not restricted',
@@ -51,6 +52,8 @@ const FETCH_FILES: Record<string, string> = {
 	'lib/server/websearch/service.ts': 'web_search (a tool) and admin setup',
 	'lib/server/maps/google.ts': 'search_places (a tool), map tiles and photos, no chat content',
 	'lib/server/maps/service.ts': 'search_places (a tool), map tiles, photos and admin setup',
+	'lib/server/scrape/firecrawl.ts': 'page rendering for fetch (a tool); credits, no content',
+	'lib/server/scrape/service.ts': 'page rendering for fetch (a tool) and admin setup',
 	'lib/server/skills/gitImport.ts': 'started by the user, no chat content',
 	'lib/server/benchmarks/artificial-analysis.ts': 'model scores only, no user data'
 };
@@ -59,7 +62,8 @@ const MODEL_CALL =
 	/\b(streamText|generateText|generateImage|generateObject|streamObject|embedMany|embed)\(/;
 const PROVIDER_FACTORY = /from ['"]@ai-sdk\/(?!mcp['"]|svelte['"]|provider['"]|provider-utils['"])/;
 /** A call of the global fetch, or passing it on (e.g. a `fetchImpl = fetch` default). */
-const FETCH = /(?:^|[^\w.])(?:safeFetch|lanFetch|fetch)\(|=\s*fetch(?![\w(])/;
+const FETCH =
+	/(?:^|[^\w.])(?:safeFetch|lanFetch|fetch)\(|=\s*(?:safeFetch|lanFetch|fetch)(?![\w(])/;
 
 async function sourceFiles(dir: string): Promise<string[]> {
 	const entries = await fs.readdir(dir, { withFileTypes: true, recursive: true });

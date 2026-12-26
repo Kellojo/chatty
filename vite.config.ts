@@ -295,6 +295,10 @@ export default defineConfig(({ mode }) => {
 							provider: playwright(),
 							instances: [{ browser: 'chromium', headless: true }]
 						},
+						// The pages share one browser and its few connections to the test server: with a
+						// page per CPU core they starve each other until tests time out.
+						maxWorkers: 6,
+						sequence: { groupOrder: 1 },
 						include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
 						exclude: ['src/lib/server/**']
 					}

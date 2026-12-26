@@ -1,7 +1,12 @@
 // Regression test: load + SSR-render every Usage page against realistic data (free/local
 // pay-as-you-go only, one coding environment with plan limits and unpriced providers).
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
+
+// The pages render outside a SvelteKit request, which `page` would need.
+vi.mock('$app/state', () => ({
+	page: { url: new URL('http://localhost/usage'), params: {}, data: {} }
+}));
 
 process.env.DATABASE_PATH = ':memory:';
 

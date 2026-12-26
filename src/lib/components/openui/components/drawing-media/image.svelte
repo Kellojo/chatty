@@ -115,7 +115,9 @@
 		proxyFailed = false;
 		if (!(await trustedHosts?.set(host, true))) requested = true;
 	}
-	function onerror() {
+	function onerror(event: Event) {
+		// A late error of an <img> that is already gone says nothing about what shows now.
+		if ((event.currentTarget as HTMLImageElement).getAttribute('src') !== displaySrc) return;
 		if (displaySrc === proxied && !requested) proxyFailed = true;
 		else failed = true;
 	}
