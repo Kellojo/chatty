@@ -158,9 +158,11 @@
 
 /* The column of every page beside the rail that isn't a chat (Agents, Memory, Skills,
    Usage, Settings…): one width and padding, so the left edge never moves between them.
-   Not centred on the viewport like chats: those pages never have the Inbox panel. */
+   Not centred on the viewport like chats: those pages never have the Inbox panel.
+   Positioned, so visually hidden (absolute) inputs and labels scroll with the page. Otherwise
+   they overflow the app shell, and focusing one scrolls the whole app out of place. */
 @utility page-column {
-	@apply mx-auto w-full max-w-6xl p-4 md:p-6;
+	@apply relative mx-auto w-full max-w-6xl p-4 md:p-6;
 }
 
 /* Voice mode's orb: a glossy sphere in the voice orb's blue, on the Voice button and in the
