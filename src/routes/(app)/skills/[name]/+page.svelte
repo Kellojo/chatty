@@ -53,12 +53,16 @@
 	let leaving = false;
 
 	// SvelteKit reuses this page between skills (e.g. after Duplicate), so the
-	// form starts over whenever the skill changes; saves keep the same skill.
+	// form starts over whenever the skill changes. Background refreshes (server
+	// events) also bring new data for the same skill; those must not touch
+	// unsaved edits.
+	let loadedSkill = '';
 	$effect.pre(() => {
-		void data.skill.name;
-		void data.scope;
+		const { skill, scope } = data;
 		untrack(() => {
-			const skill = data.skill;
+			const key = `${scope}/${skill.name}`;
+			const switched = key !== loadedSkill;
+			if (!switched && dirty) return;
 			title = skill.title;
 			description = skill.description;
 			when = skill.frontmatter.when ?? '';
@@ -66,6 +70,8 @@
 			version = skill.version ?? '';
 			body = skill.body;
 			baseline = snapshot();
+			if (!switched) return;
+			loadedSkill = key;
 			duplicateName = `${skill.name}-copy`;
 			leaving = false;
 		});
