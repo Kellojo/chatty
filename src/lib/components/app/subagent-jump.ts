@@ -51,8 +51,8 @@ export async function jumpToSubagent(
 	row?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
 	await tick();
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-	// Clear of the pane's top edge, so the whole opened row shows.
-	target.style.scrollMarginTop = '1.5rem';
+	// Clear of the pane's top edge and an open log's header, so the whole opened row shows.
+	target.style.scrollMarginTop = '4.5rem';
 	target.style.scrollMarginBottom = '1.5rem';
 	target.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
 	if (!reduce) {

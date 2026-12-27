@@ -58,9 +58,11 @@ export function pastedAttachments(html: string | null | undefined): FilePart[] {
 	});
 }
 
-/** Copies a message's text, plus its attachments when it has any. */
-export async function copyMessage(message: MessageLike): Promise<void> {
-	const text = messageText(message);
+/** Copies a message's text (or the given part of it), plus its attachments when it has any. */
+export async function copyMessage(
+	message: MessageLike,
+	text = messageText(message)
+): Promise<void> {
 	const files: FilePart[] = messageFiles(message).map((f) => ({
 		type: 'file',
 		url: f.url,

@@ -25,6 +25,9 @@
 	import { readCheckpoint } from '$lib/coding-checkpoint.js';
 	import { readCompaction } from '$lib/coding-compaction.js';
 	import CompactionRow from './CompactionRow.svelte';
+	import Reveal from './Reveal.svelte';
+	import RunLog from './RunLog.svelte';
+	import { foldNotes, replyText } from './run-log.js';
 	import { groupParts, hasVisibleContent } from './timeline.js';
 	import { messageText } from '$lib/chat-history.js';
 	import { copyMessage as copyMessageToClipboard } from '$lib/message-clipboard.js';
@@ -68,6 +71,7 @@
 		speech = null,
 		privacyCheck,
 		centerInViewport = true,
+		foldCommentary = true,
 		class: className
 	}: {
 		messages: UIMessage[];
@@ -96,6 +100,8 @@
 		/** Centre on the window rather than the pane (the chat). Off where a header above
 		 *  the timeline stays centred on the pane, so the two line up. */
 		centerInViewport?: boolean;
+		/** Folds an agent's notes between its steps into one row above its answer. */
+		foldCommentary?: boolean;
 		class?: string;
 	} = $props();
 
@@ -153,7 +159,7 @@
 
 	async function copyMessage(message: UIMessage) {
 		try {
-			await copyMessageToClipboard(message);
+			await copyMessageToClipboard(message, replyText(message));
 			toast.success('Copied to clipboard');
 		} catch {
 			toast.error('Failed to copy');
@@ -178,6 +184,100 @@
 		{#if dispatch && message.id === dispatchMessageId}
 			<DispatchChip {dispatch} instructions={messageText(message)} {timeFormat} />
 		{:else if visible || notice}
+			{@const blocks =
+				foldCommentary && message.role === 'assistant'
+					? foldNotes(message.parts)
+					: groupParts(message.parts)}
+			{@const askIndex = message.parts.findIndex(isAskUserPart)}
+			{#snippet content(block: (typeof blocks)[number], blockIndex: number)}
+				{@const part = block.type === 'content' ? block.item.part : null}
+				{@const partIndex = block.type === 'content' ? block.item.index : -1}
+				{#if block.type === 'log'}
+					<RunLog items={block.items} active={messageActive} />
+				{:else if block.type === 'activity'}
+					<ActivityGroup
+						items={block.items as never}
+						active={messageActive}
+						live={messageActive && blockIndex === blocks.length - 1}
+					/>
+				{:else if part?.type === 'text'}
+					{#if message.role === 'user'}
+						<MessageContent
+							data-message-bubble
+							class="max-w-[85%] whitespace-pre-wrap group-focus-visible/msg:ring-2 group-focus-visible/msg:ring-ring"
+							>{part.text}</MessageContent
+						>
+					{:else}
+						<Markdown
+							class="w-full max-w-none"
+							content={part.text}
+							{conversationId}
+							{sourceIndex}
+							toolResults={{ parts: message.parts, earlier: earlierToolParts[index] }}
+							streaming={messageActive}
+						/>
+					{/if}
+				{:else if part && isAskUserPart(part)}
+					{@const ask = part.state === 'input-streaming' ? null : askUserInput(part)}
+					<!-- The question reads as the agent's words; it's answered in the
+						     composer's answer panel. One question per turn: only the first. -->
+					{#if ask && partIndex === askIndex}
+						<Markdown
+							class="w-full max-w-none"
+							content={ask.question}
+							{conversationId}
+							streaming={messageActive}
+						/>
+					{/if}
+				{:else if part && isCodingTaskProposalPart(part)}
+					<CodingTaskProposalCard part={part as never} active={messageActive} />
+				{:else if part && readCheckpoint(part)}
+					<CheckpointCard {part} />
+				{:else if part && readCompaction(part)}
+					<CompactionRow compaction={readCompaction(part)!} />
+				{:else if part && readCodingTaskNotice(part)}
+					<CodingTaskNoticeRow notice={readCodingTaskNotice(part)!} />
+				{:else if part && readPrivacyNotice(part)}
+					<PrivacyNoticeRow notice={readPrivacyNotice(part)!} />
+				{:else if part && conversationId && readHtmlRender(part)}
+					<HtmlRenderFrame {conversationId} {part} />
+				{:else if part?.type === 'file'}
+					{@const url = (part as { url?: string }).url ?? ''}
+					{#if part.mediaType?.startsWith('image/')}
+						<ChatImage
+							src={url}
+							filename={(part as { filename?: string }).filename}
+							align={message.role === 'user' ? 'end' : 'start'}
+						/>
+					{:else if part.mediaType?.startsWith('audio/')}
+						{@const filename = (part as { filename?: string }).filename ?? 'Audio'}
+						<figure
+							class={cn(
+								'flex w-full max-w-sm flex-col gap-1.5 rounded-md border px-3 py-2',
+								message.role === 'user' && 'self-end'
+							)}
+						>
+							<figcaption class="flex items-center gap-2 truncate text-sm">
+								<AudioLinesIcon class="size-4 shrink-0" />
+								<span class="truncate">{filename}</span>
+							</figcaption>
+							<audio controls preload="metadata" src={url} class="h-9 w-full"></audio>
+						</figure>
+					{:else}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							href={url}
+							target="_blank"
+							rel="noopener"
+							class="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
+						>
+							<FileIcon class="size-4" />
+							{(part as { filename?: string }).filename ?? 'Attachment'}
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/if}
+				{/if}
+			{/snippet}
 			<Message
 				data-message-id={message.id}
 				data-message-role={message.role}
@@ -188,95 +288,15 @@
 					editingIndex !== -1 && index >= editingIndex && 'opacity-50 transition-opacity'
 				)}
 			>
-				{@const blocks = groupParts(message.parts)}
-				{@const askIndex = message.parts.findIndex(isAskUserPart)}
-				{#each blocks as block, blockIndex (block.key)}
-					{@const part = block.type === 'content' ? block.item.part : null}
-					{@const partIndex = block.type === 'content' ? block.item.index : -1}
-					{#if block.type === 'activity'}
-						<ActivityGroup
-							items={block.items as never}
-							active={messageActive}
-							live={messageActive && blockIndex === blocks.length - 1}
-						/>
-					{:else if part?.type === 'text'}
-						{#if message.role === 'user'}
-							<MessageContent
-								data-message-bubble
-								class="max-w-[85%] whitespace-pre-wrap group-focus-visible/msg:ring-2 group-focus-visible/msg:ring-ring"
-								>{part.text}</MessageContent
-							>
-						{:else}
-							<Markdown
-								class="w-full max-w-none"
-								content={part.text}
-								{conversationId}
-								{sourceIndex}
-								toolResults={{ parts: message.parts, earlier: earlierToolParts[index] }}
-								streaming={messageActive}
-							/>
-						{/if}
-					{:else if part && isAskUserPart(part)}
-						{@const ask = part.state === 'input-streaming' ? null : askUserInput(part)}
-						<!-- The question reads as the agent's words; it's answered in the
-						     composer's answer panel. One question per turn: only the first. -->
-						{#if ask && partIndex === askIndex}
-							<Markdown
-								class="w-full max-w-none"
-								content={ask.question}
-								{conversationId}
-								streaming={messageActive}
-							/>
-						{/if}
-					{:else if part && isCodingTaskProposalPart(part)}
-						<CodingTaskProposalCard part={part as never} active={messageActive} />
-					{:else if part && readCheckpoint(part)}
-						<CheckpointCard {part} />
-					{:else if part && readCompaction(part)}
-						<CompactionRow compaction={readCompaction(part)!} />
-					{:else if part && readCodingTaskNotice(part)}
-						<CodingTaskNoticeRow notice={readCodingTaskNotice(part)!} />
-					{:else if part && readPrivacyNotice(part)}
-						<PrivacyNoticeRow notice={readPrivacyNotice(part)!} />
-					{:else if part && conversationId && readHtmlRender(part)}
-						<HtmlRenderFrame {conversationId} {part} />
-					{:else if part?.type === 'file'}
-						{@const url = (part as { url?: string }).url ?? ''}
-						{#if part.mediaType?.startsWith('image/')}
-							<ChatImage
-								src={url}
-								filename={(part as { filename?: string }).filename}
-								align={message.role === 'user' ? 'end' : 'start'}
-							/>
-						{:else if part.mediaType?.startsWith('audio/')}
-							{@const filename = (part as { filename?: string }).filename ?? 'Audio'}
-							<figure
-								class={cn(
-									'flex w-full max-w-sm flex-col gap-1.5 rounded-md border px-3 py-2',
-									message.role === 'user' && 'self-end'
-								)}
-							>
-								<figcaption class="flex items-center gap-2 truncate text-sm">
-									<AudioLinesIcon class="size-4 shrink-0" />
-									<span class="truncate">{filename}</span>
-								</figcaption>
-								<audio controls preload="metadata" src={url} class="h-9 w-full"></audio>
-							</figure>
-						{:else}
-							<!-- eslint-disable svelte/no-navigation-without-resolve -->
-							<a
-								href={url}
-								target="_blank"
-								rel="noopener"
-								class="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
-							>
-								<FileIcon class="size-4" />
-								{(part as { filename?: string }).filename ?? 'Attachment'}
-							</a>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						{/if}
-					{/if}
-				{/each}
+				{#if message.role === 'assistant'}
+					{#each blocks as block, blockIndex (block.key)}
+						<Reveal active={messageActive}>{@render content(block, blockIndex)}</Reveal>
+					{/each}
+				{:else}
+					{#each blocks as block, blockIndex (block.key)}
+						{@render content(block, blockIndex)}
+					{/each}
+				{/if}
 				{@const check = privacyCheck?.(message.id)}
 				{#if status.status === 'failed'}
 					<div
@@ -389,7 +409,7 @@
 								title="Share"
 								aria-label="Share message"
 								class="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:-my-1 pointer-coarse:p-2.5"
-								onclick={() => shareText({ text: messageText(message) })}
+								onclick={() => shareText({ text: replyText(message) })}
 							>
 								<ShareIcon class="size-3.5" />
 							</button>
@@ -408,7 +428,7 @@
 									'rounded-md p-1.5 hover:bg-accent hover:text-foreground pointer-coarse:-my-1 pointer-coarse:p-2.5',
 									speaking ? 'text-foreground' : 'text-muted-foreground'
 								)}
-								onclick={() => speech.toggle(message.id, messageText(message))}
+								onclick={() => speech.toggle(message.id, replyText(message))}
 							>
 								{#if speaking && speech.loading}
 									<LoaderIcon class="size-3.5 animate-spin" />

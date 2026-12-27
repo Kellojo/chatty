@@ -37,10 +37,12 @@
 	import CodingPendingRequest from './CodingPendingRequest.svelte';
 	import CodingDraftCard from './CodingDraftCard.svelte';
 	import MessageTimeline from './MessageTimeline.svelte';
+	import Reveal from './Reveal.svelte';
 	import MessageNav from './MessageNav.svelte';
 	import SubagentCard from './SubagentCard.svelte';
 	import { currentSubagents } from '$lib/subagent-overview.js';
 	import { hasVisibleContent } from './timeline.js';
+	import { replyText } from './run-log.js';
 	import { readCompaction } from '$lib/coding-compaction.js';
 	import ThinkingIndicator from './ThinkingIndicator.svelte';
 	import {
@@ -1676,7 +1678,7 @@
 			},
 			lastReply: () => {
 				const last = chat.messages.findLast((m) => m.role === 'assistant');
-				return (last && messageText(last)) || null;
+				return (last && replyText(last)) || null;
 			}
 		})
 	);
@@ -2230,14 +2232,19 @@
 					speech={playback}
 					{privacyCheck}
 				/>
+				<!-- Folds away while the step that takes its place grows in. A fresh send shows it at once. -->
 				{#if waiting}
-					<ThinkingIndicator
-						since={waitingSince}
-						checking={pendingCheck?.kind ?? null}
-						class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4"
-					/>
+					<Reveal active={chat.messages.at(-1)?.role === 'assistant'}>
+						<ThinkingIndicator
+							since={waitingSince}
+							checking={pendingCheck?.kind ?? null}
+							class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4"
+						/>
+					</Reveal>
 				{:else if backgroundWaiting}
-					<WaitingIndicator class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4" />
+					<Reveal active>
+						<WaitingIndicator class="mx-auto w-full max-w-3xl center-in-viewport px-4 pb-4" />
+					</Reveal>
 				{/if}
 			</ChatContainerContent>
 		</ChatContainer>

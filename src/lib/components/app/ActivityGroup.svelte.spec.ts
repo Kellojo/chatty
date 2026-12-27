@@ -75,4 +75,20 @@ describe('ActivityGroup', () => {
 		// The animated timer's plain-text copy (its rolling digits live in a shadow root).
 		await expect.element(screen.getByText(/^\d+s$/)).toBeInTheDocument();
 	});
+
+	it('grows a new live step in, but shows a finished run at once', async () => {
+		const moving = (el: Element) =>
+			el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().duration === 240);
+
+		const live = render(ActivityGroup, { items: items.slice(0, 2), live: true, active: true });
+		expect(moving(live.container)).toHaveLength(0);
+		await live.rerender({ items: items.slice(0, 3) });
+		await expect.poll(() => moving(live.container).length, { interval: 10 }).toBeGreaterThan(0);
+
+		const done = render(ActivityGroup, { items: items.slice(0, 2) });
+		await done.rerender({ items: items.slice(0, 3) });
+		// By now a transition would have started.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(moving(done.container)).toHaveLength(0);
+	});
 });

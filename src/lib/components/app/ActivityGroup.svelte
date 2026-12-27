@@ -9,15 +9,16 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { formatElapsed } from '$lib/formats.js';
 	import { getToolImageSource } from '$lib/components/ai/tool-call-card/tool-output-context.js';
-	import { basename, viewedImagePath } from '$lib/tool-meta.js';
-	import type { SubagentImage } from '$lib/subagent-tool.js';
+	import { slide } from 'svelte/transition';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import Reveal from './Reveal.svelte';
 	import SubagentImages from './SubagentImages.svelte';
+	import { viewedImages } from './viewed-images.js';
 	import LiveElapsed from './LiveElapsed.svelte';
 	import {
 		previewActivity,
 		reasoningTiming,
 		summarizeActivity,
-		toolName,
 		type IndexedPart,
 		type PartLike
 	} from './timeline.js';
@@ -27,13 +28,16 @@
 	let {
 		items,
 		live = false,
-		active = false
+		active = false,
+		flat = false
 	}: {
 		items: IndexedPart<Part>[];
 		/** This block is the one currently being generated. */
 		live?: boolean;
 		/** The message this block belongs to is still being generated. */
 		active?: boolean;
+		/** Always plain rows, for a place that is already folded (the run log). */
+		flat?: boolean;
 	} = $props();
 
 	/** While live only running subagents and the latest steps are shown; the rest is one click away. */
@@ -51,20 +55,10 @@
 			.join(' ')
 	);
 	const imageSource = getToolImageSource();
-	/** The images these steps opened, where the page can show them. */
-	const images = $derived.by((): SubagentImage[] => {
-		if (!imageSource) return [];
-		return items.flatMap(({ part }) => {
-			const id = (part as { toolCallId?: string }).toolCallId;
-			if (!id || part.state !== 'output-available') return [];
-			const path = viewedImagePath(toolName(part), part.input);
-			const source = path && imageSource(id);
-			return source ? [{ id, name: basename(path), at: null, ...source }] : [];
-		});
-	});
+	const images = $derived(viewedImages(items, imageSource));
 	const expanded = $derived(userOpen ?? live);
 	/** Short runs read better as plain rows than behind a summary header. */
-	const inline = $derived(summary.steps <= 2 && items.length <= 3);
+	const inline = $derived(flat || (summary.steps <= 2 && items.length <= 3));
 	const { visible, hiddenCount, gapAt } = $derived(
 		previewActivity(items, live && !showAll && userOpen === null ? LIVE_TAIL : Infinity)
 	);
@@ -144,21 +138,28 @@
 	{/if}
 {/snippet}
 
-{#if inline}
-	<div class="-mx-2 flex w-[calc(100%+1rem)] flex-col">
-		{#each items as item, i (item.index)}
-			{@render step(item, i === items.length - 1)}
-		{/each}
-	</div>
-{:else}
-	<!-- The calls folded in here, so the chat's subagent panel can open the group to reach one. -->
-	<div class="-mx-2 w-[calc(100%+1rem)]" data-tool-call-ids={callIds}>
+{#snippet showEarlier()}
+	<button
+		type="button"
+		data-show-earlier
+		class="self-start rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+		onclick={() => (showAll = true)}
+	>
+		Show {hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}
+	</button>
+{/snippet}
+
+<!-- One element for plain rows and the group, so a live run growing from one into the other keeps
+     its rows. Folded calls are listed here for the chat's subagent panel, to open the group. -->
+<div class="-mx-2 w-[calc(100%+1rem)]" data-tool-call-ids={inline ? undefined : callIds}>
+	{#if !inline}
 		<button
 			type="button"
 			class="group/head flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1 text-left text-sm text-foreground/80 transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:items-start pointer-coarse:py-2"
 			aria-expanded={expanded}
 			aria-label={`${summary.title}, ${summary.steps} ${summary.steps === 1 ? 'step' : 'steps'}${summary.failed > 0 ? `, ${summary.failed} failed` : ''}`}
 			onclick={() => (userOpen = !expanded)}
+			transition:slide={{ duration: live && !prefersReducedMotion.current ? 240 : 0 }}
 		>
 			<!-- Phones: icon and chevron sit on the title's first line when it wraps. -->
 			<span class="flex size-5 shrink-0 items-center justify-center">
@@ -196,26 +197,27 @@
 				)}
 			/>
 		</button>
-		{#if expanded}
-			<div class="mt-0.5 ml-[1.0625rem] flex flex-col border-l border-border pl-1 sm:pl-2">
-				{#each visible as item, i (item.index)}
-					{#if hiddenCount > 0 && i === gapAt}
-						<button
-							type="button"
-							data-show-earlier
-							class="self-start rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-							onclick={() => (showAll = true)}
-						>
-							Show {hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}
-						</button>
-					{/if}
-					{@render step(item, i === visible.length - 1)}
-				{/each}
-			</div>
-		{/if}
-	</div>
-{/if}
+	{/if}
+	{#if inline || expanded}
+		<div
+			class={cn(
+				'flex flex-col transition-[margin,padding] duration-[240ms] motion-reduce:transition-none',
+				!inline && 'mt-0.5 ml-[1.0625rem] border-l border-border pl-1 sm:pl-2'
+			)}
+		>
+			{#if !inline && hiddenCount > 0 && gapAt === 0}{@render showEarlier()}{/if}
+			{#each inline ? items : visible as item, i (item.index)}
+				<Reveal active={live}>
+					{#if !inline && hiddenCount > 0 && i === gapAt && i > 0}{@render showEarlier()}{/if}
+					{@render step(item, i === (inline ? items : visible).length - 1)}
+				</Reveal>
+			{/each}
+		</div>
+	{/if}
+</div>
 <!-- Under the steps, folded or not: what it saw is the quickest way to follow along. -->
 {#if images.length > 0}
-	<SubagentImages {images} {live} variant="strip" class="mt-1 mb-2 ml-1 sm:ml-7" />
+	<Reveal active={live}>
+		<SubagentImages {images} {live} variant="strip" class="mt-1 mb-2 ml-1 sm:ml-7" />
+	</Reveal>
 {/if}
