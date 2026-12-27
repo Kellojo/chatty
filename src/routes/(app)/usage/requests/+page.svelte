@@ -84,7 +84,7 @@
 		const entries: Record<string, string> = { ...data.filters, ...updates };
 		const query = Object.fromEntries(Object.entries(entries).filter(([, value]) => value));
 		const qs = new URLSearchParams(query).toString();
-		return qs ? `${resolve('/usage/requests')}?${qs}` : resolve('/usage/requests');
+		return qs ? `${resolve('usage/requests')}?${qs}` : resolve('usage/requests');
 	}
 
 	function filterUrl(updates: Record<string, string>): string {
@@ -97,9 +97,9 @@
 	}
 
 	function navigate(url: string) {
-		// URLs are built by requestsUrl() from resolve('/usage/requests').
+		// URLs are built by requestsUrl() from resolve('usage/requests').
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(url, { keepFocus: true, noScroll: true });
+		void goto(url, { reset: false });
 	}
 
 	function applySearch() {
@@ -322,7 +322,7 @@
 	</Select.Root>
 {/snippet}
 
-<!-- hrefs below are built by requestsUrl()/filterUrl() from resolve('/usage/requests'). -->
+<!-- hrefs below are built by requestsUrl()/filterUrl() from resolve('usage/requests'). -->
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 <div class="flex flex-col gap-6">
 	<!-- Scope: what the numbers below count -->
@@ -353,7 +353,7 @@
 					<a
 						href={filterUrl({ user: option.user })}
 						aria-current={scope === option.value ? 'true' : undefined}
-						data-sveltekit-noscroll
+						data-sveltekit-reset="false"
 						class="flex h-10 items-center rounded-md px-3 text-xs md:h-7 {scope === option.value
 							? 'bg-accent font-medium text-accent-foreground'
 							: 'text-muted-foreground hover:text-foreground'}"
@@ -674,7 +674,7 @@
 			<ul class="flex flex-col divide-y divide-border/60 md:hidden">
 				{#each data.requests as request (request.id)}
 					<li class={arrivedIds.has(request.id) ? 'request-arrived' : ''}>
-						<a href={resolve(`/usage/requests/${request.id}`)} class="flex items-center gap-2 py-3">
+						<a href={resolve(`usage/requests/${request.id}`)} class="flex items-center gap-2 py-3">
 							<span class="flex min-w-0 flex-1 flex-col gap-1">
 								<span class="flex items-center gap-2">
 									<span
@@ -770,7 +770,7 @@
 								)
 									? 'request-arrived'
 									: ''}"
-								onclick={() => goto(resolve(`/usage/requests/${request.id}`))}
+								onclick={() => goto(resolve(`usage/requests/${request.id}`))}
 							>
 								<Table.Cell class="pl-4">
 									<span

@@ -1,8 +1,7 @@
-import type { Handle } from '@sveltejs/kit';
-import { sequence } from '@sveltejs/kit/hooks';
+import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { compressHandle } from '$lib/server/compress.js';
 import { csrfHandle } from '$lib/server/csrf.js';
-import { building, dev } from '$app/environment';
+import { building, dev } from '$app/env';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { auth } from '$lib/server/auth/index.js';
 import { seedBuiltinAgent, seedMemoryCleanupAgent } from '$lib/server/agents/builtin.js';

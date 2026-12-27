@@ -315,7 +315,7 @@
 		for (const c of done) forgetConversation(c.id);
 		if (done.length) toast.success(`${plural(done.length)} deleted`);
 		if (failed.length) toast.error(failedNote(failed, 'delete'));
-		if (done.some((c) => c.id === currentId)) await goto(resolve('/'));
+		if (done.some((c) => c.id === currentId)) await goto(resolve(''));
 		await invalidateAll();
 	}
 
@@ -965,14 +965,14 @@
 				?.scrollIntoView({ block: 'nearest' });
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			void goto(resolve(`/chat/${activeResultId ?? ids[0]}`)).then(() => onopenresult?.());
+			void goto(resolve(`chat/${activeResultId ?? ids[0]}`)).then(() => onopenresult?.());
 			handleNavigate();
 		}
 	}
 
 	async function newChat() {
 		clearSearch();
-		goto(resolve('/'));
+		goto(resolve(''));
 	}
 
 	async function setSettled(c: Conversation, settled: boolean, undo?: { repin: boolean }) {
@@ -1173,7 +1173,7 @@
 		if (res.ok) {
 			forgetConversation(id);
 			toast.success('Conversation deleted');
-			if (currentId === id) await goto(resolve('/'));
+			if (currentId === id) await goto(resolve(''));
 			await invalidateAll();
 		} else {
 			toast.error('Failed to delete conversation');
@@ -1406,7 +1406,7 @@
 			{@render selectBox(c, 'mt-1.5')}
 		{/if}
 		<a
-			href={resolve(`/chat/${c.id}`)}
+			href={resolve(`chat/${c.id}`)}
 			data-conversation-id={c.id}
 			class="flex min-w-0 flex-1 items-start gap-2.5 rounded-md px-2 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			title={rowTitle(c, state)}
@@ -1562,7 +1562,7 @@
 			{@render selectBox(c, '')}
 		{/if}
 		<a
-			href={resolve(`/chat/${c.id}`)}
+			href={resolve(`chat/${c.id}`)}
 			data-conversation-id={c.id}
 			class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2.5"
 			title={rowTitle(c, state)}
@@ -1827,7 +1827,7 @@
 			{/if}
 		</button>
 		<a
-			href={resolve('/agents')}
+			href={resolve('agents')}
 			class={railClass(isCurrent('/agents'))}
 			aria-current={isCurrent('/agents') ? 'page' : undefined}
 			title={[
@@ -1855,7 +1855,7 @@
 			{/if}
 		</a>
 		<a
-			href={resolve('/memory')}
+			href={resolve('memory')}
 			class={railClass(isCurrent('/memory'))}
 			aria-current={isCurrent('/memory') ? 'page' : undefined}
 			title={memoryCount ? `Memory · ${memoryCount}` : 'Memory'}
@@ -1865,7 +1865,7 @@
 			Memory
 		</a>
 		<a
-			href={resolve('/skills')}
+			href={resolve('skills')}
 			class={railClass(isCurrent('/skills'))}
 			aria-current={isCurrent('/skills') ? 'page' : undefined}
 			title={skillCount ? `Skills · ${skillCount}` : 'Skills'}
@@ -1875,7 +1875,7 @@
 			Skills
 		</a>
 		<a
-			href={resolve('/usage')}
+			href={resolve('usage')}
 			class={railClass(isCurrent('/usage'))}
 			aria-current={isCurrent('/usage') ? 'page' : undefined}
 			title={usageAlert === 'critical'
@@ -1911,7 +1911,7 @@
 		</button>
 		<!-- Sign out lives in Settings → Account, as on phones. -->
 		<a
-			href={resolve('/settings/account')}
+			href={resolve('settings/account')}
 			class={railClass(isCurrent('/settings'))}
 			aria-current={isCurrent('/settings') ? 'page' : undefined}
 			aria-label="Settings and account ({user.name})"
@@ -2275,7 +2275,7 @@
 				Workspace
 			</p>
 			<a
-				href={resolve('/agents')}
+				href={resolve('agents')}
 				class={tileClass('/agents')}
 				aria-current={isCurrent('/agents') ? 'page' : undefined}
 				onclick={handleNavigate}
@@ -2307,7 +2307,7 @@
 				</span>
 			</a>
 			<a
-				href={resolve('/memory')}
+				href={resolve('memory')}
 				class={tileClass('/memory')}
 				aria-current={isCurrent('/memory') ? 'page' : undefined}
 				onclick={handleNavigate}
@@ -2329,7 +2329,7 @@
 				</span>
 			</a>
 			<a
-				href={resolve('/skills')}
+				href={resolve('skills')}
 				class={tileClass('/skills')}
 				aria-current={isCurrent('/skills') ? 'page' : undefined}
 				onclick={handleNavigate}
@@ -2353,7 +2353,7 @@
 				</span>
 			</a>
 			<a
-				href={resolve('/usage')}
+				href={resolve('usage')}
 				class={tileClass('/usage')}
 				aria-current={isCurrent('/usage') ? 'page' : undefined}
 				onclick={handleNavigate}
@@ -2377,7 +2377,7 @@
 			</a>
 			<!-- Phones: the account row folds into this tile; Sign out lives in Settings → Account. -->
 			<a
-				href={resolve('/settings/account')}
+				href={resolve('settings/account')}
 				class="{tileClass('/settings')} justify-center md:hidden"
 				aria-label="Settings and account ({user.name})"
 				title="Settings"

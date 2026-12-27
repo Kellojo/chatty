@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { appendSpeechPrivacy, PRIVATE_SPEECH, type SpeechPrivacy } from '$lib/private-speech.js';
 import { rms, TURN_DETECTION, VoiceActivity } from '$lib/voice-activity.js';
 import { recordSegment, type AudioSegment } from './audio-segment.js';

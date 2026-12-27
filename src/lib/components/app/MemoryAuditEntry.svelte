@@ -49,7 +49,7 @@
 				{#if entry.conversation_id}
 					From <a
 						class="underline underline-offset-4 hover:text-foreground"
-						href={resolve(`/chat/${entry.conversation_id}`)}>a chat</a
+						href={resolve(`chat/${entry.conversation_id}`)}>a chat</a
 					>
 				{:else}
 					From an agent run

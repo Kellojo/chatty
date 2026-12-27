@@ -36,7 +36,7 @@
 	const env = $derived(environmentName ?? 'its environment');
 	// The Code tab with this text filled in, to pick another project or model.
 	const rewriteHref = $derived(
-		`${resolve('/')}?${new URLSearchParams({
+		`${resolve('')}?${new URLSearchParams({
 			mode: 'coding',
 			prompt: text.slice(0, MAX_PREFILL_PROMPT_LENGTH)
 		})}`

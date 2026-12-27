@@ -80,7 +80,7 @@
 		if (!connected && !failed) return;
 		if (connected) toast.success(`Connected to ${connected}`);
 		else if (failed) toast.error(`Couldn’t connect: ${failed}`);
-		void goto(resolve('/settings/connections'), { replaceState: true, noScroll: true });
+		void goto(resolve('settings/connections'), { replace: true, reset: false });
 	});
 </script>
 
@@ -89,7 +89,7 @@
 <SettingsHeader title="Connected apps">
 	{#snippet description()}
 		Sign in so the assistant can use these apps as you. Add more under
-		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('/settings/mcp')}
+		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('settings/mcp')}
 			>MCP servers</a
 		>.
 	{/snippet}
@@ -102,7 +102,7 @@
 			title="Nothing to connect yet"
 			description="Add an MCP server with OAuth sign-in, and it shows up here."
 		>
-			<Button size="sm" href={resolve('/settings/mcp')}>Manage MCP servers</Button>
+			<Button size="sm" href={resolve('settings/mcp')}>Manage MCP servers</Button>
 		</EmptyState>
 	{:else}
 		<ul class="divide-y divide-border/60" aria-label="Connected apps">

@@ -253,7 +253,7 @@
 		const id = target?.dataset.conversationId;
 		if (!id) return false;
 		scrollIntoList(target);
-		void goto(resolve(`/chat/${id}`)).then(() => {
+		void goto(resolve(`chat/${id}`)).then(() => {
 			if (page.params.id === id) preloadNextStep(step);
 		});
 		return true;
@@ -271,7 +271,7 @@
 			preloadHandle = undefined;
 			const { links, current } = conversationLinks();
 			const id = current === -1 ? undefined : links[current + step]?.dataset.conversationId;
-			if (id) void preloadData(resolve(`/chat/${id}`)).catch(() => undefined);
+			if (id) void preloadData(resolve(`chat/${id}`)).catch(() => undefined);
 		});
 	}
 
@@ -279,11 +279,11 @@
 	let paletteOpen = $state(false);
 
 	function newChat() {
-		void goto(resolve('/')).then(focusComposer);
+		void goto(resolve('')).then(focusComposer);
 	}
 
 	function openChat(id: string) {
-		void goto(resolve(`/chat/${id}`)).then(focusComposer);
+		void goto(resolve(`chat/${id}`)).then(focusComposer);
 	}
 
 	// The shell's own actions in the command palette.

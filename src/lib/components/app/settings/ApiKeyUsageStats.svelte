@@ -109,7 +109,7 @@
 
 	/** The key's own requests in Usage → Requests, over the same period. */
 	function requestsHref(keyId: string): string {
-		return `${resolve('/usage/requests')}${periodQuery(period, { key: keyId })}`;
+		return `${resolve('usage/requests')}${periodQuery(period, { key: keyId })}`;
 	}
 </script>
 
@@ -205,7 +205,7 @@
 												style:background-color={colors[k.keyId]}
 											></span>
 											{#if key}
-												<!-- Built from resolve('/usage/requests'). -->
+												<!-- Built from resolve('usage/requests'). -->
 												<!-- eslint-disable svelte/no-navigation-without-resolve -->
 												<a
 													href={requestsHref(k.keyId)}

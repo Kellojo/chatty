@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { readFile } from 'node:fs/promises';
-import { dev } from '$app/environment';
+import { dev } from '$app/env';
 import { buildDesignPlayground } from '$lib/dev/design-playground.js';
 import type { UIMessage } from '$lib/types.js';
 

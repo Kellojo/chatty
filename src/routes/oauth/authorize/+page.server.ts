@@ -13,7 +13,8 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	const check = checkAuthorizeRequest(db, url.searchParams, url.origin);
 	if (!check.ok) {
 		if (check.fatal) return { problem: check.message };
-		redirect(303, check.redirectTo);
+		// Back to the app that asked: one of the client's registered redirect URIs.
+		redirect(303, check.redirectTo, { external: true });
 	}
 	if (!locals.user) {
 		redirect(302, `/login?redirectTo=${encodeURIComponent(url.pathname + url.search)}`);

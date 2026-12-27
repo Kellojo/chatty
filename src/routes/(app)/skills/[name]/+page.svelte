@@ -151,7 +151,7 @@
 			toast.success('Skill deleted');
 			leaving = true;
 			await invalidateAll();
-			await goto(resolve('/skills'));
+			await goto(resolve('skills'));
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Failed to delete skill');
 		} finally {
@@ -174,7 +174,7 @@
 			duplicateOpen = false;
 			leaving = true;
 			await invalidateAll();
-			await goto(resolve(`/skills/${duplicateName.trim()}`));
+			await goto(resolve(`skills/${duplicateName.trim()}`));
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Failed to duplicate skill');
 		} finally {
@@ -189,7 +189,7 @@
 <div class="flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-y-auto">
 	<div class="page-column">
 		<div class="flex w-full flex-col gap-6">
-			<PageHeader title={data.skill.title} back={{ href: resolve('/skills'), label: 'Skills' }}>
+			<PageHeader title={data.skill.title} back={{ href: resolve('skills'), label: 'Skills' }}>
 				{#snippet description()}
 					<span class="font-mono">{data.skill.name}</span> ·
 					<span title={data.skill.source}
@@ -358,7 +358,7 @@
 								{#if inv.conversation_id}
 									<a
 										class="truncate underline-offset-4 hover:underline"
-										href={resolve(`/chat/${inv.conversation_id}`)}>Open chat</a
+										href={resolve(`chat/${inv.conversation_id}`)}>Open chat</a
 									>
 								{:else}
 									<span class="text-muted-foreground">No chat</span>

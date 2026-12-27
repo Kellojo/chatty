@@ -237,7 +237,7 @@
 			title="No enabled models yet"
 			description="Connect a provider and sync its models first."
 		>
-			<Button size="sm" href={resolve('/settings/providers')}>Go to providers</Button>
+			<Button size="sm" href={resolve('settings/providers')}>Go to providers</Button>
 		</EmptyState>
 	</SettingsSection>
 {:else}

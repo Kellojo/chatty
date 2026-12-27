@@ -273,7 +273,7 @@
 <SettingsHeader title="Providers">
 	{#snippet description()}
 		LLM APIs Chatty can call. Sync a provider's models, then choose which to offer in
-		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('/settings/models')}
+		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('settings/models')}
 			>Models</a
 		>.
 	{/snippet}

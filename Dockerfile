@@ -6,7 +6,6 @@ FROM node:24-slim AS deps
 WORKDIR /app
 RUN corepack enable pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 
 # The build output is plain JavaScript, so build on the runner's own platform
@@ -15,7 +14,6 @@ FROM --platform=$BUILDPLATFORM node:24-slim AS build
 WORKDIR /app
 RUN corepack enable pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
@@ -34,7 +32,6 @@ ENV DATABASE_PATH=/data/ai-chat.db \
     WORKSPACES_VOLUME=/workspaces
 RUN corepack enable pnpm && groupadd -r app && useradd -r -g app app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
 COPY --from=deps /app/node_modules ./node_modules
 RUN pnpm prune --prod
 COPY --from=build /app/build ./build

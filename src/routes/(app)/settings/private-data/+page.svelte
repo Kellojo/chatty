@@ -157,7 +157,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				href={resolve('/settings/providers')}
+				href={resolve('settings/providers')}
 				aria-label="Manage trusted providers">Manage</Button
 			>
 		</SettingsRow>
@@ -177,7 +177,7 @@
 							Needs a Decisions model on a provider trusted with private data. Pick one in
 							<a
 								class="font-medium underline decoration-current/40 underline-offset-2 hover:decoration-current"
-								href={resolve('/settings/defaults')}>Defaults</a
+								href={resolve('settings/defaults')}>Defaults</a
 							>.
 						</span>
 					{/if}

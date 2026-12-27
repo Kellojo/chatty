@@ -294,7 +294,7 @@
 		{#if authMode === 'oauth'}
 			<p class="text-xs text-muted-foreground">
 				Everyone who can use it connects their own account under
-				<a class="underline underline-offset-2" href={resolve('/settings/connections')}
+				<a class="underline underline-offset-2" href={resolve('settings/connections')}
 					>Connected apps</a
 				>.
 			</p>

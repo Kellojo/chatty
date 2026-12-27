@@ -14,7 +14,7 @@
 		<div class="flex w-full flex-col gap-6">
 			<PageHeader
 				title="New agent"
-				back={{ href: resolve('/agents'), label: 'Agents' }}
+				back={{ href: resolve('agents'), label: 'Agents' }}
 				description="Give it a name and instructions, then choose when it runs and what it can use."
 			/>
 			<AgentEditor

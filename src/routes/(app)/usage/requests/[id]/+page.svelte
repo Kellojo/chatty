@@ -64,7 +64,7 @@
 		<Breadcrumb.Root>
 			<Breadcrumb.List>
 				<Breadcrumb.Item>
-					<Breadcrumb.Link href={resolve('/usage/requests')}>Requests</Breadcrumb.Link>
+					<Breadcrumb.Link href={resolve('usage/requests')}>Requests</Breadcrumb.Link>
 				</Breadcrumb.Item>
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
@@ -171,7 +171,7 @@
 							{#if data.conversationOpenable}
 								<a
 									class="text-sm text-primary underline-offset-4 hover:underline"
-									href={resolve(`/chat/${request.conversationId}`)}
+									href={resolve(`chat/${request.conversationId}`)}
 								>
 									Open conversation
 								</a>

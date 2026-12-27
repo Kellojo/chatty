@@ -107,7 +107,7 @@
 			<Dialog.Title>Artificial Analysis</Dialog.Title>
 			<Dialog.Description>
 				Intelligence Index scores for your models, shown and sortable in
-				<a class="underline underline-offset-4" href={resolve('/settings/models')}>Models</a>.
+				<a class="underline underline-offset-4" href={resolve('settings/models')}>Models</a>.
 			</Dialog.Description>
 		</Dialog.Header>
 

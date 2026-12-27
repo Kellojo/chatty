@@ -3,7 +3,7 @@
 	import PageHeader from '$lib/components/app/PageHeader.svelte';
 	import { resolve } from '$app/paths';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import { SETTINGS_GROUPS, visibleSettingsSections } from '$lib/settings-sections.js';
+	import { SETTINGS_GROUPS, sectionPath, visibleSettingsSections } from '$lib/settings-sections.js';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -52,7 +52,7 @@
 					<span class="my-2.5 w-px shrink-0 bg-border" aria-hidden="true"></span>
 				{/if}
 				<a
-					href={resolve(section.href)}
+					href={resolve(sectionPath(section))}
 					aria-current={isActive(section.href) ? 'page' : undefined}
 					class="shrink-0 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors {isActive(
 						section.href
@@ -80,7 +80,7 @@
 						<h2 class="px-3 pb-1 text-xs font-medium text-muted-foreground">{group.name}</h2>
 						{#each group.items as section (section.href)}
 							<a
-								href={resolve(section.href)}
+								href={resolve(sectionPath(section))}
 								aria-current={isActive(section.href) ? 'page' : undefined}
 								class="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition-colors {isActive(
 									section.href

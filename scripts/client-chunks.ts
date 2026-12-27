@@ -13,8 +13,14 @@ interface ChunkingContext {
 	getModuleInfo(id: string): { importedIds: readonly string[] } | null;
 }
 
+/**
+ * SvelteKit's starter: it sets the page's data, then imports the client. Kept apart from
+ * the rest, or the app's modules would run before that data is there.
+ */
+const START = /\/client\/entry\.js$/;
 /** What every page loads. */
-const CORE = /\/client-optimized\/app\.js$|\/client\/entry\.js$|\/src\/routes\/\+layout\.svelte$/;
+const CORE =
+	/\/client-optimized\/app\.js$|\/client\/client-entry\.js$|\/src\/routes\/\+layout\.svelte$/;
 /** What every signed-in page loads as well. */
 const SHELL = /\/src\/routes\/\(app\)\/\+layout\.svelte$/;
 /** Pages without the shell (login, signup, onboarding, …). */
@@ -33,7 +39,7 @@ const BARREL = /\/node_modules\/(?:bits-ui|svelte-sonner)\/dist\/(?:.*\/)?(?:ind
  * its modules import is in it or in one before it. `base` is there for that: the
  * shell's modules that pages outside it need too.
  */
-const LAYERS = ['core', 'base', 'shell'] as const;
+const LAYERS = ['start', 'core', 'base', 'shell'] as const;
 type Layer = (typeof LAYERS)[number];
 
 /** Chunk groups for rolldown's `codeSplitting`. */
@@ -87,5 +93,9 @@ function assignLayers(known: ReadonlySet<string>, ctx: ChunkingContext): Map<str
 	const layers = new Map<string, Layer>();
 	for (const id of reach(SHELL)) layers.set(id, outside.has(id) ? 'base' : 'shell');
 	for (const id of core) layers.set(id, 'core');
+	// The starter itself stays in its own entry file, where SvelteKit looks for it.
+	for (const id of reach(START)) {
+		if (!START.test(id.replaceAll('\\', '/'))) layers.set(id, 'start');
+	}
 	return layers;
 }

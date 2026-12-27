@@ -75,7 +75,7 @@
 
 <SettingsHeader title="Memory" description="What Chatty remembers about you from past chats.">
 	{#snippet actions()}
-		<Button variant="outline" href={resolve('/memory')}>
+		<Button variant="outline" href={resolve('memory')}>
 			Browse memory <ArrowRightIcon class="size-4" />
 		</Button>
 	{/snippet}

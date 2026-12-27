@@ -131,7 +131,7 @@
 	function navigate(updates: { tab?: Tab; guide?: Guide; period?: UsagePeriod }) {
 		// A throwaway copy for building one href, not reactive state.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		params.set('tab', updates.tab ?? activeTab);
 		params.set('guide', updates.guide ?? activeGuide);
 		if (updates.period) params.set('period', updates.period);
@@ -142,10 +142,9 @@
 		const qs = params.toString();
 		// The resolved path of this page plus its own query.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/settings/api')}${qs ? `?${qs}` : ''}`, {
-			keepFocus: true,
-			noScroll: true,
-			replaceState: true
+		void goto(`${resolve('settings/api')}${qs ? `?${qs}` : ''}`, {
+			reset: false,
+			replace: true
 		});
 	}
 

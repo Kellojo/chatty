@@ -188,7 +188,7 @@
 			</p>
 		{/if}
 		<a
-			href={resolve('/memory')}
+			href={resolve('memory')}
 			class="w-fit text-muted-foreground underline underline-offset-4 hover:text-foreground"
 		>
 			View or edit in Memory

@@ -76,7 +76,7 @@
 			}
 			// A full reload of the app's data, which no longer redirects here.
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- same-site paths built here
-			await goto(target, { invalidateAll: true });
+			await goto(target, { refreshAll: true });
 		} catch {
 			finishError = 'Couldn’t save your progress. Check your connection and try again.';
 			finishing = false;

@@ -68,7 +68,7 @@
 					</span>
 					{#if admin}
 						<a
-							href={resolve('/settings/providers')}
+							href={resolve('settings/providers')}
 							class="rounded-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
 							>Set one up in Settings → Providers</a
 						>

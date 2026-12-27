@@ -196,7 +196,7 @@
 			draftedFor = null;
 			if (conversation) onstarted?.(conversation);
 			toast.success('Coding agent started');
-			if (conversation) await goto(resolve(`/chat/${conversation}`));
+			if (conversation) await goto(resolve(`chat/${conversation}`));
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Could not start the coding agent');
 		} finally {

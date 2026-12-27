@@ -331,8 +331,7 @@
 	{#snippet description()}
 		Remote T3 Code servers connected to your account. Chatty runs coding tasks on them and reads
 		their provider usage for
-		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('/usage')}>Usage</a
-		>.
+		<a class="underline underline-offset-4 hover:text-foreground" href={resolve('usage')}>Usage</a>.
 	{/snippet}
 	{#snippet actions()}
 		<!-- The empty state below has its own button; one is enough. -->

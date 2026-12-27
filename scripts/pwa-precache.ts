@@ -46,7 +46,7 @@ async function staticChunks(): Promise<Set<string>> {
 	return new Set([...seen].map((key) => manifest[key].file));
 }
 
-export function precacheTransform(webManifestName: string) {
+export function precacheTransform() {
 	return async (entries: ManifestEntry[]) => {
 		const keep = await staticChunks();
 		const manifest = entries
@@ -55,9 +55,7 @@ export function precacheTransform(webManifestName: string) {
 			.filter(
 				(entry) =>
 					!entry.url.endsWith('.js') || !entry.url.includes('/immutable/') || keep.has(entry.url)
-			)
-			// The plugin adds the web manifest itself.
-			.filter((entry) => entry.url !== webManifestName);
+			);
 		return { manifest, warnings: [] };
 	};
 }

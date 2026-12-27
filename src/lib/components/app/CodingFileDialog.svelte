@@ -606,7 +606,7 @@
 					<p class="max-w-md text-muted-foreground">{loadError}</p>
 					<div class="mt-2 flex flex-wrap justify-center gap-2">
 						{#if needsRepair}
-							<Button size="sm" href={resolve('/settings/environments')}>
+							<Button size="sm" href={resolve('settings/environments')}>
 								Open coding environments
 							</Button>
 						{/if}

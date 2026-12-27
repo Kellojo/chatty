@@ -14,6 +14,6 @@ export function skillSourceLabel(skill: Pick<SkillSummary, 'source'>): string {
 }
 
 /** The skill's own page; shared skills carry their scope in the query. */
-export function skillPath(skill: Pick<SkillSummary, 'name' | 'scope'>): `/skills/${string}` {
-	return skill.scope === 'shared' ? `/skills/${skill.name}?scope=shared` : `/skills/${skill.name}`;
+export function skillPath(skill: Pick<SkillSummary, 'name' | 'scope'>): `skills/${string}` {
+	return skill.scope === 'shared' ? `skills/${skill.name}?scope=shared` : `skills/${skill.name}`;
 }

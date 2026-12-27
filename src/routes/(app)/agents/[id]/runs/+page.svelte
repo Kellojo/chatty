@@ -136,8 +136,8 @@
 		const where = transcriptOf(run);
 		if (where === 'removed') return null;
 		return where === 'chat' && run.conversationId
-			? resolve(`/chat/${run.conversationId}`)
-			: resolve(`/agents/${data.agent.id}/runs/${run.id}`);
+			? resolve(`chat/${run.conversationId}`)
+			: resolve(`agents/${data.agent.id}/runs/${run.id}`);
 	}
 
 	/**

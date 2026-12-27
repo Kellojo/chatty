@@ -34,7 +34,7 @@ async function post(
 		const res = await POST(event as never);
 		return { status: res.status, body: (await res.json()) as Page };
 	} catch (e) {
-		if (isHttpError(e)) return { status: e.status, body: e.body as Page };
+		if (isHttpError(e)) return { status: e.status, body: e.body as unknown as Page };
 		throw e;
 	}
 }

@@ -162,7 +162,7 @@
 				{signInNeeded.length === 1 ? 'is' : 'are'} missing: sign in under
 				<a
 					class="font-medium text-foreground underline underline-offset-4"
-					href={resolve('/settings/connections')}>Connected apps</a
+					href={resolve('settings/connections')}>Connected apps</a
 				>
 				to pick {signInNeeded.length === 1 ? 'its' : 'their'} tools.
 			</span>

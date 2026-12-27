@@ -78,13 +78,43 @@ describe('mcpResultToModelOutput', () => {
 		});
 	});
 
+	it('marks failed MCP results as errors', () => {
+		const text = [
+			{ type: 'text', text: 'a' },
+			{ type: 'text', text: 'b' }
+		];
+		const convert = (output: unknown) => mcpResultToModelOutput({ output });
+		expect(convert({ isError: true, content: text })).toEqual({
+			type: 'error-text',
+			value: 'a\nb'
+		});
+		const image = [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }];
+		expect(convert({ isError: true, content: image })).toEqual({
+			type: 'error-json',
+			value: image
+		});
+		expect(convert({ isError: true, content: [], structuredContent: { x: 1 } })).toEqual({
+			type: 'error-json',
+			value: { x: 1 }
+		});
+		expect(convert({ isError: true, toolResult: 'no' })).toEqual({
+			type: 'error-json',
+			value: 'no'
+		});
+		// Not an MCP envelope: a tool's own output that happens to have isError.
+		expect(convert({ isError: true, a: 1 })).toEqual({
+			type: 'json',
+			value: { isError: true, a: 1 }
+		});
+	});
+
 	it('is checked against the installed @ai-sdk/mcp version', async () => {
 		// On failure: compare mcpResultToModelOutput with mcpToModelOutput in the
 		// new @ai-sdk/mcp dist, update the copy, then update this version.
 		const require = createRequire(import.meta.url);
 		const pkgPath = require.resolve('@ai-sdk/mcp/package.json');
 		const { version } = JSON.parse(await readFile(pkgPath, 'utf8')) as { version: string };
-		expect(version).toBe('2.0.97');
+		expect(version).toBe('2.0.122');
 	});
 });
 

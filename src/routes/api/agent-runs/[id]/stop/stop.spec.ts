@@ -89,7 +89,7 @@ describe('POST /api/agent-runs/[id]/stop', () => {
 		finishAgentRun(getDb(), run.id, 'success');
 		const res = await call(POST, { user: u1, params: { id: run.id } });
 		expect(res.status).toBe(409);
-		expect(res.body).toEqual({ message: 'Run is not running' });
+		expect(res.body).toEqual({ status: 409, message: 'Run is not running' });
 		expect(mockedStop).not.toHaveBeenCalled();
 	});
 
@@ -98,7 +98,7 @@ describe('POST /api/agent-runs/[id]/stop', () => {
 		const run = seedRun('u1');
 		const res = await call(POST, { user: u1, params: { id: run.id } });
 		expect(res.status).toBe(409);
-		expect(res.body).toEqual({ message: 'Run is not active on this server' });
+		expect(res.body).toEqual({ status: 409, message: 'Run is not active on this server' });
 		expect(mockedStop).toHaveBeenCalledWith(run.id, expect.anything());
 	});
 

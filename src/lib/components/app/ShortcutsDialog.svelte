@@ -62,7 +62,7 @@
 			<p class="border-t pt-3 text-xs text-muted-foreground">
 				Also listed in
 				<a
-					href={resolve('/settings/shortcuts')}
+					href={resolve('settings/shortcuts')}
 					class="text-foreground underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground"
 					onclick={() => (open = false)}>Settings → Keyboard shortcuts</a
 				>

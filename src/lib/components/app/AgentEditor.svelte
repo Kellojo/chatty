@@ -343,7 +343,7 @@
 				toast.success('Agent created');
 				// Reload the list: data preloaded earlier (e.g. hovering the back link)
 				// predates the new agent.
-				await goto(resolve('/agents'), { invalidateAll: true });
+				await goto(resolve('agents'), { refreshAll: true });
 			}
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Failed to save agent');
@@ -622,7 +622,7 @@
 					Call this endpoint with an API key from
 					<a
 						class="underline underline-offset-4 hover:text-foreground"
-						href={resolve('/settings/api')}>API settings</a
+						href={resolve('settings/api')}>API settings</a
 					>.
 					{#if coding}
 						API-key runs of a coding agent always use the saved task; custom instructions are
@@ -732,7 +732,7 @@
 									Needs a provider trusted with private data.
 									<a
 										class="underline underline-offset-4 hover:text-foreground"
-										href={resolve('/settings/providers')}>Settings → Providers</a
+										href={resolve('settings/providers')}>Settings → Providers</a
 									>
 								</span>
 							</p>
@@ -857,7 +857,7 @@
 			dirty={!!agent && dirty}
 			onsave={save}
 			ondiscard={agent ? discardChanges : undefined}
-			cancel={agent ? undefined : resolve('/agents')}
+			cancel={agent ? undefined : resolve('agents')}
 		/>
 	{/if}
 </div>

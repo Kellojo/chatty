@@ -205,7 +205,7 @@
 		Stable names for a list of models, tried in order until one answers. Use them in chats,
 		<a
 			class="underline underline-offset-4 hover:text-foreground"
-			href={resolve('/settings/defaults')}>Defaults</a
+			href={resolve('settings/defaults')}>Defaults</a
 		>
 		and the API's <code class="rounded bg-muted px-1 py-0.5 text-xs">model</code> field.
 	{/snippet}
@@ -227,7 +227,7 @@
 				title="No mappings yet"
 				description="Mappings point at models. Connect a provider and sync its models first."
 			>
-				<Button size="sm" href={resolve('/settings/providers')}>Go to providers</Button>
+				<Button size="sm" href={resolve('settings/providers')}>Go to providers</Button>
 			</EmptyState>
 		{:else}
 			<EmptyState

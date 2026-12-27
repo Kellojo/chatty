@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import type { SpeechPrivacy } from '$lib/private-speech.js';
 import { speakableUpTo } from '$lib/speakable-text.js';
 import { unlockVoiceAudio } from './voice-audio.js';

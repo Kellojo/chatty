@@ -181,7 +181,7 @@
 						{#if isAdmin}
 							<a
 								class="underline underline-offset-4 hover:text-foreground"
-								href={resolve('/settings/defaults')}>Defaults</a
+								href={resolve('settings/defaults')}>Defaults</a
 							>.
 						{:else}
 							Defaults by an admin.

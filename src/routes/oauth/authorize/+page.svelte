@@ -87,7 +87,7 @@
 				<h1 class="text-xl font-semibold tracking-tight">Can't connect this app</h1>
 				<p class="text-sm text-balance text-muted-foreground">{data.problem}</p>
 			</header>
-			<Button href={resolve('/')} variant="outline" class="self-center">Go to Chatty</Button>
+			<Button href={resolve('')} variant="outline" class="self-center">Go to Chatty</Button>
 		{:else if leaving}
 			<p
 				class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"

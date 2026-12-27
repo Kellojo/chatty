@@ -24,9 +24,8 @@ overrides:
   brace-expansion@2: ^2.1.7
   brace-expansion@5: ^5.0.12
   cookie@0.6: ^0.7.2
-  glob@11: ^14.0.4
-  katex@0.16: 0.18.10
-  minimatch@10: ^11.0.5
+  glob@11: ^14.0.6
+  katex@0.16: 0.19.2
+  minimatch@10: ^11.0.10
   serialize-javascript@7: ^7.1.4
-patchedDependencies:
-  '@sveltejs/kit@2.70.4': patches/@sveltejs__kit@2.70.4.patch
+  terser@5: ^5.51.3

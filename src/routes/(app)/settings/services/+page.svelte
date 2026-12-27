@@ -85,7 +85,7 @@
 		const service = page.url.searchParams.get('configure');
 		if (!isServiceId(service)) return;
 		configuring = service;
-		void goto(resolve('/settings/services'), { replaceState: true, noScroll: true });
+		void goto(resolve('settings/services'), { replace: true, reset: false });
 	});
 </script>
 

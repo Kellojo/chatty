@@ -11,7 +11,7 @@ const SHARE_CACHE = 'chatty-share-target';
 const ENTRY_PREFIX = '/__share-target/';
 
 /** True when the URL is a share (with text, files or both). */
-export function isShare(params: URLSearchParams): boolean {
+export function isShare(params: Pick<URLSearchParams, 'has'>): boolean {
 	return SHARE_PARAMS.some((key) => params.has(key));
 }
 
@@ -20,7 +20,7 @@ export function isShare(params: URLSearchParams): boolean {
  * fields inconsistently (Android often puts the link in `text`), so a field
  * already contained in another is left out.
  */
-export function sharedDraft(params: URLSearchParams): string | null {
+export function sharedDraft(params: Pick<URLSearchParams, 'get' | 'has'>): string | null {
 	if (!isShare(params)) return null;
 	const title = params.get('share_title')?.trim() ?? '';
 	const text = params.get('share_text')?.trim() ?? '';

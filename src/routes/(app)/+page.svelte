@@ -170,7 +170,7 @@
 	$effect(() => {
 		if (page.url.searchParams.get('error') === 'conversation-not-found') {
 			toast.error('Conversation not found');
-			goto(resolve('/'), { replaceState: true });
+			goto(resolve(''), { replace: true });
 		}
 	});
 
@@ -205,7 +205,7 @@
 				})
 				.catch(() => toast.error('The shared files could not be attached'));
 		}
-		goto(resolve('/'), { replaceState: true, keepFocus: true, noScroll: true });
+		goto(resolve(''), { replace: true, reset: false });
 	});
 
 	/** Files from outside (a share, "Open with Chatty"): attached to a new chat. */
@@ -382,7 +382,7 @@
 		try {
 			const conversation = await createChatConversation();
 			pendingVoice.set(conversation.id);
-			const target = resolve(`/chat/${conversation.id}`);
+			const target = resolve(`chat/${conversation.id}`);
 			await goto(target);
 			if (page.url.pathname !== target && latestNavigation === target) {
 				throw new Error('Could not open the new chat, please try again');
@@ -416,7 +416,7 @@
 			const conversation = draft ? await createCodingTask(draft) : await createChatConversation();
 			pendingMessage.set(conversation.id, trimmed, selectedFiles);
 			launch.arm(draft ? 'coding' : 'chat', trimmed);
-			const target = resolve(`/chat/${conversation.id}`);
+			const target = resolve(`chat/${conversation.id}`);
 			await goto(target);
 			// goto() also resolves when the navigation was cancelled. Unless the user
 			// has since gone elsewhere, hand the input back rather than staying stuck.
@@ -611,7 +611,7 @@
 				{:else if data.user.role === 'admin'}
 					No models available yet.
 					<a
-						href="{resolve('/welcome')}?replay"
+						href="{resolve('welcome')}?replay"
 						class="font-medium text-foreground underline-offset-4 hover:underline">Finish setup</a
 					>
 				{:else}

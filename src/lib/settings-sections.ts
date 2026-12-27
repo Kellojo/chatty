@@ -145,3 +145,8 @@ export function visibleSettingsSections(isAdmin: boolean, privateDataEnabled = f
 			(!section.adminOnly || isAdmin) && (!section.privateDataOnly || isAdmin || privateDataEnabled)
 	);
 }
+
+/** The section's path as `resolve()` takes it: without the leading slash. */
+export function sectionPath<T extends string>(section: { href: `/${T}` }): T {
+	return section.href.slice(1) as T;
+}

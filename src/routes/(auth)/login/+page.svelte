@@ -52,8 +52,9 @@
 			return;
 		}
 		// A same-site path from ?redirectTo= (safeRedirectPath), e.g. an OAuth approval.
+		// goto only opens pages; anything else (e.g. a server endpoint) needs a full navigation.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		await goto(redirectTo, { invalidateAll: true });
+		await goto(redirectTo, { refreshAll: true }).catch(() => window.location.assign(redirectTo));
 	}
 </script>
 
@@ -65,7 +66,7 @@
 	Don't have an account?
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve()d inside withRedirect -->
 	<a
-		href={withRedirect(resolve('/signup'))}
+		href={withRedirect(resolve('signup'))}
 		class="font-medium text-foreground underline-offset-4 hover:underline">Create one</a
 	>
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->

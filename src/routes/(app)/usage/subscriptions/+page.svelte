@@ -91,7 +91,7 @@
 						plans here: how close each plan is to its limit, when it resets, and the API-equivalent
 						value of what you used. None of it is billed by Chatty.
 					</p>
-					<Button href={resolve('/settings/environments')}>Connect environment</Button>
+					<Button href={resolve('settings/environments')}>Connect environment</Button>
 				</div>
 				<div
 					class="pointer-events-none flex flex-col gap-3 rounded-xl border border-border/40 p-4 opacity-60 select-none"
@@ -135,7 +135,7 @@
 		<section class="flex flex-col gap-3" aria-labelledby="envs-heading">
 			<div class="flex items-center justify-between gap-2">
 				<h2 id="envs-heading" class="text-base font-semibold">Coding environments</h2>
-				<Button variant="ghost" size="sm" href={resolve('/settings/environments')}>
+				<Button variant="ghost" size="sm" href={resolve('settings/environments')}>
 					<span class="sm:hidden">Manage</span><span class="hidden sm:inline"
 						>Manage environments</span
 					>

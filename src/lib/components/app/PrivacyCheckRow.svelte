@@ -40,7 +40,7 @@
 				<!-- The only states with something to do about them. Padded and pulled back
 				     so the tap target is larger than the 13px text. -->
 				<a
-					href={resolve('/settings/private-data')}
+					href={resolve('settings/private-data')}
 					class="-mx-1 -my-0.5 rounded px-1 py-0.5 whitespace-nowrap underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
 					>Review settings</a
 				>

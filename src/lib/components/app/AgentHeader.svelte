@@ -104,9 +104,9 @@
 		{
 			key: 'setup',
 			label: 'Setup',
-			href: resolve(`/agents/${agent.id}`)
+			href: resolve(`agents/${agent.id}`)
 		},
-		{ key: 'runs', label: 'Runs', href: resolve(`/agents/${agent.id}/runs`) }
+		{ key: 'runs', label: 'Runs', href: resolve(`agents/${agent.id}/runs`) }
 	]);
 
 	async function runNow() {
@@ -132,7 +132,7 @@
 
 <header class="flex flex-col gap-5 {row.lift}">
 	<a
-		href={resolve('/agents')}
+		href={resolve('agents')}
 		class="flex h-10 w-fit items-center gap-1 rounded-md px-1 text-sm text-muted-foreground transition-colors hover:text-foreground {backClear}"
 	>
 		<ArrowLeftIcon class="size-3.5" aria-hidden="true" />

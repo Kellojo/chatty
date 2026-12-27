@@ -86,7 +86,7 @@
 		deleted: { label: 'Forgot', icon: EraserIcon }
 	};
 
-	const memoryHref = resolve('/memory');
+	const memoryHref = resolve('memory');
 	/** A forgotten concept is gone from the memory page, so "open" would overpromise. */
 	const allForgotten = $derived(items?.every((i) => i.action === 'deleted') ?? false);
 

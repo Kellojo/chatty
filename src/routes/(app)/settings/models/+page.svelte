@@ -384,7 +384,7 @@
 		Pick the one each feature uses in
 		<a
 			class="underline underline-offset-4 hover:text-foreground"
-			href={resolve('/settings/defaults')}>Defaults</a
+			href={resolve('settings/defaults')}>Defaults</a
 		>.
 	{/snippet}
 	{#snippet actions()}
@@ -511,7 +511,7 @@
 		{#if models.length === 0}
 			<p class="px-(--card-spacing) pb-4 text-sm text-muted-foreground">
 				No models yet. Sync them on
-				<a class="underline underline-offset-4" href={resolve('/settings/providers')}>Providers</a>
+				<a class="underline underline-offset-4" href={resolve('settings/providers')}>Providers</a>
 				or add one by hand.
 			</p>
 		{:else}
@@ -704,7 +704,7 @@
 				title="No providers yet"
 				description="Add a provider first, then sync its models."
 			>
-				<Button size="sm" href={resolve('/settings/providers')}>Go to providers</Button>
+				<Button size="sm" href={resolve('settings/providers')}>Go to providers</Button>
 			</EmptyState>
 		{/if}
 	</SettingsSection>

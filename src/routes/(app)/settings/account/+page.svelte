@@ -242,7 +242,7 @@
 	variant="ghost"
 	size="sm"
 	class="-ml-3 self-start text-muted-foreground"
-	href="{resolve('/welcome')}?replay&next={encodeURIComponent('/settings/account')}"
+	href="{resolve('welcome')}?replay&next={encodeURIComponent('/settings/account')}"
 >
 	<SparklesIcon />Replay the welcome tour
 </Button>

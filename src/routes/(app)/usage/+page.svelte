@@ -46,10 +46,10 @@
 
 	/** Requests tab for the same period and scope as these numbers. */
 	function requestsHref(extra: Record<string, string> = {}): string {
-		return `${resolve('/usage/requests')}${rangeQuery(data.rangeParams, { user: data.requestsUser, ...extra })}`;
+		return `${resolve('usage/requests')}${rangeQuery(data.rangeParams, { user: data.requestsUser, ...extra })}`;
 	}
 	const subscriptionsHref = $derived(
-		`${resolve('/usage/subscriptions')}${rangeQuery(data.rangeParams)}`
+		`${resolve('usage/subscriptions')}${rangeQuery(data.rangeParams)}`
 	);
 
 	// ── pay-as-you-go ──
@@ -234,7 +234,7 @@
 						variant="outline"
 						size="sm"
 						class="mt-auto"
-						href={resolve('/settings/environments')}
+						href={resolve('settings/environments')}
 					>
 						Connect environment
 					</Button>

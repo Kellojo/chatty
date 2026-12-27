@@ -346,7 +346,7 @@
 					id: 'chat:open-agent',
 					label: 'Open agent',
 					icon: BotIcon,
-					run: () => goto(resolve(`/agents/${agentId}`))
+					run: () => goto(resolve(`agents/${agentId}`))
 				});
 			add({
 				id: 'chat:settle',
@@ -433,7 +433,7 @@
 		deleting = false;
 		if (await request('', { method: 'DELETE' }, `Failed to delete ${noun}`)) {
 			toast.success(coding ? 'Task deleted' : 'Conversation deleted');
-			await goto(resolve('/'));
+			await goto(resolve(''));
 			await invalidateAll();
 		}
 	}
@@ -561,7 +561,7 @@
 		{/if}
 		{#if conversation.agentId}
 			<!-- The chat runs as (or was started by) an agent: jump to its setup. -->
-			<DropdownMenu.Item onSelect={() => goto(resolve(`/agents/${conversation.agentId}`))}>
+			<DropdownMenu.Item onSelect={() => goto(resolve(`agents/${conversation.agentId}`))}>
 				<BotIcon class="size-4" />
 				Open agent
 			</DropdownMenu.Item>
@@ -685,7 +685,7 @@
 					disabled={!isAdmin}
 					class="items-start"
 					title="Private chats need a provider trusted with private data"
-					onSelect={() => goto(resolve('/settings/providers'))}
+					onSelect={() => goto(resolve('settings/providers'))}
 				>
 					<LockIcon class="mt-0.5 size-4" />
 					<span class="flex min-w-0 flex-col">

@@ -46,8 +46,8 @@
 		uncovered = fit.visible.length === 0 ? hiddenAlert : null;
 	});
 
-	const usageHref = resolve('/usage');
-	const plansHref = resolve('/usage/subscriptions');
+	const usageHref = resolve('usage');
+	const plansHref = resolve('usage/subscriptions');
 
 	const RADIUS = 14;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;

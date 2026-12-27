@@ -14,19 +14,21 @@ type ToolResultOutput = Awaited<ReturnType<NonNullable<Tool['toModelOutput']>>>;
  */
 
 /**
- * Copy of `mcpToModelOutput` from `@ai-sdk/mcp` (2.0.97), which is not exported:
+ * Copy of `mcpToModelOutput` from `@ai-sdk/mcp` (2.0.122), which is not exported:
  * a tool result's content parts, images as files. The spec pins the package
  * version, so a bump makes the test fail until this copy is compared again.
  */
 export function mcpResultToModelOutput({ output }: { output: unknown }): ToolResultOutput {
 	if (typeof output === 'string') return { type: 'text', value: output };
-	if (
-		output == null ||
-		typeof output !== 'object' ||
-		!('content' in output) ||
-		!Array.isArray(output.content)
-	) {
+	if (output == null || typeof output !== 'object') {
 		return { type: 'json', value: (output ?? null) as never };
+	}
+	if ('isError' in output && output.isError === true) {
+		const error = mcpErrorToModelOutput(output);
+		if (error) return error;
+	}
+	if (!('content' in output) || !Array.isArray(output.content)) {
+		return { type: 'json', value: output as never };
 	}
 	return {
 		type: 'content',
@@ -44,6 +46,23 @@ export function mcpResultToModelOutput({ output }: { output: unknown }): ToolRes
 			return { type: 'text' as const, text: JSON.stringify(part) };
 		})
 	};
+}
+
+/** Copy of `mcpErrorToModelOutput` from the same package: a failed result, or undefined when it isn't MCP's. */
+function mcpErrorToModelOutput(output: object): ToolResultOutput | undefined {
+	const { content, structuredContent, toolResult } = output as Record<string, unknown>;
+	if (Array.isArray(content)) {
+		const parts = content as ({ type?: unknown; text?: unknown } | null)[];
+		if (parts.length > 0 && parts.every((p) => p?.type === 'text' && typeof p.text === 'string')) {
+			return { type: 'error-text', value: parts.map((p) => p?.text).join('\n') };
+		}
+		return {
+			type: 'error-json',
+			value: (parts.length > 0 ? parts : (structuredContent ?? null)) as never
+		};
+	}
+	const value = structuredContent !== undefined ? structuredContent : toolResult;
+	return value === undefined ? undefined : { type: 'error-json', value: value as never };
 }
 
 /** `@ai-sdk/mcp` sets `metadata = { clientName, toolName, ... }` on its tools; the SDK stores it on the part. */

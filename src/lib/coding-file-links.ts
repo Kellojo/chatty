@@ -157,7 +157,7 @@ export function codingFileHref(conversationId: string, ref: CodingFileRef): stri
 }
 
 /** Reads the `?file=` parameters made by {@link codingFileHref}. */
-export function readCodingFileParams(params: URLSearchParams): CodingFileRef | null {
+export function readCodingFileParams(params: Pick<URLSearchParams, 'get'>): CodingFileRef | null {
 	const path = params.get('file');
 	if (!path || path.length > MAX_PATH_LENGTH) return null;
 	const num = (key: string) => {

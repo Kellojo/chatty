@@ -19,7 +19,7 @@
 	import { signOutToLogin } from '$lib/sign-out.js';
 	import { registeredCommands, type PaletteCommand } from '$lib/state/commands.js';
 	import { COMBOS } from '$lib/state/shortcuts.js';
-	import { visibleSettingsSections } from '$lib/settings-sections.js';
+	import { sectionPath, visibleSettingsSections } from '$lib/settings-sections.js';
 	import { skillPath } from '$lib/skill-labels.js';
 	import { THEMES, type Theme } from '$lib/user-settings.js';
 	import type { Conversation } from '$lib/types.js';
@@ -82,29 +82,29 @@
 	);
 
 	const pages: Entry[] = [
-		{ id: 'go:/agents', label: 'Agents', icon: BotIcon, run: () => goto(resolve('/agents')) },
+		{ id: 'go:/agents', label: 'Agents', icon: BotIcon, run: () => goto(resolve('agents')) },
 		{
 			id: 'go:/agents/new',
 			label: 'New agent',
 			icon: PlusIcon,
 			keywords: ['create agent'],
-			run: () => goto(resolve('/agents/new'))
+			run: () => goto(resolve('agents/new'))
 		},
-		{ id: 'go:/memory', label: 'Memory', icon: BrainIcon, run: () => goto(resolve('/memory')) },
-		{ id: 'go:/skills', label: 'Skills', icon: SparklesIcon, run: () => goto(resolve('/skills')) },
+		{ id: 'go:/memory', label: 'Memory', icon: BrainIcon, run: () => goto(resolve('memory')) },
+		{ id: 'go:/skills', label: 'Skills', icon: SparklesIcon, run: () => goto(resolve('skills')) },
 		{
 			id: 'go:/skills/new',
 			label: 'New skill',
 			icon: PlusIcon,
 			keywords: ['create skill'],
-			run: () => goto(resolve('/skills/new'))
+			run: () => goto(resolve('skills/new'))
 		},
 		{
 			id: 'go:/usage',
 			label: 'Usage',
 			icon: GaugeIcon,
 			keywords: ['tokens', 'cost'],
-			run: () => goto(resolve('/usage'))
+			run: () => goto(resolve('usage'))
 		},
 		{
 			id: 'go:/usage/requests',
@@ -112,7 +112,7 @@
 			hint: 'Usage',
 			icon: ActivityIcon,
 			keywords: ['usage', 'logs'],
-			run: () => goto(resolve('/usage/requests'))
+			run: () => goto(resolve('usage/requests'))
 		},
 		{
 			id: 'go:/usage/subscriptions',
@@ -120,7 +120,7 @@
 			hint: 'Usage',
 			icon: CreditCardIcon,
 			keywords: ['usage', 'plan', 'limits'],
-			run: () => goto(resolve('/usage/subscriptions'))
+			run: () => goto(resolve('usage/subscriptions'))
 		},
 		{
 			id: 'go:/usage/speed',
@@ -128,13 +128,13 @@
 			hint: 'Usage',
 			icon: ZapIcon,
 			keywords: ['usage', 'tokens per second'],
-			run: () => goto(resolve('/usage/speed'))
+			run: () => goto(resolve('usage/speed'))
 		},
 		{
 			id: 'go:/settings',
 			label: 'Settings',
 			icon: SettingsIcon,
-			run: () => goto(resolve('/settings'))
+			run: () => goto(resolve('settings'))
 		}
 	];
 
@@ -148,7 +148,7 @@
 			hint: 'Settings',
 			icon: section.icon,
 			keywords: ['settings', section.group],
-			run: () => goto(resolve(section.href))
+			run: () => goto(resolve(sectionPath(section)))
 		}))
 	);
 
@@ -286,7 +286,7 @@
 			hint: 'Agent',
 			icon: BotIcon,
 			keywords: ['agent', agent.description],
-			run: () => goto(resolve(`/agents/${agent.id}`))
+			run: () => goto(resolve(`agents/${agent.id}`))
 		}))
 	);
 

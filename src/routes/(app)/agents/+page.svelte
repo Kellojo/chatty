@@ -127,12 +127,12 @@
 			{
 				label: 'Run history',
 				icon: HistoryIcon,
-				onSelect: () => goto(resolve(`/agents/${agent.id}/runs`))
+				onSelect: () => goto(resolve(`agents/${agent.id}/runs`))
 			},
 			{
 				label: builtin ? 'View setup' : 'Edit',
 				icon: builtin ? EyeIcon : PencilIcon,
-				onSelect: () => goto(resolve(`/agents/${agent.id}`))
+				onSelect: () => goto(resolve(`agents/${agent.id}`))
 			}
 		);
 		if (!builtin) {
@@ -219,7 +219,7 @@
 			{#snippet actions()}
 				<!-- The empty state carries these actions until there is something listed. -->
 				{#if data.agents.some((agent) => agent.userId !== null)}
-					<Button href={resolve('/agents/new')}><PlusIcon class="size-4" />New agent</Button>
+					<Button href={resolve('agents/new')}><PlusIcon class="size-4" />New agent</Button>
 				{/if}
 			{/snippet}
 		</PageHeader>
@@ -249,7 +249,7 @@
 								title="No agents yet"
 								description="Create an agent to automate work on a schedule, react to events, or chat as a persona."
 							>
-								<Button size="sm" href={resolve('/agents/new')}>
+								<Button size="sm" href={resolve('agents/new')}>
 									<PlusIcon class="size-4" />New agent
 								</Button>
 							</EmptyState>
@@ -297,7 +297,7 @@
 			<div class="flex min-w-0 items-start gap-3">
 				<div class="flex min-w-0 flex-1 flex-col gap-1">
 					<a
-						href={resolve(`/agents/${agent.id}`)}
+						href={resolve(`agents/${agent.id}`)}
 						data-card-link
 						title={agent.name}
 						class={cn(
@@ -462,7 +462,7 @@
 		.join(', ')}
 	<!-- Oldest on the left, newest on the right; the strip opens the run history. -->
 	<a
-		href={resolve(`/agents/${agent.id}/runs`)}
+		href={resolve(`agents/${agent.id}/runs`)}
 		class="relative z-10 -mx-1 flex shrink-0 items-center gap-[3px] rounded-md px-1 py-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
 		aria-label="Run history of {agentDisplayName(agent.name)}: last {runs.length} runs, {summary}"
 	>
@@ -482,7 +482,7 @@
 	{#if running}
 		{@const chat =
 			last?.status === 'running' && last.conversationId
-				? resolve(`/chat/${last.conversationId}`)
+				? resolve(`chat/${last.conversationId}`)
 				: undefined}
 		<Badge
 			href={chat}
@@ -494,7 +494,7 @@
 		</Badge>
 	{:else if last?.status === 'awaiting_input' && last.conversationId}
 		<Badge
-			href={resolve(`/chat/${last.conversationId}`)}
+			href={resolve(`chat/${last.conversationId}`)}
 			aria-label="Reply to {display}"
 			variant="outline"
 			class="relative z-10 border-warning/50 text-warning-foreground [a&]:hover:bg-warning/10"
@@ -504,7 +504,7 @@
 		</Badge>
 	{:else if last?.status === 'failed' && !isStoppedRun(last)}
 		<Badge
-			href={resolve(`/agents/${agent.id}/runs`)}
+			href={resolve(`agents/${agent.id}/runs`)}
 			aria-label="See the failed run of {display}"
 			variant="outline"
 			class="relative z-10 border-destructive/40 text-destructive [a&]:hover:bg-destructive/10"

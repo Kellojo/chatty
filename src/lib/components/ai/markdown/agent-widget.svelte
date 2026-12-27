@@ -186,7 +186,7 @@
 			: agent.triggerType === 'persona'
 				? MessageCircleIcon
 				: BotIcon}
-		{@const agentHref = resolve(`/agents/${agent.id}`)}
+		{@const agentHref = resolve(`agents/${agent.id}`)}
 		{@const displayName = agentDisplayName(agent.name)}
 		{@const showStatus =
 			!agent.enabled || agent.triggerType === 'schedule' || agent.triggerType === 'event'}
@@ -387,7 +387,7 @@
 								{#if run.runId}
 									<span aria-hidden="true">·</span>
 									<a
-										href={resolve(`/agents/${agent.id}/runs/${run.runId}`)}
+										href={resolve(`agents/${agent.id}/runs/${run.runId}`)}
 										class="font-medium underline underline-offset-2 hover:text-foreground"
 										>View run</a
 									>

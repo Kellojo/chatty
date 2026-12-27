@@ -51,7 +51,7 @@ export function isUsageRange(value: string | null | undefined): value is UsageRa
 export const RANGE_PARAMS = ['period', 'range', 'from', 'to'] as const;
 
 /** The selected range from URL params: an explicit `range`, bare `from`/`to`, else the period. */
-export function selectedRange(params: URLSearchParams): UsageRange {
+export function selectedRange(params: Pick<URLSearchParams, 'get' | 'has'>): UsageRange {
 	const range = params.get('range');
 	if (isUsageRange(range)) return range;
 	if (params.has('from') || params.has('to')) return 'custom';

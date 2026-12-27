@@ -41,9 +41,9 @@
 			· <button type="button" class="{link} cursor-pointer" onclick={refresh}>Refresh</button>
 		{/if}
 		·
-		<a class={link} href="{resolve('/settings/services')}?configure=artificial-analysis">Manage</a>
+		<a class={link} href="{resolve('settings/services')}?configure=artificial-analysis">Manage</a>
 	{:else}
 		Rank models by intelligence: add an Artificial Analysis key in
-		<a class={link} href={resolve('/settings/services')}>Services</a>.
+		<a class={link} href={resolve('settings/services')}>Services</a>.
 	{/if}
 </p>

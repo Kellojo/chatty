@@ -649,7 +649,7 @@
 					/>
 					<span class="font-medium text-foreground/80">{m.rating.toFixed(1)}</span>
 					{#if m.reviewCount !== undefined}
-						<span>({formatCount(m.reviewCount)})<span class="sr-only">{' reviews'}</span></span>
+						<span>({formatCount(m.reviewCount)}) <span class="sr-only">reviews</span></span>
 					{/if}
 				</span>
 			{:else if fallback}

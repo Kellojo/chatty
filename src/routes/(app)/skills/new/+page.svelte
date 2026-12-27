@@ -71,7 +71,7 @@
 			toast.success('Skill created');
 			created = true;
 			await invalidateAll();
-			await goto(resolve(`/skills/${name.trim()}`));
+			await goto(resolve(`skills/${name.trim()}`));
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Failed to create skill');
 		} finally {
@@ -88,7 +88,7 @@
 		<div class="flex w-full flex-col gap-6">
 			<PageHeader
 				title="New skill"
-				back={{ href: resolve('/skills'), label: 'Skills' }}
+				back={{ href: resolve('skills'), label: 'Skills' }}
 				description="Instructions the AI loads when a request matches the skill's description."
 			/>
 
@@ -162,7 +162,7 @@
 					busyLabel="Creating…"
 					{busy}
 					{missing}
-					cancel={resolve('/skills')}
+					cancel={resolve('skills')}
 				/>
 			</form>
 		</div>

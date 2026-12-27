@@ -106,7 +106,7 @@
 				</Tooltip.Provider>
 			{/if}
 			<a
-				href={resolve('/settings/environments')}
+				href={resolve('settings/environments')}
 				title="Manage environments"
 				class="inline-flex h-10 items-center rounded-md px-2 font-medium text-foreground underline-offset-4 hover:underline md:h-7"
 			>

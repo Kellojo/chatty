@@ -334,7 +334,7 @@
 	function navigate(updates: { tab?: Tab; period?: UsagePeriod }) {
 		// A throwaway copy for building one href, not reactive state.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		if (updates.tab) params.set('tab', updates.tab);
 		if (updates.period) params.set('period', updates.period);
 		if (params.get('tab') === 'servers') params.delete('tab');
@@ -342,10 +342,9 @@
 		const qs = params.toString();
 		// The resolved path of this page plus its own query.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/settings/mcp')}${qs ? `?${qs}` : ''}`, {
-			keepFocus: true,
-			noScroll: true,
-			replaceState: true
+		void goto(`${resolve('settings/mcp')}${qs ? `?${qs}` : ''}`, {
+			reset: false,
+			replace: true
 		});
 	}
 

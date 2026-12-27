@@ -188,7 +188,7 @@
 	function navigate(updates: { tab?: Tab; period?: UsagePeriod }) {
 		// A throwaway copy for building one href, not reactive state.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		if (updates.tab) params.set('tab', updates.tab);
 		if (updates.period) params.set('period', updates.period);
 		if (params.get('tab') === 'skills') params.delete('tab');
@@ -196,10 +196,9 @@
 		const qs = params.toString();
 		// The resolved path of this page plus its own query.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(`${resolve('/skills')}${qs ? `?${qs}` : ''}`, {
-			keepFocus: true,
-			noScroll: true,
-			replaceState: true
+		void goto(`${resolve('skills')}${qs ? `?${qs}` : ''}`, {
+			reset: false,
+			replace: true
 		});
 	}
 
@@ -383,7 +382,7 @@
 						<GitBranchIcon class="size-4" />
 						Import from git
 					</Button>
-					<Button href={resolve('/skills/new')}><PlusIcon class="size-4" />New skill</Button>
+					<Button href={resolve('skills/new')}><PlusIcon class="size-4" />New skill</Button>
 				{/if}
 			{/snippet}
 		</PageHeader>
@@ -452,8 +451,7 @@
 				title="No skills of your own yet"
 				description="Write one, import a repository of skills, or duplicate a shared skill to adapt it."
 			>
-				<Button size="sm" href={resolve('/skills/new')}><PlusIcon class="size-4" />New skill</Button
-				>
+				<Button size="sm" href={resolve('skills/new')}><PlusIcon class="size-4" />New skill</Button>
 				<Button size="sm" variant="outline" onclick={() => (importOpen = true)}>
 					<GitBranchIcon class="size-4" />Import from git
 				</Button>

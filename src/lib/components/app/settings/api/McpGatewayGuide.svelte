@@ -234,7 +234,7 @@ bearer_token_env_var = "CHATTY_API_KEY"`
 				{#if isAdmin}
 					Add or configure servers in <a
 						class="underline underline-offset-4 hover:text-foreground"
-						href={resolve('/settings/mcp')}>MCP servers</a
+						href={resolve('settings/mcp')}>MCP servers</a
 					>.
 				{/if}
 			</p>
@@ -247,7 +247,7 @@ bearer_token_env_var = "CHATTY_API_KEY"`
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-sm font-medium">{server.name}</span>
 								{#if server.needsSignIn}
-									<a href={resolve('/settings/connections')}>
+									<a href={resolve('settings/connections')}>
 										<Badge variant="secondary" class="font-normal">Sign in to use</Badge>
 									</a>
 								{/if}

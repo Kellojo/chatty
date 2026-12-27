@@ -207,7 +207,7 @@
 			<PageHeader
 				title="Run of {formatDateTime(run.startedAt, data.timeFormat)}"
 				back={{
-					href: resolve(`/agents/${data.agent.id}/runs`),
+					href: resolve(`agents/${data.agent.id}/runs`),
 					label: agentDisplayName(data.agent.name)
 				}}
 			>
@@ -228,7 +228,7 @@
 						<Button
 							variant="outline"
 							class="max-sm:h-8 max-sm:px-3"
-							href={resolve(`/chat/${run.conversationId}`)}
+							href={resolve(`chat/${run.conversationId}`)}
 						>
 							<CodeXmlIcon class="size-4" />Open coding task
 						</Button>

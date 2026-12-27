@@ -27,13 +27,13 @@
 
 	// Tab links carry the time range so every tab shows the same window.
 	const tabs = $derived([
-		{ href: resolve('/usage'), label: 'Overview', active: path === '/usage' },
-		{ href: resolve('/usage/requests'), label: 'Requests', active: onRequests },
-		{ href: resolve('/usage/subscriptions'), label: 'Subscriptions', active: onSubscriptions },
-		{ href: resolve('/usage/speed'), label: 'Speed', active: onSpeed },
-		{ href: resolve('/usage/widgets'), label: 'Interactive UI', active: onWidgets }
+		{ href: resolve('usage'), label: 'Overview', active: path === '/usage' },
+		{ href: resolve('usage/requests'), label: 'Requests', active: onRequests },
+		{ href: resolve('usage/subscriptions'), label: 'Subscriptions', active: onSubscriptions },
+		{ href: resolve('usage/speed'), label: 'Speed', active: onSpeed },
+		{ href: resolve('usage/widgets'), label: 'Interactive UI', active: onWidgets }
 	]);
-	const tabQuery = $derived(rangeQuery(page.url.searchParams));
+	const tabQuery = $derived(rangeQuery(page.url.searchParams as URLSearchParams));
 
 	// One time control with the same options on every tab.
 	const OPTIONS: { value: UsageRange; label: string; title: string }[] = [
@@ -57,7 +57,7 @@
 	function rangeHref(updates: Record<string, string>): string {
 		// A throwaway copy for building one href, not reactive state.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const params = new URLSearchParams(page.url.searchParams);
+		const params = new URLSearchParams(page.url.search);
 		params.delete('page');
 		for (const [key, value] of Object.entries(updates)) {
 			if (value) params.set(key, value);
@@ -88,15 +88,14 @@
 	function selectOption(value: UsageRange) {
 		// Built from the current page's own URL.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(optionHref(value), { keepFocus: true, noScroll: true });
+		void goto(optionHref(value), { reset: false });
 	}
 
 	function applyCustom() {
 		// Built from the current page's own URL.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(rangeHref({ range: 'custom', from: customFrom, to: customTo }), {
-			keepFocus: true,
-			noScroll: true
+			reset: false
 		});
 	}
 </script>
@@ -170,7 +169,7 @@
 								title={option.title}
 								aria-label={option.title}
 								aria-current={active ? 'true' : undefined}
-								data-sveltekit-noscroll
+								data-sveltekit-reset="false"
 								class="flex h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-2.5 text-xs tabular-nums md:h-7 md:min-w-0 {active
 									? 'bg-accent font-medium text-accent-foreground'
 									: 'text-muted-foreground hover:text-foreground'}"

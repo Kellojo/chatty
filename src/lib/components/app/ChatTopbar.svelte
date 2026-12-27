@@ -175,11 +175,11 @@
 	function setView(next: 'chat' | 'canvas') {
 		if (next === view) return;
 		onviewchange?.(next);
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.set('view', next);
 		// The page reads the view from the URL, so reload and back/forward keep it.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own URL
-		void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+		void goto(url, { replace: true, reset: false });
 	}
 
 	/** Arrow keys move between the views, like any radio group; the new one takes focus. */

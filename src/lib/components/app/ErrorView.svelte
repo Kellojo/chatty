@@ -53,10 +53,10 @@
 	// A missing agent, skill or request, or a blocked settings section: offer the way back to
 	// its list, which is where the user most likely came from.
 	const SECTIONS = [
-		{ prefix: '/settings', href: '/settings/account', label: 'Back to settings' },
-		{ prefix: '/agents', href: '/agents', label: 'Back to agents' },
-		{ prefix: '/skills', href: '/skills', label: 'Back to skills' },
-		{ prefix: '/usage', href: '/usage', label: 'Back to usage' }
+		{ prefix: '/settings', href: 'settings/account', label: 'Back to settings' },
+		{ prefix: '/agents', href: 'agents', label: 'Back to agents' },
+		{ prefix: '/skills', href: 'skills', label: 'Back to skills' },
+		{ prefix: '/usage', href: 'usage', label: 'Back to usage' }
 	] as const;
 	const back = $derived(SECTIONS.find((s) => page.url.pathname.startsWith(s.prefix)));
 </script>
@@ -77,7 +77,7 @@
 				{back.label}
 			</Button>
 		{/if}
-		<Button variant={back ? 'outline' : 'default'} href={resolve('/')}>
+		<Button variant={back ? 'outline' : 'default'} href={resolve('')}>
 			<MessageSquarePlusIcon />
 			New chat
 		</Button>

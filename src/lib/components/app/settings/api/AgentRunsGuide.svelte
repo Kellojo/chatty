@@ -48,7 +48,7 @@
 			<p class="text-sm text-muted-foreground">
 				You have no agents of your own yet. <a
 					class="underline underline-offset-4 hover:text-foreground"
-					href={resolve('/agents/new')}>Create one</a
+					href={resolve('agents/new')}>Create one</a
 				> and its webhook URL shows up here.
 			</p>
 		{:else}

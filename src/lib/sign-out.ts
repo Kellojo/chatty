@@ -36,6 +36,6 @@ export async function signOutToLogin(): Promise<boolean> {
 	}
 	// The service worker's offline copies of this account's chats.
 	await clearUserDataCaches();
-	window.location.assign(resolve('/login'));
+	window.location.assign(resolve('login'));
 	return true;
 }

@@ -144,7 +144,7 @@
 					<div class="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
 						<div class="flex min-w-0 items-center gap-2">
 							<a
-								href={resolve(`/chat/${chat.id}`)}
+								href={resolve(`chat/${chat.id}`)}
 								class="min-w-0 flex-1 truncate text-sm font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
 								title={chat.title}>{chat.title}</a
 							>

@@ -483,7 +483,7 @@
 		openedFileSearch = search;
 		codingFile = ref;
 		codingFileOpen = true;
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		for (const key of ['file', 'line', 'end']) url.searchParams.delete(key);
 		// The chat's own URL, minus the file parameters.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
