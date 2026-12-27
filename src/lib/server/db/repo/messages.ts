@@ -522,28 +522,50 @@ export function createMessage(db: Db, input: CreateMessageInput): MessageRow {
 }
 
 /**
- * Inserts a message right before `childId` on its path: the new message takes
- * the child's place under its parent and the child moves under it. The active
- * branch stays as it is. Undefined when the child isn't in the conversation.
+ * Puts the messages of the active path that are named in `ids` in that order.
+ * Any other message on the path stays right after the one it follows now.
+ * Timestamps out of step with the order are moved back to just before the next
+ * message's (never forward, so later messages still sort after these). Returns
+ * whether anything changed.
  */
-export function insertMessageBefore(
-	db: Db,
-	childId: string,
-	input: Omit<CreateMessageInput, 'parentId'>
-): MessageRow | undefined {
-	const id = input.id ?? randomUUID();
+export function orderActivePath(db: Db, conversationId: string, ids: readonly string[]): boolean {
 	return db.transaction(() => {
-		const child = db
-			.prepare('SELECT conversation_id, parent_id FROM messages WHERE id = ?')
-			.get(childId) as Pick<MessageRow, 'conversation_id' | 'parent_id'> | undefined;
-		if (!child || child.conversation_id !== input.conversationId) return undefined;
-		const row = insertMessageRow(db, id, input, child.parent_id);
-		db.prepare('UPDATE messages SET parent_id = ? WHERE id = ? AND conversation_id = ?').run(
-			id,
-			childId,
-			input.conversationId
+		const path = activePathRefs(db, conversationId);
+		const onPath = new Set(path.map((ref) => ref.id));
+		const wanted = [...new Set(ids)].filter((id) => onPath.has(id));
+		const groups = new Map<string, PathRef[]>(wanted.map((id) => [id, []]));
+		const ordered: PathRef[] = [];
+		let group = ordered;
+		for (const ref of path) {
+			group = groups.get(ref.id) ?? group;
+			group.push(ref);
+		}
+		for (const id of wanted) ordered.push(...groups.get(id)!);
+
+		const setTime = db.prepare('UPDATE messages SET created_at = ? WHERE id = ?');
+		const setParent = db.prepare(
+			'UPDATE messages SET parent_id = ? WHERE id = ? AND parent_id IS NOT ?'
 		);
-		return row;
+		let changed = false;
+		let next: PathRef | undefined;
+		for (const ref of ordered.toReversed()) {
+			let createdAt = ref.created_at;
+			if (
+				next &&
+				(createdAt > next.created_at || (createdAt === next.created_at && ref.rowid > next.rowid))
+			) {
+				createdAt = next.created_at - 1;
+				setTime.run(createdAt, ref.id);
+				changed = true;
+			}
+			next = { ...ref, created_at: createdAt };
+		}
+		for (const [i, ref] of ordered.entries()) {
+			const parentId = ordered[i - 1]?.id ?? null;
+			if (setParent.run(parentId, ref.id, parentId).changes > 0) changed = true;
+		}
+		if (changed) setActiveLeaf(db, conversationId, ordered.at(-1)!.id);
+		return changed;
 	})();
 }
 

@@ -38,8 +38,9 @@ import {
 	createMessage,
 	getMessage,
 	getMessageMeta,
+	listActivePathIds,
 	messageConversationId,
-	insertMessageBefore,
+	orderActivePath,
 	partialSaveIntervalMs,
 	reopenMessage,
 	updateMessage,
@@ -78,6 +79,7 @@ import {
 	storedOutputs,
 	streamItemRun,
 	summarizeTask,
+	threadMessageOrder,
 	type RenderedEntry,
 	type RunSegment,
 	type ThreadState
@@ -232,6 +234,11 @@ export class CodingFollower {
 	 */
 	private readonly dirtyRuns = new Set<string>();
 	private allRunsDirty = true;
+	/**
+	 * Messages were added since they were last put in the thread's order (see
+	 * orderMessages). Starts true: an earlier follower may have left them out of order.
+	 */
+	private orderDirty = true;
 	private lastSummaryJson = '';
 	private lastStatus: string | null = null;
 	private lastRemoteStateJson: string | null = null;
@@ -669,11 +676,6 @@ export class CodingFollower {
 		return row && row.conversation_id === this.conversationId ? row : undefined;
 	}
 
-	/** `id` when it is a message of this conversation (see {@link ownMessage}). */
-	private ownId(id: string): string | undefined {
-		return this.isOwnMessage(id) ? id : undefined;
-	}
-
 	/** A reply's stored status: as last written here when known, else read (without its parts). */
 	private storedStatus(id: string): string | undefined {
 		const known = this.persisted.get(id)?.row;
@@ -704,12 +706,7 @@ export class CodingFollower {
 		return this.isForeignMessage(remoteId) ? scoped : remoteId;
 	}
 
-	private openLive(
-		messageId: string,
-		userMessageId: string | null,
-		runId: string | null,
-		parentId?: string
-	): void {
+	private openLive(messageId: string, userMessageId: string | null, runId: string | null): void {
 		if (this.isForeignMessage(messageId)) {
 			log.warn('t3 reply id collides with another conversation; not streaming', {
 				conversationId: this.conversationId
@@ -735,9 +732,9 @@ export class CodingFollower {
 				conversationId: this.conversationId,
 				role: 'assistant',
 				parts: [],
-				status: 'partial',
-				parentId
+				status: 'partial'
 			});
+			this.orderDirty = true;
 			// A new reply means a new turn (e.g. one started on T3 itself, with no
 			// local user message): it orders the sidebar like a sent message does.
 			if (!this.quietHistory) touchConversation(this.db, this.conversationId);
@@ -937,8 +934,7 @@ export class CodingFollower {
 	/**
 	 * Mirrors the user message of a run that was sent from T3 itself, but not
 	 * the notices the agent's runtime sends itself (they'd read as if the user
-	 * wrote them). When the run's reply is already stored (its text arrived
-	 * late), the message goes in right before the reply rather than after it.
+	 * wrote them). Its place in the chat is settled by orderMessages.
 	 */
 	private mirrorUserMessage(run: Rec, now: number): 'created' | 'removed' | null {
 		const db = this.db;
@@ -957,23 +953,45 @@ export class CodingFollower {
 		if (messageConversationId(db, localUserMessageId) !== undefined) return null;
 		const text = messageText(this.state, userMessageId);
 		if (!text) return null;
-		const message = {
-			id: localUserMessageId,
-			conversationId: this.conversationId,
-			role: 'user' as const,
-			parts: [{ type: 'text', text }],
-			createdAt: Date.parse(String(run.requestedAt)) || now
-		};
-		const replyId = this.ownId(this.localMessageId(replyMessageId(run)));
-		if (!replyId || !insertMessageBefore(db, replyId, message)) createMessage(db, message);
+		this.createUserMessage(localUserMessageId, text, run.requestedAt, now);
 		return 'created';
+	}
+
+	/** Stores a user message sent on T3 at `sentAt` (not later than now: T3's clock may be ahead). */
+	private createUserMessage(id: string, text: string, sentAt: unknown, now: number): void {
+		createMessage(this.db, {
+			id,
+			conversationId: this.conversationId,
+			role: 'user',
+			parts: [{ type: 'text', text }],
+			createdAt: Math.min(Date.parse(String(sentAt)) || now, now)
+		});
+		this.orderDirty = true;
+	}
+
+	/**
+	 * Puts the chat's messages in the thread's order. They are added at the end
+	 * as they come in, which isn't where they belong when T3 delivered them
+	 * elsewhere (e.g. a message for the running run, with another one already
+	 * waiting behind it). True when any moved.
+	 */
+	private orderMessages(): boolean {
+		if (!this.orderDirty) return false;
+		const stored = new Set(listActivePathIds(this.db, this.conversationId));
+		const ids = threadMessageOrder(this.state).map((id) => {
+			const scoped = `${this.conversationId}:${id}`;
+			return stored.has(scoped) ? scoped : id;
+		});
+		const moved = orderActivePath(this.db, this.conversationId, ids);
+		this.orderDirty = false;
+		return moved;
 	}
 
 	/**
 	 * Mirrors a message added to a run mid-run from T3 itself (one sent from
-	 * Chatty is already stored), placed before its reply. True when created.
+	 * Chatty is already stored). True when created.
 	 */
-	private mirrorSegmentMessage(segment: RunSegment, replyId: string, now: number): boolean {
+	private mirrorSegmentMessage(segment: RunSegment, now: number): boolean {
 		const remoteId = segment.userMessageId;
 		if (!remoteId || !segment.item) return false;
 		const id = this.localMessageId(remoteId);
@@ -981,17 +999,7 @@ export class CodingFollower {
 		const itemText = typeof segment.item.text === 'string' ? segment.item.text : null;
 		const text = messageText(this.state, remoteId) ?? itemText;
 		if (!text) return false;
-		const message = {
-			id,
-			conversationId: this.conversationId,
-			role: 'user' as const,
-			parts: [{ type: 'text', text }],
-			createdAt: Date.parse(String(segment.item.startedAt ?? segment.item.updatedAt)) || now
-		};
-		const ownReplyId = this.ownId(replyId);
-		if (!ownReplyId || !insertMessageBefore(this.db, ownReplyId, message)) {
-			createMessage(this.db, message);
-		}
+		this.createUserMessage(id, text, segment.item.startedAt ?? segment.item.updatedAt, now);
 		return true;
 	}
 
@@ -1158,9 +1166,9 @@ export class CodingFollower {
 					error,
 					createdAt: first
 						? (Date.parse(String(run.startedAt ?? run.requestedAt)) || now) + 1
-						: (userMessage?.created_at ?? now) + 1,
-					parentId: userMessage?.id
+						: (userMessage?.created_at ?? now) + 1
 				});
+				this.orderDirty = true;
 				row = { parts: json, status, error };
 				created = true;
 			}
@@ -1265,6 +1273,8 @@ export class CodingFollower {
 		for (const run of runs) {
 			const runId = String(run.id);
 			if (!allDirty && !dirty.has(runId) && this.live?.runId !== runId) continue;
+			// Still in T3's queue behind the active run: shown once the agent gets to it.
+			if (run.status === 'queued' && run !== active && this.live?.runId !== runId) continue;
 			const mirrored = this.mirrorUserMessage(run, now);
 			if (mirrored === 'created') touched = true;
 			else if (mirrored === 'removed') removedNotices = true;
@@ -1279,23 +1289,23 @@ export class CodingFollower {
 			if (stored.seeded) {
 				segments = renderRunSegments(this.state, run, this.commandOutputs, answers);
 			}
-			// The agent moved on to a message added mid-run: stream that reply instead.
+			// A message was added mid-run: what the agent does from here on answers it, so
+			// stream that reply instead. At once rather than with the agent's next step, so
+			// an open chat shows the message where it was sent.
 			const last = segments.length - 1;
 			if (
 				last > 0 &&
 				this.live?.runId === runId &&
 				this.live.messageId !== replyIds[last] &&
-				segments[last].entries.length > 0 &&
 				!finished &&
 				!this.isForeignMessage(replyIds[last])
 			) {
 				this.endLive({ interrupted: false });
-				if (this.mirrorSegmentMessage(segments[last], replyIds[last], now)) touched = true;
-				const userMessageId = this.ownId(this.localMessageId(segments[last].userMessageId!));
-				this.openLive(replyIds[last], segments[last].userMessageId, runId, userMessageId);
+				if (this.mirrorSegmentMessage(segments[last], now)) touched = true;
+				this.openLive(replyIds[last], segments[last].userMessageId, runId);
 			}
 			for (const [i, segment] of segments.entries()) {
-				if (i > 0 && this.mirrorSegmentMessage(segment, replyIds[i], now)) touched = true;
+				if (i > 0 && this.mirrorSegmentMessage(segment, now)) touched = true;
 				const saved = stored.rows.get(replyIds[i]);
 				if (this.persistSegment(run, segment, replyIds[i], i === last, now, saved)) {
 					touched = true;
@@ -1319,8 +1329,9 @@ export class CodingFollower {
 			}
 		}
 
+		const moved = this.orderMessages();
 		if (touched && !this.quietHistory) touchConversation(db, this.conversationId);
-		if (removedNotices) {
+		if (touched || moved || removedNotices) {
 			publishServerEvent(this.userId, {
 				type: 'chat.messages.updated',
 				conversationId: this.conversationId

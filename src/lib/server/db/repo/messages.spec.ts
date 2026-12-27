@@ -13,13 +13,13 @@ import {
 	finalizeInterruptedMessages,
 	getMessage,
 	getMessageMeta,
-	insertMessageBefore,
 	listMessages,
 	listMessagesFrom,
 	listMessagesAfter,
 	listMessagesPage,
 	listLatestMessages,
 	MAX_PARTIAL_SAVE_INTERVAL_MS,
+	orderActivePath,
 	partialSaveIntervalMs,
 	reopenMessage,
 	toPublic,
@@ -194,7 +194,7 @@ describe('messages repo', () => {
 		expect(compareMessageParts(db, m.id, 'other', m.parts)).toBeUndefined();
 	});
 
-	it('createMessage and insertMessageBefore return the row as stored', () => {
+	it('createMessage returns the row as stored', () => {
 		const usage = {
 			providerId: 'p',
 			modelId: 'm',
@@ -216,19 +216,27 @@ describe('messages repo', () => {
 		});
 		expect(first).toEqual(getMessage(db, first.id));
 		expect(reply).toEqual(getMessage(db, reply.id));
+	});
 
-		const inserted = insertMessageBefore(db, reply.id, {
-			conversationId,
-			role: 'user',
-			parts: [{ type: 'text', text: 'between' }],
-			createdAt: 6
-		});
-		expect(inserted).toEqual(getMessage(db, inserted!.id));
-		expect(inserted!.parent_id).toBe(first.id);
-		expect(getMessage(db, reply.id)!.parent_id).toBe(inserted!.id);
-		expect(
-			insertMessageBefore(db, reply.id, { conversationId: 'other', role: 'user', parts: [] })
-		).toBeUndefined();
+	it('orderActivePath moves messages into the given order, others staying behind theirs', () => {
+		const add = (id: string, createdAt: number) =>
+			createMessage(db, { id, conversationId, role: 'user', parts: [], createdAt });
+		// `note` isn't part of the order; `d` was added at the end but belongs after `a`.
+		add('a', 10);
+		add('note', 11);
+		add('b', 30);
+		add('c', 40);
+		add('d', 50);
+
+		expect(orderActivePath(db, conversationId, ['a', 'd', 'b', 'c', 'unknown'])).toBe(true);
+		const rows = listMessages(db, conversationId);
+		expect(rows.map((r) => r.id)).toEqual(['a', 'note', 'd', 'b', 'c']);
+		expect(rows.map((r) => r.parent_id)).toEqual([null, 'a', 'note', 'd', 'b']);
+		expect(rows.map((r) => r.created_at)).toEqual([10, 11, 29, 30, 40]);
+		expect(orderActivePath(db, conversationId, ['a', 'd', 'b', 'c'])).toBe(false);
+
+		// What is sent next continues from the new end.
+		expect(add('e', 60).parent_id).toBe('c');
 	});
 
 	it('partialSaveIntervalMs spaces saves out as a message grows, up to a cap', () => {

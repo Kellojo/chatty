@@ -974,10 +974,17 @@
 	$effect(() => {
 		const id = conversation.id;
 		let timer: ReturnType<typeof setTimeout> | null = null;
+		/** Messages changed while a reply streamed here: reload once it's done. */
+		let missedUpdate = false;
 		const reload = async (onlyIfStale = false) => {
 			timer = null;
-			if (streaming || conversation.id !== id) return;
-			if (onlyIfStale && !showsUnsettledReply()) return;
+			if (conversation.id !== id) return;
+			if (streaming) {
+				if (!onlyIfStale) missedUpdate = true;
+				return;
+			}
+			if (onlyIfStale && !missedUpdate && !showsUnsettledReply()) return;
+			missedUpdate = false;
 			const latest = await fetchLatest(id);
 			if (!latest || streaming || sending || conversation.id !== id) return;
 			showLatest(latest.messages, latest.hasOlder);

@@ -398,9 +398,13 @@ export function runForUserMessage(state: ThreadState, messageId: string): Rec | 
 	return null;
 }
 
+/**
+ * The run the agent is on: the latest active one. Runs still queued only count
+ * when nothing else is active, the next one up first.
+ */
 export function activeRun(state: ThreadState): Rec | null {
 	const runs = sortedRuns(state).filter(isRunActive);
-	return runs.at(-1) ?? null;
+	return runs.findLast((run) => run.status !== 'queued') ?? runs[0] ?? null;
 }
 
 /** Only http(s) links from the remote server are rendered as hrefs. */
@@ -422,6 +426,28 @@ function webUrl(value: string | null): string | null {
 export function replyMessageId(run: Rec): string {
 	const userMessageId = str(run.userMessageId);
 	return userMessageId ? `${userMessageId}:reply` : `t3run:${String(run.id)}`;
+}
+
+/**
+ * Message ids of the thread's user messages and their replies in T3's order:
+ * by run, and within a run by where the agent took up each message. T3's
+ * timestamps can't tell: they come from another clock than Chatty's, and a
+ * message added mid-run is older than the reply it interrupts may be.
+ */
+export function threadMessageOrder(state: ThreadState): string[] {
+	const runs = sortedRuns(state);
+	const starters = new Set(runs.map((run) => run.userMessageId));
+	const ids: string[] = [];
+	for (const run of runs) {
+		const userMessageId = str(run.userMessageId);
+		if (userMessageId) ids.push(userMessageId);
+		ids.push(replyMessageId(run));
+		for (const item of itemsForRun(state, String(run.id))) {
+			const messageId = item.type === 'user_message' ? str(item.messageId) : null;
+			if (messageId && !starters.has(messageId)) ids.push(messageId, `${messageId}:reply`);
+		}
+	}
+	return ids;
 }
 
 // ── rendering ────────────────────────────────────────────────────────────

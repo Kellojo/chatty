@@ -396,6 +396,34 @@ describe('CodingFollower live turn bounds', () => {
 		]);
 	});
 
+	it('shows a message added from T3 at once, before the agent gets to it', async () => {
+		const { getStreamState } = await import('../chat/streams.js');
+		failConnect = false;
+		follower.beginTurn('m1');
+		await follower.follow();
+		const stream = lastConnection!.streams[0];
+		const before = item('a1', 2, { type: 'assistant_message', text: 'Looking' });
+		stream.onValue(steered('running', 1, [before]));
+		await seconds(1);
+		const added = item('turn-item:message:m3', 5, {
+			type: 'user_message',
+			messageId: 'm3',
+			text: 'from t3'
+		});
+		stream.onValue(steered('running', 2, [before, added]));
+		await seconds(1);
+
+		expect(getStreamState(conversationId)?.chunks[0]).toEqual({
+			type: 'start',
+			messageId: 'm3:reply'
+		});
+		expect((await thread()).map((m) => [m.id, m.status])).toEqual([
+			['m1:reply', 'complete'],
+			['m3', 'complete'],
+			['m3:reply', 'partial']
+		]);
+	});
+
 	it('does not let a pending idle stop end a new turn', async () => {
 		const { hasActiveStream } = await import('../chat/streams.js');
 		failConnect = false;
@@ -1119,6 +1147,104 @@ describe('CodingFollower mirrored message order', () => {
 		expect(getMessage(db, 'u1m')).toMatchObject({ role: 'user', parent_id: null });
 		expect(getMessage(db, 'u1m:reply')).toMatchObject({ parent_id: 'u1m' });
 		expect(activeLeafId(db, conversationId)).toBe('u1m:reply');
+	});
+
+	const user = (id: string) => ({ id, role: 'user', createdBy: 'user', text: id });
+	const run = (n: number, status: string, at: string) => ({
+		id: `r${n}`,
+		ordinal: n,
+		status,
+		userMessageId: `u${n}`,
+		requestedAt: at,
+		startedAt: at
+	});
+	const threadOf = (
+		sequence: number,
+		runs: unknown[],
+		messages: unknown[],
+		turnItems: unknown[] = []
+	) => ({
+		kind: 'snapshot',
+		snapshotSequence: sequence,
+		projection: { thread: { id: 't1' }, runs, messages, turnItems }
+	});
+	const shown = async () => {
+		const { listMessages } = await import('../db/repo/messages.js');
+		return listMessages(getDb(), conversationId).map((m) => m.id);
+	};
+
+	it('keeps a message sent from T3 above its reply when the clock there is ahead', async () => {
+		vi.setSystemTime('2026-11-07T10:00:00.000Z');
+		failConnect = false;
+		await follower.follow();
+		lastConnection!.streams[0].onValue(
+			threadOf(1, [run(1, 'running', '2026-11-07T10:05:00.000Z')], [user('u1')])
+		);
+		await seconds(1);
+		expect(await shown()).toEqual(['u1', 'u1:reply']);
+	});
+
+	it('follows the thread’s order rather than the order messages came in', async () => {
+		const { createMessage } = await import('../db/repo/messages.js');
+		vi.setSystemTime('2026-11-07T12:00:00.000Z');
+		// Left at the bottom by an earlier sync, below the later turn.
+		for (const id of ['u2', 'u2:reply', 'u1', 'u1:reply', 'added']) {
+			createMessage(getDb(), {
+				id,
+				conversationId,
+				role: id.endsWith(':reply') ? 'assistant' : 'user',
+				parts: [{ type: 'text', text: id }]
+			});
+		}
+		failConnect = false;
+		await follower.follow();
+		const text = (id: string, ordinal: number) => ({
+			id,
+			runId: 'r1',
+			ordinal,
+			status: 'completed',
+			type: 'assistant_message',
+			text: id
+		});
+		lastConnection!.streams[0].onValue(
+			threadOf(
+				1,
+				[
+					run(1, 'completed', '2026-11-07T10:00:00.000Z'),
+					run(2, 'completed', '2026-11-07T11:00:00.000Z')
+				],
+				[user('u1'), user('added'), user('u2')],
+				[
+					text('a1', 1),
+					{
+						id: 'i1',
+						runId: 'r1',
+						ordinal: 2,
+						status: 'completed',
+						type: 'user_message',
+						messageId: 'added'
+					},
+					text('a2', 3)
+				]
+			)
+		);
+		await seconds(1);
+		expect(await shown()).toEqual(['u1', 'u1:reply', 'added', 'added:reply', 'u2', 'u2:reply']);
+	});
+
+	it('holds back a message still queued on T3 until the agent gets to it', async () => {
+		failConnect = false;
+		await follower.follow();
+		const stream = lastConnection!.streams[0];
+		const messages = [user('u1'), user('u2')];
+		const [first, second] = ['2026-11-07T10:00:00.000Z', '2026-11-07T10:01:00.000Z'];
+		stream.onValue(threadOf(1, [run(1, 'running', first), run(2, 'queued', second)], messages));
+		await seconds(1);
+		expect(await shown()).toEqual(['u1', 'u1:reply']);
+
+		stream.onValue(threadOf(2, [run(1, 'completed', first), run(2, 'running', second)], messages));
+		await seconds(1);
+		expect(await shown()).toEqual(['u1', 'u1:reply', 'u2', 'u2:reply']);
 	});
 });
 
