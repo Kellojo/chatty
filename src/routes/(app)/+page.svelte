@@ -26,6 +26,7 @@
 	import ModelPicker from '$lib/components/app/ModelPicker.svelte';
 	import CodingEffortSelect from '$lib/components/app/CodingEffortSelect.svelte';
 	import CodingModelSelect from '$lib/components/app/CodingModelSelect.svelte';
+	import { FULL_ACCESS_TONE } from '$lib/components/app/coding-icons.js';
 	import CodingContextBar from '$lib/components/app/CodingContextBar.svelte';
 	import { CodingTaskState, type CodingTaskDraft } from '$lib/state/coding-task.svelte.js';
 	import { getDefaultCodingModel } from '$lib/state/default-coding-model.svelte.js';
@@ -432,7 +433,7 @@
 </script>
 
 <div
-	class="relative flex flex-1 flex-col items-center p-6 max-sm:px-4"
+	class="relative flex min-h-0 flex-1 flex-col items-center p-6 max-md:overflow-y-auto max-md:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:px-4"
 	role="region"
 	aria-label="New chat"
 	ondragenter={fileDrop.ondragenter}
@@ -451,7 +452,8 @@
 	<!--
 		The tabs, heading and composer are centred on their own; everything below the
 		composer (hints, the coding bar, suggestions) hangs off it in an equal-height
-		lower half. Switching Chat and Code then never moves the tabs or the heading.
+		lower half. Switching Chat and Code then never moves the tabs or the heading. On a
+		screen too short for that, the lower half keeps its content's height and the upper gives way.
 	-->
 	<div class="min-h-0 flex-1 basis-0" aria-hidden="true"></div>
 	<!-- Same width as the composer below, so center-in-viewport moves both by the same amount. -->
@@ -471,7 +473,9 @@
 			</Tabs.Root>
 		{/if}
 		{#if coding}
-			<h1 class="launch-title text-center text-2xl font-semibold">What are we working on?</h1>
+			<h1 class="launch-title text-center text-2xl font-semibold text-balance">
+				What are we working on?
+			</h1>
 		{:else if data.personas.length > 0}
 			<h1
 				class="launch-title flex flex-wrap items-center justify-center gap-x-2 text-2xl font-semibold"
@@ -525,7 +529,7 @@
 							state={codingTask}
 							disabled={busy}
 							shortcut
-							class="w-40 min-w-0 shrink sm:w-64"
+							class="w-40 min-w-0 shrink max-[22.5rem]:px-2 sm:w-64 max-[22.5rem]:[&>span>svg]:hidden max-[24rem]:[&>svg:last-child]:hidden"
 						/>
 						<CodingEffortSelect
 							state={codingTask}
@@ -599,7 +603,7 @@
 			onchange={filesChosen}
 		/>
 	</div>
-	<div class="flex min-h-0 w-full max-w-2xl flex-1 basis-0 center-in-viewport flex-col">
+	<div class="flex w-full max-w-2xl flex-1 basis-0 center-in-viewport flex-col">
 		{#if modelMissing && !coding}
 			<p class="mt-2 text-sm text-muted-foreground">
 				{#if hasModels}
@@ -635,8 +639,8 @@
 				     in the gap below so showing or hiding it never moves the suggestions. -->
 				<p
 					class={[
-						'absolute inset-x-0 top-full mt-1 flex items-center gap-1.5 px-1 text-sm',
-						codingHint ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'
+						'absolute inset-x-0 top-full mt-1 flex items-center gap-1.5 px-1 text-sm max-sm:mt-2',
+						codingHint ? 'text-muted-foreground' : FULL_ACCESS_TONE
 					]}
 					aria-live="polite"
 				>
@@ -645,7 +649,7 @@
 						<span class="truncate" title={codingHint}>{codingHint}</span>
 					{:else if fullAccess}
 						<ShieldAlertIcon class="size-4 shrink-0" />
-						<span class="truncate">Full access: the agent won't ask before acting.</span>
+						<span class="truncate">Full access: won't ask before acting.</span>
 					{/if}
 				</p>
 			</div>
@@ -653,7 +657,7 @@
 		{#if coding}
 			{#if codingTask.project}
 				<!-- Clears the coding hint, which sits in the gap below the bar. -->
-				<div class="launch-chips mt-8 flex flex-wrap justify-center gap-2">
+				<div class="launch-chips mt-8 flex flex-wrap justify-center gap-2 max-sm:mt-10">
 					{#each codingSuggestions as suggestion (suggestion)}
 						<PromptSuggestion onclick={() => useSuggestion(suggestion)}
 							>{suggestion}</PromptSuggestion

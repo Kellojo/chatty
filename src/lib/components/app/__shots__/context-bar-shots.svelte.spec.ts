@@ -26,6 +26,7 @@ const OPTIONS = {
 		project('p1', 'chatty-self-hosted-assistant'),
 		project('p2', 'ai-chat'),
 		project('p3', 'infrastructure'),
+		{ ...project('p4', 'meeting-notes'), isGitRepo: false },
 		{ ...project('scratch', 'No project'), scratch: true, isGitRepo: false }
 	],
 	models: [
@@ -78,6 +79,7 @@ type Shot = {
 	width?: number;
 	dark?: boolean;
 	envCount?: number;
+	projectId?: string;
 	branch?: string;
 	open?: 'branch' | 'project';
 };
@@ -91,6 +93,8 @@ const STATES: Shot[] = [
 	{ name: 'project-menu', open: 'project', branch: 'main' },
 	{ name: 'mobile', width: 390, branch: 'feat/coding-context-bar-layout' },
 	{ name: 'mobile-branch-menu', width: 390, open: 'branch', branch: 'main' },
+	{ name: 'mobile-no-project', width: 390, envCount: 2, projectId: 'scratch' },
+	{ name: 'mobile-no-git', width: 390, envCount: 2, projectId: 'p4' },
 	{ name: 'dark-two-envs', dark: true, envCount: 2, branch: 'main' }
 ];
 
@@ -100,12 +104,13 @@ describe.skipIf(!SHOTS)('Context bar screenshots', () => {
 			const width = s.width ?? 1000;
 			localStorage.setItem(
 				STORAGE_KEY,
-				JSON.stringify({ environmentId: 'env-1', projectId: 'p1', branch: s.branch })
+				JSON.stringify({ environmentId: 'env-1', projectId: s.projectId ?? 'p1', branch: s.branch })
 			);
+			const branches = s.projectId === 'p4' ? { isRepo: false, branches: [] } : BRANCHES;
 			vi.stubGlobal(
 				'fetch',
 				vi.fn(async (url: string) =>
-					Response.json(String(url).includes('/branches') ? BRANCHES : OPTIONS)
+					Response.json(String(url).includes('/branches') ? branches : OPTIONS)
 				)
 			);
 			if (s.dark) {

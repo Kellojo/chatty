@@ -73,13 +73,15 @@
 	// little more since branch names are already shortened. Wider up they keep their natural
 	// width and truncate only once the row runs out. The phone minimum is sized so an
 	// environment chip, both of these and the icon-only permissions chip fit one row;
-	// otherwise the permissions icon wraps onto a line of its own.
-	const flexChip = 'min-w-24 max-sm:min-w-20 max-sm:basis-0 max-sm:justify-start';
+	// otherwise the permissions icon wraps onto a line of its own. The smallest phones (320px)
+	// need tighter minimums for that, and drop the environment and project icons to fit the names.
+	const flexChip =
+		'min-w-24 max-sm:min-w-20 max-[22.5rem]:min-w-17 max-sm:basis-0 max-sm:justify-start';
 
 	const AutonomyIcon = $derived(AUTONOMY_ICONS[task.autonomy]);
 	// Same look as a chip, minus the hover/open affordances (for non-interactive states).
 	const staticChip =
-		'inline-flex h-8 min-w-0 cursor-default items-center gap-1.5 rounded-full bg-input/40 px-3 text-sm text-muted-foreground dark:bg-input/30 max-sm:px-2 [&>svg]:text-muted-foreground';
+		'inline-flex h-9 min-w-0 cursor-default items-center gap-1.5 rounded-full bg-input/40 px-3 text-sm text-muted-foreground dark:bg-input/30 max-sm:px-2 [&>svg]:text-muted-foreground';
 	const warnFullAccess = `${FULL_ACCESS_TONE} [&>svg]:text-current!`;
 	// On the chip only the icon turns amber, so the row doesn't read as an error.
 	const warnIconOnly =
@@ -178,12 +180,12 @@
 			onValueChange={(v) => void task.selectEnvironment(v)}
 		>
 			<Select.Trigger
-				class={[chip, 'max-w-40 shrink-0 max-sm:max-w-28']}
+				class={[chip, 'max-w-40 shrink-0 max-sm:max-w-28 max-[22.5rem]:max-w-21']}
 				{disabled}
 				aria-label="Environment: {task.environment?.name ?? 'none'}"
 				title="Where the coding agent runs"
 			>
-				<ServerIcon class="size-4" />
+				<ServerIcon class="size-4 max-[22.5rem]:hidden" />
 				<span class="truncate text-foreground">{task.environment?.name ?? 'Environment'}</span>
 			</Select.Trigger>
 			<Select.Content>
@@ -273,9 +275,18 @@
 						>Connecting to {task.environment?.name ?? 'environment'}…</span
 					>
 					<!-- Placeholder chips at their usual size so nothing shifts once options load. -->
-					<span class="{staticChip} w-24 animate-pulse" aria-hidden="true"></span>
-					<span class="{staticChip} w-40 animate-pulse" aria-hidden="true"></span>
-					<span class="{staticChip} w-28 animate-pulse sm:ml-auto" aria-hidden="true"></span>
+					<span
+						class="{staticChip} w-24 animate-pulse max-sm:w-20 max-sm:grow-[4]"
+						aria-hidden="true"
+					></span>
+					<span
+						class="{staticChip} w-40 animate-pulse max-sm:w-20 max-sm:grow-[3]"
+						aria-hidden="true"
+					></span>
+					<span
+						class="{staticChip} ml-auto w-28 animate-pulse max-sm:w-9 max-sm:shrink-0"
+						aria-hidden="true"
+					></span>
 				</div>
 			{:else}
 				<Select.Root
@@ -288,7 +299,7 @@
 					}}
 				>
 					<Select.Trigger
-						class={[chip, flexChip, 'max-sm:grow-[4]']}
+						class={[chip, task.project?.scratch ? 'min-w-20' : [flexChip, 'max-sm:grow-[4]']]}
 						{disabled}
 						aria-label="Project: {task.project?.title ?? 'none'}"
 						title="{task.project?.title ?? 'Project'} · switch or add a project"
@@ -296,7 +307,7 @@
 						{#if task.project?.scratch}
 							<MessageSquareDashedIcon class="size-4" />
 						{:else}
-							<FolderIcon class="size-4" />
+							<FolderIcon class="size-4 max-[22.5rem]:hidden" />
 						{/if}
 						<span class="truncate text-foreground">
 							{task.project?.title ?? 'Project'}
@@ -372,8 +383,10 @@
 				</Select.Root>
 
 				{#if task.project?.scratch}
+					<!-- Left out on phones, where it would push the permissions chip onto a second
+					     row; the project menu says the same under "No project". -->
 					<span
-						class={staticChip}
+						class="{staticChip} max-sm:hidden"
 						title="Without a project, the agent works in a new empty folder of its own"
 					>
 						<FolderPlusIcon class="size-4" />
@@ -381,7 +394,7 @@
 					</span>
 				{:else if task.project}
 					{#if task.branchesLoading}
-						<span class="{staticChip} opacity-70" role="status">
+						<span class="{staticChip} {flexChip} opacity-70 max-sm:grow-[3]" role="status">
 							<LoaderCircleIcon class="size-4 animate-spin" />
 							<span class="truncate">Loading branches…</span>
 						</span>
@@ -399,7 +412,7 @@
 							}}
 						>
 							<Select.Trigger
-								class={[chip, flexChip, 'max-sm:grow-[3]']}
+								class={[chip, flexChip, 'max-sm:grow-[3] max-[22.5rem]:min-w-18']}
 								{disabled}
 								aria-label={task.branchValue === LOCAL_CHECKOUT
 									? 'Project checkout, no worktree'
@@ -479,7 +492,8 @@
 							title="This project isn't a git repository, so the agent edits its folder directly"
 						>
 							<FolderXIcon class="size-4" />
-							<span class="truncate">No git · edits in place</span>
+							<!-- Icon only on phones, so the project name gets the room. -->
+							<span class="truncate max-sm:sr-only">No git · edits in place</span>
 						</span>
 					{/if}
 					{#if task.branchesError && !task.branchesLoading}
@@ -507,7 +521,11 @@
 					onValueChange={(v) => task.setAutonomy(v as CodingAutonomy)}
 				>
 					<Select.Trigger
-						class={[chip, 'shrink-0 sm:ml-auto', task.autonomy === 'full-access' && warnIconOnly]}
+						class={[
+							chip,
+							'ml-auto shrink-0 max-sm:w-9 max-sm:justify-center max-sm:before:-inset-x-1',
+							task.autonomy === 'full-access' && warnIconOnly
+						]}
 						{disabled}
 						aria-label="Permissions: {task.autonomyOption.label}"
 						title={task.autonomy === task.defaultAutonomy

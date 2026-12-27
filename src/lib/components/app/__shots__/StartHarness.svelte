@@ -7,7 +7,7 @@
 </script>
 
 <div data-shot-shell class="flex h-screen w-full overflow-hidden bg-background text-foreground">
-	<main class="relative flex h-full min-w-0 flex-col pt-(--safe-top) md:flex-1">
+	<main class="relative flex h-full w-full min-w-0 flex-col pt-(--safe-top) md:flex-1">
 		<!-- eslint-disable-next-line @typescript-eslint/no-explicit-any -->
 		<StartPage data={data as any} />
 	</main>

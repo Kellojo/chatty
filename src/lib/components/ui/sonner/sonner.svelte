@@ -27,6 +27,7 @@
 
 <Sonner
 	theme={mode.current}
+	mobileOffset={{ bottom: 'max(1rem, env(safe-area-inset-bottom))' }}
 	class="toaster group"
 	style="--normal-bg: var(--color-popover); --normal-text: var(--color-popover-foreground); --normal-border: var(--color-border);"
 	{...restProps}
