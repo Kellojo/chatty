@@ -1,11 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { buildLiveActivity } from '$lib/dev/design-playground.js';
+import { setToolImageSource } from '$lib/components/ai/tool-call-card/tool-output-context.js';
 import ActivityGroup from './ActivityGroup.svelte';
 
 const items = buildLiveActivity().map((part, index) => ({ part: part as never, index }));
 
+const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 describe('ActivityGroup', () => {
+	it('shows the images its steps opened, where they can be loaded', async () => {
+		const read = (id: string, path: string, state = 'output-available') => ({
+			type: 'dynamic-tool',
+			toolName: 'Read',
+			toolCallId: id,
+			state,
+			input: { file_path: path }
+		});
+		const reads = [
+			read('a', '/s/open.jpg'),
+			read('b', '/s/notes.md'),
+			read('c', '/s/gone.png'),
+			read('d', '/s/soon.png', 'input-available')
+		].map((part, index) => ({ part: part as never, index }));
+		const { container } = render(
+			((...args: [never, never]) => {
+				setToolImageSource((id) => (id === 'c' ? null : { url: pixel, thumbUrl: pixel }));
+				return (ActivityGroup as unknown as (...args: unknown[]) => unknown)(...args);
+			}) as unknown as typeof ActivityGroup,
+			{ items: reads }
+		);
+		const labels = [...container.querySelectorAll('[aria-label^="Open "]')].map((el) =>
+			el.getAttribute('aria-label')
+		);
+		expect(labels).toEqual(['Open open.jpg']);
+	});
+
 	it('shows only the latest steps while live, with the rest one click away', async () => {
 		const screen = render(ActivityGroup, { items, live: true, active: true });
 		await expect.element(screen.getByText('Show 3 earlier steps')).toBeInTheDocument();

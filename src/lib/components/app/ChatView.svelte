@@ -32,6 +32,7 @@
 	import Lazy from './Lazy.svelte';
 	import { whenIdle } from '$lib/hydration.js';
 	import { forgetTaskDiff } from './coding-task-diff.js';
+	import { setToolImageSource } from '$lib/components/ai/tool-call-card/tool-output-context.js';
 	import { setChatViewContext } from './chat-view-context.js';
 	import CodingPendingRequest from './CodingPendingRequest.svelte';
 	import CodingDraftCard from './CodingDraftCard.svelte';
@@ -447,6 +448,12 @@
 	/** The task's whole diff, opened from a checkpoint card. */
 	let codingChangesOpen = $state(false);
 	const hasCodingThread = $derived(!!coding?.threadId && !!coding.environmentId);
+	// Images a coding agent opened, read from its machine; other chats show theirs as attachments.
+	setToolImageSource((step) => {
+		if (!hasCodingThread) return null;
+		const url = `/api/coding/tasks/${encodeURIComponent(conversation.id)}/image?${new URLSearchParams({ step })}`;
+		return { url, thumbUrl: `${url}&thumb=1` };
+	});
 	setContext<CodingFilesViewer>(CODING_FILES_CONTEXT, {
 		get enabled() {
 			return hasCodingThread;

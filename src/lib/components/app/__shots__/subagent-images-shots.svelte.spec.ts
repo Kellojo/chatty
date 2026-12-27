@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { commands, page as browserPage } from 'vitest/browser';
+import { commands, page as browserPage, userEvent } from 'vitest/browser';
 import { setMode } from 'mode-watcher';
 import '../../../../routes/layout.css';
 import SubagentTranscript from '../SubagentTranscript.svelte';
@@ -151,22 +151,80 @@ const READS = () =>
 		tool(`r${i}`, 'Read', { file_path: `C:/g/${name}` }, { note: 'Output not loaded' })
 	);
 
+/** The main agent looking at pictures itself: one on its own, then several in a row. */
+const OWN_READS = () => [
+	{ type: 'text', text: 'The menu first, then every station.' },
+	tool(
+		'own-shoot',
+		'run_command',
+		{ command: 'cd "C:/my game"\ngodot --headless --script tools/shots.gd -- menu' },
+		{ exitCode: 0 }
+	),
+	tool('r0', 'Read', { file_path: 'C:/g/sheet.jpg' }, { note: 'Output not loaded' }),
+	{ type: 'text', text: 'The menu holds up. Now the stations.' },
+	...READS().slice(1)
+];
+/** Still at it: the last read has no picture yet. */
+const OWN_LIVE = () => [
+	{ type: 'text', text: 'Now the stations.' },
+	...READS().slice(1, 8),
+	tool('own-next', 'Read', { file_path: 'C:/g/05_engine.jpg' })
+];
+/** A picture among other steps, folded away together. */
+const OWN_MIXED = () => [
+	{ type: 'text', text: 'Fixing the helm light.' },
+	tool('mix-1', 'Read', { file_path: 'C:/g/helm.gd' }, { note: 'Output not loaded' }),
+	tool('mix-2', 'edit_files', { files: ['C:/g/helm.gd'] }, { additions: 4, deletions: 1 }),
+	tool('mix-3', 'run_command', { command: 'godot --headless -s tools/shots.gd' }, { exitCode: 0 }),
+	...READS().slice(5, 6)
+];
+/** Before and after, two reads in a row; then one wide picture. */
+const OWN_PAIR = () => [
+	{ type: 'text', text: 'Before and after the light fix.' },
+	...READS().slice(5, 7),
+	{ type: 'text', text: 'Better. The sonar next.' },
+	...READS().slice(7, 8)
+];
+const imageSource = (id: string) => {
+	const { url } = id === 'last' ? sources[4] : sources[Number(id.slice(1))];
+	return { url, thumbUrl: url };
+};
+
+/** Keeps the page from hearing that a picture has loaded. */
+const swallow = (e: Event) => e.stopImmediatePropagation();
+
 type Shot = {
 	name: string;
-	parts?: unknown[];
+	parts?: unknown[] | (() => unknown[]);
 	/** Shown instead of the chat. */
 	transcript?: boolean;
 	light?: boolean;
 	width?: number;
 	height?: number;
-	open?: boolean;
+	/** Opens the subagent details, or the image whose label starts like this. */
+	open?: boolean | string;
 	pick?: string;
 	viewer?: boolean;
+	/** The main agent is still working: nothing follows its steps yet. */
+	live?: boolean;
+	/** The mouse is over the image whose label starts like this. */
+	hover?: string;
+	/** The pictures are still on their way. */
+	loading?: boolean;
 };
 const PHONE = { width: 390, height: 844 };
 const ALL = [HELM, SONAR, MENU, LOGIC];
 // Opening the card is remembered, so the folded shots come first.
 const STATES: Shot[] = [
+	{ name: 'main-chat-dark', parts: OWN_READS },
+	{ name: 'main-chat-phone-light', parts: OWN_READS, light: true, ...PHONE },
+	{ name: 'main-live-dark', parts: OWN_LIVE, live: true },
+	{ name: 'main-loading-dark', parts: OWN_READS, loading: true },
+	{ name: 'main-hover-dark', parts: OWN_READS, hover: 'Open 00e' },
+	{ name: 'main-mixed-dark', parts: OWN_MIXED },
+	{ name: 'main-pair-light', parts: OWN_PAIR, light: true },
+	{ name: 'main-pair-phone-dark', parts: OWN_PAIR, ...PHONE },
+	{ name: 'main-viewer-dark', parts: OWN_READS, open: 'Open 00e' },
 	{ name: 'folded-dark', parts: ALL },
 	{ name: 'folded-phone-light', parts: ALL, light: true, ...PHONE },
 	{ name: 'open-dark', parts: ALL, open: true },
@@ -189,6 +247,7 @@ const STATES: Shot[] = [
 ];
 
 afterEach(() => {
+	document.removeEventListener('load', swallow, true);
 	document.documentElement.classList.remove('dark');
 	setMode('light');
 	vi.unstubAllGlobals();
@@ -238,11 +297,14 @@ const transcript = () => ({
 	timeFormat: 'auto',
 	conversationId: 'chat-1',
 	source: '/none',
-	imageSource: (id: string) => {
-		const { url } = id === 'last' ? sources[4] : sources[Number(id.slice(1))];
-		return { url, thumbUrl: url };
-	}
+	imageSource
 });
+
+function messages({ parts, live }: Shot) {
+	const list = chat(...(typeof parts === 'function' ? parts() : parts!));
+	if (live) list[1].parts.pop();
+	return list;
+}
 
 describe.skipIf(!SHOTS || FILES.length < 5)('Subagent image screenshots', () => {
 	for (const shot of STATES) {
@@ -273,10 +335,17 @@ describe.skipIf(!SHOTS || FILES.length < 5)('Subagent image screenshots', () => 
 			if (frame) {
 				frame.style.cssText = `position:fixed;top:0;left:0;z-index:2147483647;width:${width}px;height:${height}px;border:0;`;
 			}
+			if (shot.loading) document.addEventListener('load', swallow, true);
 			await browserPage.viewport(width, height);
 			const { container } = shot.transcript
 				? render(SubagentTranscript, transcript() as never)
-				: render(Harness, { streaming: true, height, messages: chat(...shot.parts!) } as never);
+				: render(Harness, {
+						// Only the main agent's finished chats are at rest.
+						streaming: typeof shot.parts !== 'function' || !!shot.live,
+						height,
+						messages: messages(shot),
+						imageSource
+					} as never);
 			if (shot.transcript) {
 				container.style.cssText = `display:flex;flex-direction:column;height:${height}px`;
 			}
@@ -287,9 +356,13 @@ describe.skipIf(!SHOTS || FILES.length < 5)('Subagent image screenshots', () => 
 				button!.click();
 				await new Promise((r) => setTimeout(r, 500));
 			};
-			if (shot.open) await click('[aria-label="Show subagent details"]');
+			if (shot.open === true) await click('[aria-label="Show subagent details"]');
+			else if (shot.open) await click(`[aria-label^="${shot.open}"]`);
 			if (shot.pick) await click(`[role=group] [aria-label^="${shot.pick}"]`);
 			if (shot.viewer) await click('[role=group] [aria-label^="Open "]');
+			if (shot.hover) {
+				await userEvent.hover(container.querySelector(`[aria-label^="${shot.hover}"]`)!);
+			}
 			(document.activeElement as HTMLElement | null)?.blur();
 			await new Promise((r) => setTimeout(r, 1000));
 			const card = container.querySelector<HTMLElement>('[role=group][aria-label^="Subagents"]');
@@ -302,6 +375,10 @@ describe.skipIf(!SHOTS || FILES.length < 5)('Subagent image screenshots', () => 
 					? `${Math.round(box.width)}x${Math.round(box.height)} at ${Math.round(box.left)},${Math.round(box.top)} `
 					: '') +
 					`${pane ? `details ${pane.scrollHeight}/${pane.clientHeight} ` : ''}${[...container.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length} images ` +
+					`${[...container.querySelectorAll('button:has(> img)')]
+						.map((tile) => tile.getBoundingClientRect())
+						.map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`)
+						.join(' ')} ` +
 					(card ?? container).innerText.replace(/\s+/g, ' ')
 			);
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);

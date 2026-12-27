@@ -21,8 +21,7 @@ vi.doMock('./pool.js', () => ({
 const fetchThreadImage = vi.fn();
 vi.doMock('./assets.js', () => ({ fetchThreadImage }));
 
-const { readCodingSubagentActivity, readCodingSubagentImage } =
-	await import('./subagent-activity.js');
+const { readCodingSubagentActivity, readCodingStepImage } = await import('./subagent-activity.js');
 const sharp = (await import('sharp')).default;
 
 const step = (id: string, ordinal: number, extra: Item): Item => ({
@@ -56,7 +55,7 @@ beforeEach(() => {
 			read('soon', 5, 'C:\\shots\\soon.png', { status: 'running' }),
 			step('run', 6, {
 				type: 'command_execution',
-				input: 'S=/tmp/x; cd "C:/my game" && pnpm shots',
+				input: 'S=/tmp/x\ncd "C:/my game" && pnpm shots',
 				status: 'running'
 			})
 		]
@@ -64,7 +63,7 @@ beforeEach(() => {
 });
 
 const image = (id: string, thumb = false) =>
-	readCodingSubagentImage(null as never, 'u1', 'chat', 'call', id, thumb);
+	readCodingStepImage(null as never, 'u1', 'chat', 'call', id, thumb);
 
 describe('readCodingSubagentActivity', () => {
 	it('lists the images it saw in order, and its latest steps in words', async () => {
@@ -82,7 +81,7 @@ describe('readCodingSubagentActivity', () => {
 	});
 });
 
-describe('readCodingSubagentImage', () => {
+describe('readCodingStepImage', () => {
 	it('serves the file the step opened, and a smaller copy', async () => {
 		const bytes = await sharp({
 			create: { width: 1600, height: 900, channels: 3, background: '#246' }
@@ -94,13 +93,22 @@ describe('readCodingSubagentImage', () => {
 		expect(fetchThreadImage).toHaveBeenCalledWith(env, 'task', 'C:\\shots\\two.jpg');
 		const thumb = await image('two', true);
 		expect(thumb.contentType).toBe('image/webp');
-		expect((await sharp(thumb.bytes).metadata()).width).toBe(720);
+		expect((await sharp(thumb.bytes).metadata()).width).toBe(960);
 	});
 
 	it('sends the original when it cannot be shrunk', async () => {
 		const broken = { contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) };
 		fetchThreadImage.mockResolvedValue(broken);
 		expect(await image('two', true)).toBe(broken);
+	});
+
+	it("serves the task's own steps without a subagent", async () => {
+		fetchThreadImage.mockResolvedValue({ contentType: 'image/png', bytes: new Uint8Array() });
+		const own = (step: string) =>
+			readCodingStepImage(null as never, 'u1', 'chat', null, step, false);
+		await own('own');
+		expect(fetchThreadImage).toHaveBeenCalledWith(env, 'task', 'C:\\secret\\task.png');
+		await expect(own('two')).rejects.toMatchObject({ status: 404 });
 	});
 
 	it("refuses other files and steps outside the subagent's thread", async () => {

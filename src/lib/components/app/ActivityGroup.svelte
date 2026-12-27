@@ -58,7 +58,8 @@
 			const id = (part as { toolCallId?: string }).toolCallId;
 			if (!id || part.state !== 'output-available') return [];
 			const path = viewedImagePath(toolName(part), part.input);
-			return path ? [{ id, name: basename(path), at: null, ...imageSource(id) }] : [];
+			const source = path && imageSource(id);
+			return source ? [{ id, name: basename(path), at: null, ...source }] : [];
 		});
 	});
 	const expanded = $derived(userOpen ?? live);
@@ -216,5 +217,5 @@
 {/if}
 <!-- Under the steps, folded or not: what it saw is the quickest way to follow along. -->
 {#if images.length > 0}
-	<SubagentImages {images} {live} variant="strip" class="mt-1 mb-1 ml-1 sm:ml-7" />
+	<SubagentImages {images} {live} variant="strip" class="mt-1 mb-2 ml-1 sm:ml-7" />
 {/if}

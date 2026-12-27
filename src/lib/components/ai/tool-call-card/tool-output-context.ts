@@ -3,8 +3,8 @@ import { getContext, setContext } from 'svelte';
 /** Fetches the output of a step that was left out of the messages (see `outputNotLoaded`). */
 export type ToolOutputLoader = (toolCallId: string) => Promise<string>;
 
-/** Where the image a step opened can be loaded from. */
-export type ToolImageSource = (toolCallId: string) => { url: string; thumbUrl: string };
+/** Where the image a step opened can be loaded from; null when it can't be. */
+export type ToolImageSource = (toolCallId: string) => { url: string; thumbUrl: string } | null;
 
 const KEY = Symbol('tool-output');
 const IMAGE_KEY = Symbol('tool-image');

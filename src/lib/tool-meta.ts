@@ -344,9 +344,9 @@ function fileList(files: unknown): string | null {
 		: names.join(', ');
 }
 
-/** Setup in front of the command itself: `cd <dir> &&`, `S=/some/path;`. */
+/** Setup in front of the command itself: `cd <dir> &&`, `S=/some/path;`, or on lines of its own. */
 const LEADING_SETUP =
-	/^(?:(?:cd\s+|(?:export\s+)?[A-Za-z_]\w*=)(?:"[^"]*"|'[^']*'|[^\s;&"'$(]+)\s*(?:;|&&)\s*)+/;
+	/^(?:(?:cd\s+|(?:export\s+)?[A-Za-z_]\w*=)(?:"[^"]*"|'[^']*'|[^\s;&"'$(]+)[^\S\n]*(?:;|&&|\n)\s*)+/;
 
 // Coding agents (T3) report tools they don't classify as a free-form title,
 // e.g. "Read C:/repo/file.ts" or "Round 1 sidebar review".
@@ -377,7 +377,10 @@ export function describeTool(name: string, input: unknown): ToolDisplay {
 		if (detail && meta.detail && PATH_FIELDS.has(meta.detail)) detail = shortPath(detail);
 		if (name === 'TodoWrite') detail = todoSummary(args.todos);
 		// Agents prefix most commands with `cd <repo> &&` and the like; it rarely matters.
-		if (detail && meta.kind === 'command') detail = detail.replace(LEADING_SETUP, '') || detail;
+		const command = meta.kind === 'command' && meta.detail ? args[meta.detail] : null;
+		if (typeof command === 'string') {
+			detail = oneLine(command.trim().replace(LEADING_SETUP, '')) ?? detail;
+		}
 		// A step title stored as a command ("Preparing workspace") reads best as the label itself.
 		if (meta.kind === 'command' && isTitle(detail)) {
 			return { label: detail!, detail: null, kind: meta.kind, server: null, prose: true };

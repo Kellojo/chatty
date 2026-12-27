@@ -498,6 +498,7 @@
 						)}
 						style:width={natural ? `${natural.w}px` : undefined}
 						style:height={natural ? `${natural.h}px` : undefined}
+						style:outline={`${1 / (fitScale * zoom)}px solid rgb(255 255 255 / 0.15)`}
 						style:transform={`translate(-50%, -50%) translate(${panX}px, ${panY}px) scale(${fitScale * zoom}) rotate(${rotation}deg)`}
 					/>
 					{#if fit && !hinted}
@@ -520,7 +521,7 @@
 							btn,
 							'absolute top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70',
 							by < 0 ? 'left-2' : 'right-2',
-							end && 'cursor-default opacity-25 hover:bg-black/50',
+							end && 'cursor-default opacity-40 hover:bg-black/50',
 							zoom > 1 && 'hidden'
 						)}
 						title={by < 0 ? 'Previous image (←)' : 'Next image (→)'}

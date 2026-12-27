@@ -8,7 +8,7 @@
 	import Lazy from './Lazy.svelte';
 
 	/**
-	 * The images a subagent looked at: the latest one large, the ones before it as
+	 * The images an agent looked at: the latest one large, the ones before it as
 	 * a strip, or only a strip. Each opens the viewer, which steps through all of them.
 	 */
 	let {
@@ -25,9 +25,12 @@
 	} = $props();
 
 	const STRIP = 4;
+	/** Fewer images get more room each; phones show four in two rows. */
+	const STRIP_COLUMNS = ['', '', 'grid-cols-2', 'grid-cols-3', 'grid-cols-2 sm:grid-cols-4'];
 
 	/** Gone from the machine, or never readable. */
 	const broken = new SvelteSet<string>();
+	const loaded = new SvelteSet<string>();
 	const usable = $derived(images.filter((image) => !broken.has(image.id)));
 
 	// The next image replaces the shown one only once it has loaded, so it never blinks.
@@ -59,6 +62,9 @@
 	const moreAt = $derived(endsAtLatest ? 0 : STRIP - 1);
 	const more = $derived(usable.length - strip.length - (variant === 'latest' && shown ? 1 : 0));
 
+	/** A single image has the room to show whole, whatever its shape. */
+	const alone = $derived(variant === 'strip' && usable.length === 1);
+
 	let open = $state(false);
 	let viewedId = $state<string | null>(null);
 	const viewedAt = $derived(usable.findIndex((image) => image.id === viewedId));
@@ -78,29 +84,51 @@
 </script>
 
 {#snippet thumb(image: SubagentImage, hidden: number)}
+	{@const waiting = !loaded.has(image.id)}
 	<button
 		type="button"
 		class={cn(
-			'aspect-video min-w-0 overflow-hidden rounded-md border bg-muted text-xs font-medium text-foreground/80 tabular-nums transition hover:border-foreground/40 hover:text-foreground',
+			'relative block min-w-0 cursor-pointer overflow-hidden rounded-md border bg-muted transition-colors hover:border-foreground/40 dark:border-foreground/20 dark:hover:border-foreground/50',
 			focusRing,
-			variant === 'strip' &&
-				(usable.length === 1 ? 'w-64 max-w-full' : 'w-[calc(25%-0.3rem)] max-w-40')
+			// Most are screenshots: at their size from the start, so the chat doesn't jump.
+			(!alone || waiting) && 'aspect-video',
+			alone &&
+				(waiting
+					? 'h-auto w-156 max-w-full'
+					: 'grid min-h-24 w-fit max-w-full min-w-32 place-items-center')
 		)}
 		title={hidden > 0 ? `Show ${hidden} more images` : image.name}
 		aria-label={hidden > 0 ? `Show ${hidden} more images` : `Open ${image.name}`}
 		onclick={() => view(image)}
 	>
+		{#if waiting}
+			<span class="absolute inset-0 animate-pulse bg-foreground/5 motion-reduce:animate-none"
+			></span>
+		{/if}
+		<img
+			src={image.thumbUrl}
+			alt=""
+			loading="lazy"
+			decoding="async"
+			class={cn(
+				alone && !waiting ? 'max-h-64 max-w-full sm:max-h-88' : 'size-full',
+				!alone && (variant === 'strip' ? 'object-contain' : 'object-cover'),
+				waiting && 'opacity-0'
+			)}
+			onload={() => loaded.add(image.id)}
+			onerror={() => broken.add(image.id)}
+		/>
 		{#if hidden > 0}
-			+{hidden}
-		{:else}
-			<img
-				src={image.thumbUrl}
-				alt=""
-				loading="lazy"
-				decoding="async"
-				class="size-full object-cover"
-				onerror={() => broken.add(image.id)}
-			/>
+			<span
+				class="absolute inset-0 grid place-items-center bg-black/50 text-sm font-medium text-white tabular-nums transition-colors text-shadow-md hover:bg-black/40"
+				>+{hidden}{variant === 'strip' ? ' images' : ''}</span
+			>
+		{:else if variant === 'strip' && !waiting}
+			<!-- Which file it is, for steps that are folded away. -->
+			<span
+				class="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 to-transparent px-2 pt-7 pb-1.5 text-left text-xs text-white"
+				>{image.name}</span
+			>
 		{/if}
 	</button>
 {/snippet}
@@ -144,7 +172,7 @@
 			<div
 				class={variant === 'latest'
 					? 'grid shrink-0 grid-cols-4 content-start gap-1.5 @sm/details:w-[4.6rem] @sm/details:grid-cols-1'
-					: 'flex flex-wrap gap-1.5'}
+					: cn('grid gap-1.5', STRIP_COLUMNS[strip.length])}
 			>
 				{#each strip as image, i (image.id)}
 					{@render thumb(image, i === moreAt && more > 0 ? more + 1 : 0)}

@@ -1,5 +1,6 @@
 // What a coding task's subagent is doing, for the card in the task's chat: its
-// latest steps and the images it looked at, read from its own thread on T3.
+// latest steps and the images it looked at, read from its own thread on T3. Also
+// serves the images steps opened, the task's own included.
 
 import {
 	MAX_SUBAGENT_IMAGES,
@@ -25,7 +26,7 @@ const CALL_TIMEOUT_MS = 15_000;
 /** How many of the latest steps the card shows. */
 const RECENT_STEPS = 3;
 /** Twice the card's width, for sharp screens. */
-const THUMB_WIDTH = 720;
+const THUMB_WIDTH = 960;
 
 /** The image a turn item opened. T3 names it itself; older servers only have the tool's input. */
 function imagePath(item: Rec): string | null {
@@ -88,19 +89,20 @@ export async function readCodingSubagentActivity(
 }
 
 /**
- * The image one step of the subagent opened. Its path comes from T3's record of
- * that step, never from the request, so nothing else on the machine can be read.
+ * The image one step of the task opened, or with `call` one of that subagent's
+ * steps. Its path comes from T3's record of the step, never from the request, so
+ * nothing else on the machine can be read.
  */
-export async function readCodingSubagentImage(
+export async function readCodingStepImage(
 	db: Db,
 	userId: string,
 	conversationId: string,
-	call: string,
+	call: string | null,
 	step: string,
 	thumb: boolean
 ): Promise<CodingAsset> {
 	const path = await onTaskThread(db, userId, conversationId, async (conn, taskThreadId) => {
-		const { threadId } = await subagentItem(conn, taskThreadId, call);
+		const threadId = call ? (await subagentItem(conn, taskThreadId, call)).threadId : taskThreadId;
 		const result = await conn.call<{ item?: Rec | null }>(
 			'orchestration.getTurnItem',
 			{ threadId, itemId: step },

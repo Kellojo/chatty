@@ -5,6 +5,10 @@
 	import MessageTimeline from '$lib/components/app/MessageTimeline.svelte';
 	import QueuedMessages from '$lib/components/app/QueuedMessages.svelte';
 	import SubagentCard from '$lib/components/app/SubagentCard.svelte';
+	import {
+		setToolImageSource,
+		type ToolImageSource
+	} from '$lib/components/ai/tool-call-card/tool-output-context.js';
 	import { currentSubagents } from '$lib/subagent-overview.js';
 	import type { QueuedMessage, UIMessage } from '$lib/types.js';
 
@@ -12,16 +16,19 @@
 		messages,
 		streaming,
 		queued = [],
-		height = 800
+		height = 800,
+		imageSource = () => null
 	}: {
 		messages: UIMessage[];
 		streaming: boolean;
 		queued?: QueuedMessage[];
 		height?: number;
+		imageSource?: ToolImageSource;
 	} = $props();
 
 	let scrollEl = $state<HTMLElement | null>(null);
 
+	setToolImageSource((id) => imageSource(id));
 	setChatViewContext(() => ({
 		conversationId: 'chat-1',
 		codingEnvironments: [],
