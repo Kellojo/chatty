@@ -222,6 +222,7 @@ const STATES: Shot[] = [
 	{ name: 'main-loading-dark', parts: OWN_READS, loading: true },
 	{ name: 'main-hover-dark', parts: OWN_READS, hover: 'Open 00e' },
 	{ name: 'main-mixed-dark', parts: OWN_MIXED },
+	{ name: 'main-loading-phone-dark', parts: OWN_READS, loading: true, ...PHONE },
 	{ name: 'main-pair-light', parts: OWN_PAIR, light: true },
 	{ name: 'main-pair-phone-dark', parts: OWN_PAIR, ...PHONE },
 	{ name: 'main-viewer-dark', parts: OWN_READS, open: 'Open 00e' },
@@ -382,6 +383,10 @@ describe.skipIf(!SHOTS || FILES.length < 5)('Subagent image screenshots', () => 
 					(card ?? container).innerText.replace(/\s+/g, ' ')
 			);
 			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+			// The chat scrolls on its own, so the page's width alone doesn't show an overflow.
+			for (const el of container.querySelectorAll('.overflow-y-auto')) {
+				expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+			}
 			await browserPage.screenshot({ path: `${SHOTS}/${ROUND}-${shot.name}.png`, scale: 'css' });
 		});
 	}

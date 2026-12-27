@@ -26,7 +26,13 @@
 
 	const STRIP = 4;
 	/** Fewer images get more room each; phones show four in two rows. */
-	const STRIP_COLUMNS = ['', '', 'grid-cols-2', 'grid-cols-3', 'grid-cols-2 sm:grid-cols-4'];
+	const STRIP_COLUMNS = [
+		'',
+		'grid-cols-1',
+		'grid-cols-2',
+		'grid-cols-3',
+		'grid-cols-2 sm:grid-cols-4'
+	];
 
 	/** Gone from the machine, or never readable. */
 	const broken = new SvelteSet<string>();
