@@ -22,7 +22,7 @@ import {
 } from '$lib/coding-environments.js';
 import type { BoardContext } from '$lib/boards/context.js';
 import { autonomyFromRuntimeMode, CODING_RUNTIME_MODES } from '$lib/coding-task-details.js';
-import { codingCanvasLines, selectedBoardItems } from '../boards/prompt.js';
+import { selectedBoardItems } from '../boards/prompt.js';
 import { hasBoard } from '../boards/repo.js';
 import { createStreamReplayResponse } from '../chat/replay.js';
 import { decryptSecret } from '../crypto.js';
@@ -54,6 +54,7 @@ import {
 import { t3HttpGet, T3ClientError } from './client.js';
 import { modelSelection, parseStoredEffort } from './effort.js';
 import { ensureFollower, getFollower } from './follower.js';
+import { codingTurnContext } from './turn-context.js';
 import { withT3Connection } from './pool.js';
 import {
 	parseFavorites,
@@ -698,7 +699,12 @@ export async function launchCodingTask(
 		parts: [{ type: 'text', text: prompt }],
 		status: 'complete'
 	});
-	const text = `${prompt}\n\n${codingCanvasLines(created.conversation.id, [], false)}`;
+	const context = codingTurnContext({
+		conversationId: created.conversation.id,
+		first: true,
+		hasCanvas: false
+	});
+	const text = `${prompt}\n\n${context}`;
 	await sendCodingTurn(userId, created.coding, { id: messageId, text }, db);
 	return {
 		conversation: created.conversation,
@@ -715,7 +721,7 @@ export async function startCodingTurn(
 	coding: CodingConversationRow,
 	message: UIMessage,
 	db: Db = getDb(),
-	/** The canvas selection sent with the message (see codingCanvasLines). */
+	/** The canvas selection sent with the message (see codingTurnContext). */
 	extra: { board?: BoardContext } = {}
 ): Promise<Response> {
 	let files: CodingUpload[];
@@ -728,12 +734,13 @@ export async function startCodingTurn(
 	const typed =
 		extractText(message.parts).trim() || (files.length > 0 ? ATTACHMENTS_ONLY_TEXT : '');
 	if (!typed) throw new CodingTaskError(400, 'Message is empty');
-	const canvas = codingCanvasLines(
-		coding.conversation_id,
-		selectedBoardItems(db, coding.conversation_id, extra.board),
-		hasBoard(db, coding.conversation_id)
-	);
-	const text = `${typed}\n\n${canvas}`;
+	const context = codingTurnContext({
+		conversationId: coding.conversation_id,
+		first: !coding.thread_id,
+		hasCanvas: hasBoard(db, coding.conversation_id),
+		selected: selectedBoardItems(db, coding.conversation_id, extra.board)
+	});
+	const text = `${typed}\n\n${context}`;
 	await sendCodingTurn(userId, coding, { id: message.id, text, files }, db);
 	return createStreamReplayResponse(coding.conversation_id) ?? new Response(null, { status: 204 });
 }

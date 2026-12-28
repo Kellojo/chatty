@@ -19,17 +19,18 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import type { ApiKeyIdentity } from '../auth/apiKey.js';
 import { getDb } from '../db/index.js';
-import { recordMcpGatewayCall, resolveMcpAccess } from '../db/repo/mcp-gateway.js';
+import {
+	recordMcpGatewayCall,
+	resolveMcpAccess,
+	type ResolvedMcpAccess
+} from '../db/repo/mcp-gateway.js';
 import { createLogger } from '../logger.js';
 import { buildTools, type BuiltTools } from '../tools/registry.js';
+import { gatewayInstructions } from './gatewayInstructions.js';
 
 const log = createLogger('mcp-gateway');
 
 export const MCP_GATEWAY_SCOPE = 'mcp:use';
-
-const INSTRUCTIONS =
-	"Tools from Chatty, the user's self-hosted AI chat app. They act as the user who owns the " +
-	'API key: memory, past chats, skills, agents and the other servers they chose to share.';
 
 function isCallToolResult(value: unknown): value is CallToolResult {
 	return (
@@ -55,10 +56,14 @@ async function describe(name: string, tool: Tool): Promise<McpTool> {
 	};
 }
 
-function createGatewayServer(identity: ApiKeyIdentity, tools: () => Promise<BuiltTools>): Server {
+function createGatewayServer(
+	identity: ApiKeyIdentity,
+	instructions: string,
+	tools: () => Promise<BuiltTools>
+): Server {
 	const server = new Server(
 		{ name: 'chatty', version: '1.0.0' },
-		{ capabilities: { tools: {} }, instructions: INSTRUCTIONS }
+		{ capabilities: { tools: {} }, instructions }
 	);
 	server.setRequestHandler(ListToolsRequestSchema, async () => {
 		const built = await tools();
@@ -97,9 +102,11 @@ function createGatewayServer(identity: ApiKeyIdentity, tools: () => Promise<Buil
 }
 
 /** The tools a key may use: its servers, narrowed to the tools it was given. */
-async function buildKeyTools(identity: ApiKeyIdentity): Promise<BuiltTools> {
+async function buildKeyTools(
+	identity: ApiKeyIdentity,
+	access: ResolvedMcpAccess
+): Promise<BuiltTools> {
 	const db = getDb();
-	const access = resolveMcpAccess(db, identity.mcpAccess, identity.userId);
 	const built = await buildTools({
 		userId: identity.userId,
 		// Never admin: an approved third-party client must not edit shared memory or global settings.
@@ -137,10 +144,13 @@ export async function handleMcpGatewayRequest(
 	request: Request,
 	identity: ApiKeyIdentity
 ): Promise<Response> {
+	const db = getDb();
+	const access = resolveMcpAccess(db, identity.mcpAccess, identity.userId);
+	const instructions = await gatewayInstructions(db, identity.userId, access);
 	// Tools are only built when a request needs them (not for initialize or notifications).
 	const state: { built: Promise<BuiltTools> | null } = { built: null };
-	const tools = () => (state.built ??= buildKeyTools(identity));
-	const server = createGatewayServer(identity, tools);
+	const tools = () => (state.built ??= buildKeyTools(identity, access));
+	const server = createGatewayServer(identity, instructions, tools);
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		// Plain JSON answers: the response is complete once handleRequest resolves,

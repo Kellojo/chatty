@@ -81,6 +81,10 @@ describe('MCP gateway', () => {
 		});
 		const client = await connect(rawKey);
 		try {
+			// This key has none of the tools the instructions talk about.
+			expect(client.getInstructions()).toContain('use the Chatty one');
+			expect(client.getInstructions()).not.toContain('load_skill');
+
 			const { tools } = await client.listTools();
 			expect(tools.map((t) => t.name).sort()).toEqual(['calculate', 'statistics']);
 			expect(tools.find((t) => t.name === 'calculate')?.inputSchema.properties).toHaveProperty(

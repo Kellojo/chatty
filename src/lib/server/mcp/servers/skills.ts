@@ -5,7 +5,12 @@ import { z } from 'zod';
 import { getDb } from '../../db/index.js';
 import { recordSkillInvocation } from '../../db/repo/skill-invocations.js';
 import { publishServerEvent } from '../../events/bus.js';
-import { readSkill, resolveSkill, invalidateSkillCache } from '../../skills/scanner.js';
+import {
+	invalidateSkillCache,
+	listAllSkills,
+	readSkill,
+	resolveSkill
+} from '../../skills/scanner.js';
 import { findSkillFile, resolveSkillDir, resolveSkillReference } from '../../skills/paths.js';
 import { copySkillReferences, deleteSkill, writeSkill } from '../../skills/store.js';
 import type { CallerContext } from '../types.js';
@@ -26,7 +31,10 @@ export function createSkillsServer(ctx: CallerContext): McpServer {
 		},
 		async ({ name }) => {
 			const skill = await resolveSkill(ctx.userId, name);
-			if (!skill) return err(`skill not found: ${name}`);
+			if (!skill) {
+				const names = (await listAllSkills(ctx.userId)).filter((s) => s.enabled).map((s) => s.name);
+				return err(`skill not found: ${name}. Available: ${names.join(', ') || 'none'}`);
+			}
 			if (!skill.enabled) return err(`skill is disabled: ${name}`);
 			recordSkillInvocation(getDb(), {
 				skillName: skill.name,
