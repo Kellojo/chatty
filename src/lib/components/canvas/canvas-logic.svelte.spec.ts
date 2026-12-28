@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BoardItem, BoardSnapshot } from '$lib/boards/items.js';
 import type { BoardOp } from '$lib/boards/ops.js';
 import { BoardStore, type CommitResult } from './board-store.svelte.js';
+import { blockEdgeSwipe } from './edge-swipe.js';
 import { resizeRect, snapMove } from './canvas-geometry.js';
 import { History, invertOps, redoOps } from './history.svelte.js';
 import { Viewport } from './viewport.svelte.js';
@@ -226,7 +227,44 @@ describe('history inverse ops', () => {
 	});
 });
 
+describe('blockEdgeSwipe', () => {
+	it('cancels touches at the screen edges, except on controls', () => {
+		const root = document.createElement('div');
+		const button = document.createElement('button');
+		root.append(button);
+		document.body.append(root);
+		const off = blockEdgeSwipe(root);
+		const blocked = (target: Element, clientX: number) => {
+			const touch = new Touch({ identifier: 1, target, clientX, clientY: 100 });
+			return !target.dispatchEvent(
+				new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [touch] })
+			);
+		};
+		expect(blocked(root, 5)).toBe(true);
+		expect(blocked(root, window.innerWidth - 5)).toBe(true);
+		expect(blocked(root, window.innerWidth / 2)).toBe(false);
+		expect(blocked(button, 5)).toBe(false);
+		off();
+		expect(blocked(root, 5)).toBe(false);
+		root.remove();
+	});
+});
+
 describe('board store events', () => {
+	it('catches up on missed changes, and stays quiet when it cannot', async () => {
+		const onError = vi.fn();
+		const fetcher = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify(snap([item('a'), item('b')], 4))))
+			.mockRejectedValueOnce(new Error('offline'));
+		const store = new BoardStore(snap([item('a')], 1), { fetch: fetcher, onError });
+		await store.catchUp();
+		expect(store.list.map((i) => i.id)).toEqual(['a', 'b']);
+		await store.catchUp();
+		expect(store.version).toBe(4);
+		expect(onError).not.toHaveBeenCalled();
+	});
+
 	const event = (
 		version: number,
 		items: BoardItem[],

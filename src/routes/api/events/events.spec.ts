@@ -34,13 +34,13 @@ describe('GET /api/events', () => {
 		expect(res.status).toBe(401);
 	});
 
-	it('returns an event stream and a connected comment', async () => {
+	it('returns an event stream that starts with a ping', async () => {
 		const res = call({ user: { id: 'u1' } });
 		expect(res.status).toBe(200);
 		expect(res.headers.get('content-type')).toBe('text/event-stream');
 		expect(res.headers.get('cache-control')).toBe('no-cache');
 		const reader = res.body!.getReader();
-		expect(await readChunk(reader)).toBe(': connected\n\n');
+		expect(await readChunk(reader)).toBe('event: ping\ndata: 1\n\n');
 		await reader.cancel();
 	});
 

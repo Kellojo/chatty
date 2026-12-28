@@ -274,13 +274,22 @@
 		const offEvent = onServerEvent((e) => {
 			if (e.type === 'board.updated' && e.boardId === store.boardId) store.applyEvent(e);
 		});
-		const offResync = onServerEventResync(() => void store.refetch());
+		const catchUp = () => {
+			if (document.visibilityState === 'visible') void store.catchUp();
+		};
+		const offResync = onServerEventResync(catchUp);
+		// Phones can drop events while the app is in the background, without a reconnect.
+		document.addEventListener('visibilitychange', catchUp);
+		// The page's snapshot may be older than the board: it was loaded with the chat, and the AI
+		// may have worked on the board since.
+		catchUp();
 
 		const el = root!;
 		el.addEventListener('wheel', onwheel, { passive: false });
 		return () => {
 			offEvent();
 			offResync();
+			document.removeEventListener('visibilitychange', catchUp);
 			el.removeEventListener('wheel', onwheel);
 			session.deselect = () => {};
 			session.showTurn = () => {};

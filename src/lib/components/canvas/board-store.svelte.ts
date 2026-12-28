@@ -114,7 +114,22 @@ export class BoardStore {
 		return 'applied';
 	}
 
-	/** Loads the board again (after a resync, a gap or a failed save). */
+	/**
+	 * Picks up changes whose events this tab missed. Silent: nothing the user did depends on it,
+	 * and the next event or catch-up tries again.
+	 */
+	async catchUp(): Promise<void> {
+		try {
+			const res = await this.fetcher(`/api/boards/${this.boardId}`);
+			if (!res.ok) return;
+			const snapshot = (await res.json()) as BoardSnapshot;
+			if (snapshot.version > this.version) this.load(snapshot);
+		} catch {
+			// Offline.
+		}
+	}
+
+	/** Loads the board again (after a gap or a failed save). */
 	async refetch(): Promise<void> {
 		if (this.refetchTimer) {
 			clearTimeout(this.refetchTimer);

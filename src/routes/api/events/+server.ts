@@ -5,6 +5,8 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = ({ locals, request }) => {
 	const user = requireUser(locals);
 	const isAdmin = (user as { role?: string }).role === 'admin';
+	// A named event, not a comment: the client can see it and notice when a stream went silent.
+	const PING = 'event: ping\ndata: 1\n\n';
 	const encoder = new TextEncoder();
 	let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
 	let unsubscribe: (() => void) | null = null;
@@ -47,9 +49,9 @@ export const GET: RequestHandler = ({ locals, request }) => {
 					send(`data: ${JSON.stringify(event)}\n\n`);
 				});
 			}
-			heartbeat = setInterval(() => send(': ping\n\n'), 25_000);
+			heartbeat = setInterval(() => send(PING), 25_000);
 			request.signal.addEventListener('abort', cleanup);
-			send(': connected\n\n');
+			send(PING);
 		},
 		cancel() {
 			cleanup();

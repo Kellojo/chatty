@@ -92,6 +92,7 @@
 	import { localVoiceCount } from '$lib/state/local-voices.svelte.js';
 	import VoiceBar from './VoiceBar.svelte';
 	import VoiceModeButton from './VoiceModeButton.svelte';
+	import { blockEdgeSwipe } from '$lib/components/canvas/edge-swipe.js';
 	import CanvasDrawer from '$lib/components/canvas/CanvasDrawer.svelte';
 	import CanvasChips from '$lib/components/canvas/CanvasChips.svelte';
 	import CanvasReplyCard from '$lib/components/canvas/CanvasReplyCard.svelte';
@@ -1868,6 +1869,8 @@
 	class="relative flex h-full min-h-0 flex-1 flex-col"
 	role="region"
 	aria-label="Chat"
+	data-no-swipe={canvas ? '' : undefined}
+	{@attach canvas && blockEdgeSwipe}
 	ondragenter={fileDrop.ondragenter}
 	ondragover={fileDrop.ondragover}
 	ondragleave={fileDrop.ondragleave}
