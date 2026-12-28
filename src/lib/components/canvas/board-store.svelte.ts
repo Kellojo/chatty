@@ -305,6 +305,7 @@ export class BoardStore {
 				if (op.rotation !== undefined) it.rotation = op.rotation;
 				if (op.parentId !== undefined) it.parentId = op.parentId;
 				if (op.props) it.props = { ...it.props, ...op.props };
+				if (op.z !== undefined) it.z = op.z;
 				if (op.order === 'front') it.z = Math.max(0, ...this.list.map((i) => i.z)) + 1;
 				if (op.order === 'back') it.z = Math.min(0, ...this.list.map((i) => i.z)) - 1;
 				it.aiTurnId = null;

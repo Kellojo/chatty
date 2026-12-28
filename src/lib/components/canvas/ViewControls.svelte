@@ -1,11 +1,13 @@
 <script lang="ts">
-	// The top-right island: undo/redo, zoom level (with a zoom menu) and zoom to fit.
+	// The top-right island: undo/redo, zoom level (with a menu: zoom, image export) and zoom to fit.
 	// View only boards keep just the zoom controls.
+	import ImageDownIcon from '@lucide/svelte/icons/image-down';
 	import Redo2Icon from '@lucide/svelte/icons/redo-2';
 	import ScanIcon from '@lucide/svelte/icons/scan';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+	import { MOD as mod } from './keyboard.js';
 
 	let {
 		zoom,
@@ -15,7 +17,8 @@
 		onundo,
 		onredo,
 		onzoom,
-		onfit
+		onfit,
+		onexport
 	}: {
 		zoom: number;
 		readOnly: boolean;
@@ -25,10 +28,10 @@
 		onredo: () => void;
 		onzoom: (z: number) => void;
 		onfit: () => void;
+		/** Null: nothing on the board to export. */
+		onexport: (() => void) | null;
 	} = $props();
 
-	const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-	const mod = isMac ? '⌘' : 'Ctrl+';
 	const btn =
 		'inline-flex size-[34px] items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-10';
 </script>
@@ -68,7 +71,7 @@
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="inline-flex h-[34px] min-w-[52px] items-center justify-center rounded-lg px-1.5 text-[12.5px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent"
-			aria-label="Zoom {Math.round(zoom * 100)}%. Zoom options"
+			aria-label="Zoom {Math.round(zoom * 100)}%. View options"
 		>
 			{Math.round(zoom * 100)}%
 		</DropdownMenu.Trigger>
@@ -92,6 +95,11 @@
 					{#if z === 1}<DropdownMenu.Shortcut>{mod}0</DropdownMenu.Shortcut>{/if}
 				</DropdownMenu.Item>
 			{/each}
+			<DropdownMenu.Separator />
+			<DropdownMenu.Item disabled={!onexport} onSelect={() => onexport?.()}>
+				<ImageDownIcon />
+				Export as image
+			</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
 	<Tooltip.Root>

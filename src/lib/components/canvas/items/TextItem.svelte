@@ -31,7 +31,7 @@
 		oncommit={(value, el) => {
 			const needed = Math.ceil(el.scrollHeight);
 			const h = needed > item.h ? needed : undefined;
-			if (value !== text || h) oncommit({ text: value }, h);
+			oncommit({ text: value }, h);
 		}}
 	/>
 </div>

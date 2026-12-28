@@ -1,10 +1,11 @@
 <script lang="ts">
 	// The board editor: wires the store, camera, selection and history to pointer, keyboard,
-	// paste and drop input, renders the items and the islands, and keeps the CanvasSession
+	// clipboard, drop and right-click input, renders the items and the islands, and keeps the CanvasSession
 	// (composer chips, visible area, "Show changes") in sync. On phones the board is view only:
 	// it pans and zooms, nothing can be selected or changed.
 	import { onMount, tick, untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
 	import {
 		boundsOf,
@@ -16,14 +17,33 @@
 	import { itemLabel, type BoardItem, type BoardSnapshot } from '$lib/boards/items.js';
 	import type { AddOp, UpdateOp } from '$lib/boards/ops.js';
 	import { onServerEvent, onServerEventResync } from '$lib/state/events.svelte.js';
+	import {
+		copyOps,
+		lastCopied,
+		pageHtml,
+		pageUrl,
+		readItems,
+		withContents,
+		writeItems,
+		type CopiedItems
+	} from './board-clipboard.js';
 	import { BoardStore } from './board-store.svelte.js';
 	import BoardItemView from './BoardItemView.svelte';
+	import BoardMenu, { type BoardMenuAction, type BoardMenuTarget } from './BoardMenu.svelte';
 	import { arrowFromPoints, frameAt, readingOrder, stackingRanks } from './canvas-geometry.js';
 	import type { CanvasSession } from './canvas-session.svelte.js';
 	import ContextToolbar from './ContextToolbar.svelte';
-	import { imageSize, newItemId, placeItemOp, textNoteOp, uploadAttachment } from './create.js';
+	import {
+		imageSize,
+		imageSrc,
+		newItemId,
+		placeItemOp,
+		textNoteOp,
+		uploadAttachment
+	} from './create.js';
+	import { copyImage, originalImage, renderImage, saveFile } from './export-image.js';
 	import { History } from './history.svelte.js';
-	import { commandFor, isTypingTarget, type CanvasCommand, type Tool } from './keyboard.js';
+	import { commandFor, isTypingTarget, MOD, type CanvasCommand, type Tool } from './keyboard.js';
 	import Minimap from './Minimap.svelte';
 	import { Selection } from './selection.svelte.js';
 	import SelectionOverlay from './SelectionOverlay.svelte';
@@ -81,6 +101,9 @@
 	let editingId = $state<string | null>(null);
 	let interactId = $state<string | null>(null);
 	let hoverHtml = $state<string | null>(null);
+	let menuOpen = $state(false);
+	/** What the menu was last opened for; kept while it closes, as some actions run after that. */
+	let menu = $state.raw<BoardMenuTarget | null>(null);
 	/** The item that holds the board's place in the Tab order. */
 	let focusId = $state<string | null>(null);
 	let animating = $state(false);
@@ -397,25 +420,17 @@
 		if (files.length) void addImages(files, usableCenter(), true);
 	}
 
-	async function htmlOf(item: BoardItem): Promise<string | null> {
-		try {
-			const res = await fetch(
-				`/api/boards/${store.boardId}/items/${encodeURIComponent(item.id)}/html?v=${item.html?.n ?? 1}`
-			);
-			return res.ok ? await res.text() : null;
-		} catch {
-			return null;
-		}
-	}
-
 	// ---- editing ----
 
 	function commitText(id: string, props: Record<string, unknown>, h?: number) {
 		editingId = null;
-		if (!store.items[id]) return;
-		const op: UpdateOp = { op: 'update', id, props };
-		if (h) op.h = h;
-		void history.run([op]);
+		const item = store.items[id];
+		if (!item) return;
+		if (h || Object.keys(props).some((k) => props[k] !== item.props[k])) {
+			const op: UpdateOp = { op: 'update', id, props };
+			if (h) op.h = h;
+			void history.run([op]);
+		}
 		// Finished with the keyboard (Esc / Enter): keep focus on the item.
 		void tick().then(() => {
 			if (document.activeElement === document.body) itemElement(id)?.focus({ preventScroll: true });
@@ -438,10 +453,144 @@
 			});
 	}
 
+	const failed = (what: string) => (e: unknown) =>
+		void toast.error(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+
+	function duplicate() {
+		selection.duplicate(conversationId).catch(failed("Couldn't duplicate"));
+	}
+
+	function zoomToItems(items: readonly BoardItem[]) {
+		const b = contentBounds(items);
+		if (b) animateCamera(() => viewport.zoomTo(b, { insets }));
+	}
+
+	// ---- right-click menu ----
+
+	const menuItems = $derived((menu?.ids ?? []).map((id) => store.items[id]).filter(Boolean));
+
+	function openMenu(anchor: BoardMenuTarget['anchor'], p: { x: number; y: number }, ids: string[]) {
+		// Ctrl+click on a Mac also started a drag, and a long press a pan.
+		selection.cancel();
+		panning = null;
+		arrowDraft = null;
+		menu = { anchor, at: viewport.toWorld(p.x, p.y), ids };
+		menuOpen = true;
+	}
+
+	function oncontextmenu(e: MouseEvent) {
+		const target = targetOf(e);
+		// Islands, and text being edited, keep the browser's own menu.
+		if (target.closest('[data-canvas-ignore]') || isTypingTarget(target)) return;
+		e.preventDefault();
+		const el = target.closest<HTMLElement>('[data-item-id]');
+		const id = el?.dataset.itemId;
+		if (!readOnly) {
+			if (!id) selection.clear();
+			else if (!selection.has(id)) selection.set([id]);
+		}
+		const ids = readOnly ? (id ? [id] : []) : selection.items.map((i) => i.id);
+		const { clientX: x, clientY: y } = e;
+		// A keyboard-opened menu may have no cursor position: fall back to the item.
+		const keyboard = el && x === 0 && y === 0;
+		openMenu(
+			keyboard ? el : { getBoundingClientRect: () => DOMRect.fromRect({ x, y }) },
+			local(e),
+			ids
+		);
+	}
+
+	/** Menus only close on a left click outside; a right-click elsewhere closes this one too. */
+	function onwindowcontextmenu(e: MouseEvent) {
+		const t = e.target;
+		if (!menuOpen || !(t instanceof Element) || root?.contains(t)) return;
+		e.preventDefault();
+		if (!t.closest('[data-slot^="dropdown-menu"]')) menuOpen = false;
+	}
+
+	function onmenuaction(action: BoardMenuAction) {
+		if (!menu) return;
+		const items = menuItems;
+		const [item] = items;
+		switch (action.kind) {
+			case 'add':
+				return createAt(action.type, menu.at);
+			case 'edit':
+				return item && enter(item);
+			case 'openTab': {
+				const url =
+					item?.type === 'html'
+						? pageUrl(store.boardId, item)
+						: item && imageSrc(conversationId, item.props);
+				if (url) window.open(url, '_blank', 'noopener');
+				return;
+			}
+			case 'downloadHtml':
+				if (item)
+					pageHtml(store.boardId, item)
+						.then((html) => saveFile(new Blob([html], { type: 'text/html' }), itemLabel(item)))
+						.catch(failed("Couldn't download the page"));
+				return;
+			case 'cut':
+			case 'copy':
+				// Raises the copy/cut event handled below, which can write the board's own format.
+				menuCopy = true;
+				document.execCommand(action.kind);
+				menuCopy = false;
+				return;
+			case 'paste':
+				return void pasteFromMenu(menu.at);
+			case 'duplicate':
+				return duplicate();
+			case 'align':
+				return selection.align(action.to);
+			case 'order':
+				return selection.order(action.to);
+			case 'frame':
+				editingId = selection.wrapInFrame();
+				return;
+			case 'exportImage':
+				return void exportImage(items);
+			case 'copyImage':
+				return void exportImage(items, true);
+			case 'selectAll':
+				return selection.selectAll();
+			case 'zoomFit':
+				return fit();
+			case 'zoomSelection':
+				return zoomToItems(items);
+			case 'delete':
+				return deleteSelection();
+		}
+	}
+
+	/** Saves (or copies) a picture of the items, or of the whole board when there are none. */
+	async function exportImage(items: readonly BoardItem[], copy = false) {
+		const single = items.length === 1 ? items[0] : null;
+		const theme = mode.current === 'dark' ? 'dark' : 'light';
+		const toastId = toast.loading(copy ? 'Copying as image…' : 'Exporting image…');
+		try {
+			const image =
+				single?.type === 'image'
+					? originalImage(conversationId, single)
+					: renderImage(store.boardId, theme, items.length ? items.map((i) => i.id) : undefined);
+			if (copy) await copyImage(image);
+			else saveFile(await image, single ? itemLabel(single) : 'Canvas');
+			toast.success(copy ? 'Image copied' : 'Image exported', { id: toastId });
+		} catch (e) {
+			const what = copy ? "Couldn't copy the image" : "Couldn't export the image";
+			toast.error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { id: toastId });
+		}
+	}
+
 	// ---- pointer input ----
 
 	const itemElement = (id: string) =>
 		root?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`) ?? null;
+
+	/** What a mouse event is on: once a press captured the pointer, events only name the board. */
+	const targetOf = (e: MouseEvent): Element =>
+		(e.target === root && document.elementFromPoint(e.clientX, e.clientY)) || (e.target as Element);
 
 	function local(e: { clientX: number; clientY: number }) {
 		const r = root!.getBoundingClientRect();
@@ -471,6 +620,8 @@
 			if (id === editingId && target.closest('[contenteditable]')) return;
 			(document.activeElement as HTMLElement | null)?.blur?.();
 		}
+
+		if (e.button === 2) return; // Opens the menu.
 
 		const handleEl = target.closest<HTMLElement>('[data-handle-item]');
 		const panMode =
@@ -552,7 +703,7 @@
 
 	function ondblclick(e: MouseEvent) {
 		if (readOnly) return;
-		const target = e.target as Element;
+		const target = targetOf(e);
 		if (target.closest('[data-canvas-ignore]') || tool !== 'select') return;
 		const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
 		const it = id ? store.items[id] : undefined;
@@ -574,6 +725,7 @@
 	function onwheel(e: WheelEvent) {
 		if ((e.target as Element).closest('[data-canvas-ignore]')) return;
 		e.preventDefault();
+		menuOpen = false; // It would stay behind while the board moves.
 		const p = local(e);
 		if (e.ctrlKey || e.metaKey) {
 			viewport.zoomAt(p.x, p.y, wheelZoomFactor(e));
@@ -632,7 +784,7 @@
 				return;
 			case 'duplicate':
 				e.preventDefault();
-				void selection.duplicate(htmlOf);
+				duplicate();
 				return;
 			case 'delete':
 				if (selection.items.length === 0) return;
@@ -673,6 +825,16 @@
 				e.preventDefault();
 				fit();
 				return;
+			case 'zoomSelection':
+				if (selection.items.length === 0) return;
+				e.preventDefault();
+				zoomToItems(selection.items);
+				return;
+			case 'order':
+				if (selection.items.length === 0) return;
+				e.preventDefault();
+				selection.order(cmd.to);
+				return;
 		}
 	}
 
@@ -704,7 +866,80 @@
 		if (!inView) animateCamera(() => viewport.centerOn(it.x + it.w / 2, it.y + it.h / 2, insets));
 	}
 
-	// ---- paste & drop ----
+	// ---- copy, paste & drop ----
+
+	/** Set while the menu raises a copy/cut event itself (focus is in the menu then). */
+	let menuCopy = false;
+
+	/** Copy or cut (on the window: with nothing focused the event goes to <body>). */
+	function oncopy(e: ClipboardEvent) {
+		if (readOnly || !e.clipboardData || selection.items.length === 0) return;
+		if (!menuCopy) {
+			const t = e.target;
+			const ours = t === document.body || (t instanceof Node && !!root?.contains(t));
+			// Text selected on the page is what the user means to copy.
+			if (!ours || isTypingTarget(t) || !(getSelection()?.isCollapsed ?? true)) return;
+		}
+		e.preventDefault();
+		// Frames are copied, and cut, with their contents.
+		const items = withContents(selection.items, store.list);
+		writeItems(e.clipboardData, {
+			boardId: store.boardId,
+			conversationId,
+			items: items.map((i) => $state.snapshot(i) as BoardItem)
+		});
+		if (e.type !== 'cut') return;
+		selection.set(items.map((i) => i.id));
+		deleteSelection();
+	}
+
+	/** Adds copied items centred on `at`. */
+	async function pasteItems(copied: CopiedItems, at: { x: number; y: number }) {
+		const b = boundsOf(copied.items)!;
+		try {
+			const { ops, ids } = await copyOps(copied, {
+				conversationId,
+				dx: at.x - b.x - b.w / 2,
+				dy: at.y - b.y - b.h / 2,
+				parentOf: (it, x, y) => frameAt({ x, y, w: it.w, h: it.h }, frames())
+			});
+			if (await history.run(ops)) selection.set(ids.values());
+		} catch (e) {
+			failed("Couldn't paste")(e);
+		}
+	}
+
+	function pasteText(text: string, at: { x: number; y: number }) {
+		const op = textNoteOp(text, at, noteCount());
+		op.parentId = frameAt({ x: op.x, y: op.y, w: op.w!, h: op.h! }, frames());
+		void history.run([op]);
+		selection.set([op.id!]);
+	}
+
+	/** The menu's Paste: there is no paste event, so it reads the clipboard (the browser may ask). */
+	async function pasteFromMenu(at: { x: number; y: number }) {
+		const images: File[] = [];
+		let text = '';
+		try {
+			for (const item of await navigator.clipboard.read()) {
+				const type = item.types.find((t) => t.startsWith('image/'));
+				if (type) images.push(new File([await item.getType(type)], '', { type }));
+				else if (item.types.includes('text/plain'))
+					text += await (await item.getType('text/plain')).text();
+			}
+		} catch {
+			// Not allowed, or not a secure context: this tab's own copies still work.
+			const copied = lastCopied();
+			if (copied) void pasteItems(copied, at);
+			else toast(`Can't read the clipboard here. Press ${MOD}V to paste.`);
+			return;
+		}
+		const copied = lastCopied(text);
+		if (images.length) void addImages(images, at);
+		else if (copied) void pasteItems(copied, at);
+		else if (text.trim()) pasteText(text, at);
+		else toast('Nothing to paste');
+	}
 
 	function placeAt(): { x: number; y: number } {
 		if (lastPointer && lastPointer.x > insets.left && lastPointer.y > insets.top)
@@ -715,6 +950,13 @@
 	// View only: pasted and dropped files are left to ChatView, which attaches them to the message.
 	function onpaste(e: ClipboardEvent) {
 		if (readOnly || isTypingTarget(e.target)) return;
+		const copied = readItems(e.clipboardData);
+		if (copied) {
+			e.preventDefault();
+			e.stopPropagation();
+			void pasteItems(copied, placeAt());
+			return;
+		}
 		const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
 		const text = e.clipboardData?.getData('text/plain') ?? '';
 		if (files.length === 0 && !text.trim()) return;
@@ -725,10 +967,7 @@
 			void addImages(files, at);
 			return;
 		}
-		const op = textNoteOp(text, at, noteCount());
-		op.parentId = frameAt({ x: op.x, y: op.y, w: op.w!, h: op.h! }, frames());
-		void history.run([op]);
-		selection.set([op.id!]);
+		pasteText(text, at);
 	}
 
 	/** Paste with nothing focused (the target is <body>, which ChatView doesn't see). */
@@ -760,6 +999,9 @@
 	{onkeydown}
 	{onkeyup}
 	onpaste={onwindowpaste}
+	{oncopy}
+	oncut={oncopy}
+	oncontextmenu={onwindowcontextmenu}
 	onblur={() => {
 		spaceDown = false;
 	}}
@@ -782,6 +1024,7 @@
 	{onpointerup}
 	{onpointercancel}
 	{ondblclick}
+	{oncontextmenu}
 	{onpaste}
 	{ondragover}
 	{ondrop}
@@ -837,6 +1080,10 @@
 			oncolor={(c) => setColor(contextItem.id, c)}
 			oninteract={(on) => (interactId = on ? contextItem.id : null)}
 			onversion={(n) => selectVersion(contextItem.id, n)}
+			onmenu={(button) => {
+				const r = button.getBoundingClientRect();
+				openMenu(button, local({ clientX: r.x, clientY: r.y }), [contextItem.id]);
+			}}
 			ondelete={deleteSelection}
 		/>
 	{/if}
@@ -855,6 +1102,7 @@
 			onredo={() => void history.redo()}
 			onzoom={zoomTo}
 			onfit={() => fit()}
+			onexport={store.list.length ? () => void exportImage([]) : null}
 		/>
 	</div>
 
@@ -867,6 +1115,15 @@
 			style={viewport.width >= 1140 ? undefined : `bottom: ${session.bottomChrome + 12}px`}
 		/>
 	{/if}
+
+	<BoardMenu
+		bind:open={menuOpen}
+		anchor={menu?.anchor ?? null}
+		items={menuItems}
+		boardEmpty={store.list.length === 0}
+		{readOnly}
+		onaction={onmenuaction}
+	/>
 
 	<input
 		bind:this={fileInput}

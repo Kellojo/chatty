@@ -178,7 +178,7 @@ export function applyOps(
 			const size = ITEM_SIZES[type];
 			const x = op.x ?? row.x;
 			const y = op.y ?? row.y;
-			let z = row.z;
+			let z = op.z ?? row.z;
 			if (op.order) {
 				const { lo, hi } = zBounds();
 				z = op.order === 'front' ? (hi ?? 0) + 1 : (lo ?? 0) - 1;

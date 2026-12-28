@@ -48,7 +48,9 @@ export const updateOpSchema = z.object({
 	/** Merged into the existing props (then validated as a whole). */
 	props: z.record(z.string(), z.unknown()).optional(),
 	/** "front" puts the item on top, "back" below everything. */
-	order: z.enum(['front', 'back']).optional()
+	order: z.enum(['front', 'back']).optional(),
+	/** The exact stacking position: undoes an `order`. */
+	z: z.number().int().optional()
 });
 
 export const setHtmlOpSchema = z.object({

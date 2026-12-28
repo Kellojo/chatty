@@ -30,7 +30,7 @@
 			// Grow the note to fit its text (never shrink what the user sized).
 			const needed = Math.ceil(el.scrollHeight + 14 + 24);
 			const h = needed > item.h ? needed : undefined;
-			if (value !== text || h) oncommit({ text: value }, h);
+			oncommit({ text: value }, h);
 		}}
 	/>
 </div>

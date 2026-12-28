@@ -1,6 +1,10 @@
 // Canvas keyboard shortcuts: which key does what, and when the canvas must keep its hands off
 // (typing in an input, a contenteditable, the composer, or a menu/dialog).
 
+/** The command key as menus and tooltips show it. */
+export const MOD =
+	typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+
 export type Tool = 'select' | 'hand' | 'note' | 'text' | 'frame' | 'arrow' | 'image' | 'html';
 
 export const TOOL_KEYS: Record<string, Tool> = {
@@ -33,12 +37,17 @@ export type CanvasCommand =
 	| { kind: 'zoomIn' }
 	| { kind: 'zoomOut' }
 	| { kind: 'zoomReset' }
-	| { kind: 'zoomFit' };
+	| { kind: 'zoomFit' }
+	| { kind: 'zoomSelection' }
+	| { kind: 'order'; to: 'front' | 'back' };
 
 /** Maps a keydown to a canvas command (null: not ours). Call only for non-typing targets. */
 export function commandFor(e: KeyboardEvent): CanvasCommand | null {
 	const mod = e.metaKey || e.ctrlKey;
 	const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+	// Before the modifiers: many layouts type brackets with AltGr (Ctrl+Alt) or Option.
+	if ((key === ']' || key === '[') && !e.metaKey && (!e.ctrlKey || e.altKey))
+		return { kind: 'order', to: key === ']' ? 'front' : 'back' };
 	if (mod && !e.altKey) {
 		if (key === 'z') return e.shiftKey ? { kind: 'redo' } : { kind: 'undo' };
 		if (key === 'y') return { kind: 'redo' };
@@ -71,6 +80,8 @@ export function commandFor(e: KeyboardEvent): CanvasCommand | null {
 			return { kind: 'zoomFit' };
 	}
 	if (e.shiftKey && key === '1') return { kind: 'zoomFit' };
+	// Shift+2 types a different character on every layout.
+	if (e.shiftKey && e.code === 'Digit2') return { kind: 'zoomSelection' };
 	if (!e.shiftKey && TOOL_KEYS[key]) return { kind: 'tool', tool: TOOL_KEYS[key] };
 	return null;
 }

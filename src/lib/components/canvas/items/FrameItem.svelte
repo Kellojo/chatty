@@ -27,9 +27,7 @@
 			multiline={false}
 			placeholder="Frame"
 			class="min-w-8 truncate"
-			oncommit={(value) => {
-				if (value !== title) oncommit({ title: value || 'Frame' });
-			}}
+			oncommit={(value) => oncommit({ title: value || 'Frame' })}
 		/>
 	</div>
 </div>

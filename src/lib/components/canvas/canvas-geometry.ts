@@ -2,7 +2,7 @@
 // reading order. Pure (no DOM, no state) so it is unit-testable; shared board geometry lives in
 // $lib/boards/geometry.ts.
 import type { BoardItem } from '$lib/boards/items.js';
-import { contains, type Rect } from '$lib/boards/geometry.js';
+import { boundsOf, contains, type Rect } from '$lib/boards/geometry.js';
 
 export type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -98,6 +98,48 @@ export function frameAt(r: Rect, frames: readonly BoardItem[]): string | null {
 		if (cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h) return f.id;
 	}
 	return null;
+}
+
+export type Alignment =
+	'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom' | 'spaceX' | 'spaceY';
+
+/**
+ * Lines rects up along an edge or the centre of their bounds, or (space*) evens out the gaps
+ * between the outermost two. Returns the new top left of each, in the given order.
+ */
+export function alignRects(rects: readonly Rect[], to: Alignment): Array<{ x: number; y: number }> {
+	const b = boundsOf(rects);
+	if (!b) return [];
+	if (to === 'spaceX' || to === 'spaceY') {
+		const [pos, size] = to === 'spaceX' ? (['x', 'w'] as const) : (['y', 'h'] as const);
+		const out = rects.map((r) => ({ x: r.x, y: r.y }));
+		const order = rects
+			.map((_, i) => i)
+			.sort((i, j) => rects[i][pos] + rects[i][size] / 2 - (rects[j][pos] + rects[j][size] / 2));
+		const gap = (b[size] - rects.reduce((sum, r) => sum + r[size], 0)) / (rects.length - 1);
+		let at = b[pos];
+		for (const i of order) {
+			out[i][pos] = Math.round(at);
+			at += rects[i][size] + gap;
+		}
+		return out;
+	}
+	return rects.map((r) => {
+		switch (to) {
+			case 'left':
+				return { x: b.x, y: r.y };
+			case 'centerX':
+				return { x: Math.round(b.x + (b.w - r.w) / 2), y: r.y };
+			case 'right':
+				return { x: b.x + b.w - r.w, y: r.y };
+			case 'top':
+				return { x: r.x, y: b.y };
+			case 'centerY':
+				return { x: r.x, y: Math.round(b.y + (b.h - r.h) / 2) };
+			case 'bottom':
+				return { x: r.x, y: b.y + b.h - r.h };
+		}
+	});
 }
 
 /** Ids of items fully inside the marquee. */

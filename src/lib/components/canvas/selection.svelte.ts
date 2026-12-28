@@ -1,6 +1,6 @@
 // Selection and direct manipulation: click / shift-click / marquee, moving (with snapping and
 // dropping into frames), resizing, arrow endpoints, and the selection commands (nudge, delete,
-// duplicate, select all).
+// duplicate, align, order, wrap in a frame, select all).
 /* eslint-disable svelte/prefer-svelte-reactivity -- bookkeeping maps/sets local to a gesture or save; nothing renders from them */
 import { SvelteSet } from 'svelte/reactivity';
 import { boundsOf, type Rect } from '$lib/boards/geometry.js';
@@ -9,7 +9,9 @@ import type { BoardOp, UpdateOp } from '$lib/boards/ops.js';
 import type { BoardStore } from './board-store.svelte.js';
 import type { Before, History } from './history.svelte.js';
 import type { Viewport } from './viewport.svelte.js';
+import { copyOps, withContents } from './board-clipboard.js';
 import {
+	alignRects,
 	arrowFromPoints,
 	arrowPoints,
 	frameAt,
@@ -17,6 +19,7 @@ import {
 	rectOf,
 	resizeRect,
 	snapMove,
+	type Alignment,
 	type Handle,
 	type SnapGuides
 } from './canvas-geometry.js';
@@ -321,12 +324,12 @@ export class Selection {
 	// ---- commands ----
 
 	nudge(dx: number, dy: number): void {
-		const sel = this.items;
-		if (sel.length === 0) return;
-		const frames = new Set(sel.filter((i) => i.type === 'frame').map((i) => i.id));
-		const ops: BoardOp[] = sel
-			.filter((i) => !(i.parentId && frames.has(i.parentId)))
-			.map((i) => ({ op: 'update', id: i.id, x: i.x + dx, y: i.y + dy }));
+		const ops: BoardOp[] = this.roots().map((i) => ({
+			op: 'update',
+			id: i.id,
+			x: i.x + dx,
+			y: i.y + dy
+		}));
 		void this.history.run(ops);
 	}
 
@@ -343,37 +346,50 @@ export class Selection {
 		return ops.length;
 	}
 
-	/**
-	 * Copies the selection 24px down-right and selects the copies. HTML items copy their current
-	 * page (`htmlOf` fetches it).
-	 */
-	async duplicate(htmlOf: (item: BoardItem) => Promise<string | null>): Promise<void> {
+	/** Copies the selection (frames with their contents) 24px down-right and selects the copies. */
+	async duplicate(conversationId: string): Promise<void> {
 		const sel = this.items;
 		if (sel.length === 0) return;
-		const ids = new Map(sel.map((i) => [i.id, newItemId(i.type)]));
-		const ops: BoardOp[] = [];
-		for (const it of sel) {
-			const html = it.type === 'html' ? await htmlOf(it) : null;
-			ops.push({
-				op: 'add',
-				id: ids.get(it.id)!,
-				type: it.type,
-				x: it.x + 24,
-				y: it.y + 24,
-				w: it.w,
-				h: it.h,
-				rotation: it.rotation,
-				parentId: it.parentId ? (ids.get(it.parentId) ?? it.parentId) : null,
-				props: $state.snapshot(it.props) as Record<string, unknown>,
-				...(html ? { html } : {})
-			});
-		}
-		// Frames first, so copied children can name their copied frame.
-		ops.sort(
-			(a, b) =>
-				Number(b.op === 'add' && b.type === 'frame') - Number(a.op === 'add' && a.type === 'frame')
+		const items = withContents(sel, this.store.list).map((i) => $state.snapshot(i) as BoardItem);
+		const { ops, ids } = await copyOps(
+			{ boardId: this.store.boardId, conversationId, items },
+			{ conversationId, dx: 24, dy: 24, parentOf: (it) => it.parentId }
 		);
-		await this.history.run(ops);
-		this.set(ids.values());
+		if (await this.history.run(ops)) this.set(sel.map((i) => ids.get(i.id)!));
+	}
+
+	align(to: Alignment): void {
+		const items = this.roots().filter((i) => i.type !== 'arrow');
+		const ops: BoardOp[] = alignRects(items.map(rectOf), to)
+			.map((p, i) => ({ op: 'update' as const, id: items[i].id, ...p }))
+			.filter((p, i) => p.x !== items[i].x || p.y !== items[i].y);
+		void this.history.run(ops);
+	}
+
+	/** Puts the selection above or below everything else, keeping its own order. */
+	order(to: 'front' | 'back'): void {
+		const ops: BoardOp[] = this.items.map((i) => ({ op: 'update', id: i.id, order: to }));
+		void this.history.run(to === 'front' ? ops : ops.reverse());
+	}
+
+	/** Wraps the selection in a new frame and returns its id. Frames can't be nested. */
+	wrapInFrame(pad = 24): string | null {
+		const items = this.items;
+		const b = boundsOf(items.map(rectOf));
+		if (!b || items.some((i) => i.type === 'frame')) return null;
+		const id = newItemId('frame');
+		const rect = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+		void this.history.run([
+			{ op: 'add', id, type: 'frame', ...rect },
+			...items.map((i): BoardOp => ({ op: 'update', id: i.id, parentId: id }))
+		]);
+		this.set([id]);
+		return id;
+	}
+
+	/** The selected items, without those a selected frame moves along anyway. */
+	private roots(): BoardItem[] {
+		const frames = new Set(this.items.filter((i) => i.type === 'frame').map((i) => i.id));
+		return this.items.filter((i) => !(i.parentId && frames.has(i.parentId)));
 	}
 }

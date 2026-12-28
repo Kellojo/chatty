@@ -1,4 +1,4 @@
-// A static picture of (part of) a board, for canvas_screenshot: the items laid out as plain HTML
+// A static picture of (part of) a board, for canvas_screenshot and image export: the items laid out as plain HTML
 // (notes, text, images, frames, arrows, and HTML pages in sandboxed iframes) that a headless
 // browser screenshots. It follows the editor's look closely enough to judge layout and pages;
 // it is not the editor itself. Pure: the caller supplies page sources and image URLs.
@@ -52,15 +52,16 @@ const escapeHtml = (s: string) =>
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
 
 /**
- * The items a screenshot shows: the whole board, or a frame with everything inside it (nested
- * frames too), or one item. Null when `target` doesn't exist.
+ * The items a picture shows: the whole board, or the given items, frames with everything inside
+ * them (nested frames too). Null when one of `targets` doesn't exist.
  */
-export function itemsToRender(items: readonly BoardItem[], target?: string): BoardItem[] | null {
-	if (!target) return [...items];
-	const root = items.find((i) => i.id === target);
-	if (!root) return null;
-	if (root.type !== 'frame') return [root];
-	const inside = new Set([root.id]);
+export function itemsToRender(
+	items: readonly BoardItem[],
+	targets?: readonly string[]
+): BoardItem[] | null {
+	if (!targets) return [...items];
+	const inside = new Set(targets);
+	if (items.filter((i) => inside.has(i.id)).length !== inside.size) return null;
 	// Children may come before their frame in the list: repeat until nothing new joins.
 	for (let grew = true; grew;) {
 		grew = false;
@@ -190,7 +191,7 @@ export interface BoardRender {
 
 /**
  * The document for a screenshot of `items`: frames below everything else, the rest by z, offset
- * so the bounds start at the origin and scaled down to fit MAX_BOARD_SIDE.
+ * so the bounds start at the origin and scaled down to fit `maxSide` (default MAX_BOARD_SIDE).
  */
 export function boardRenderDocument(
 	items: readonly BoardItem[],
@@ -200,10 +201,11 @@ export function boardRenderDocument(
 		pages: ReadonlyMap<string, string>;
 		/** Image items' sources (data: URLs), by item id. */
 		images: ReadonlyMap<string, string>;
+		maxSide?: number;
 	}
 ): BoardRender {
 	const bounds = renderBounds(items);
-	const scale = Math.min(1, MAX_BOARD_SIDE / Math.max(bounds.w, bounds.h));
+	const scale = Math.min(1, (opts.maxSide ?? MAX_BOARD_SIDE) / Math.max(bounds.w, bounds.h));
 	const ordered = [...items].sort(
 		(a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || a.z - b.z
 	);
@@ -211,7 +213,7 @@ export function boardRenderDocument(
 	const body = ordered.map((i) => itemHtml(i, opts.theme, opts.pages, opts.images)).join('\n');
 	const html =
 		`<!doctype html><html style="color-scheme:${opts.theme}"><head><meta charset="utf-8">` +
-		`<style>html,body{margin:0;background:${t.bg};font-family:system-ui,-apple-system,'Segoe UI',sans-serif}</style></head>` +
+		`<style>*{box-sizing:border-box}html,body{margin:0;background:${t.bg};font-family:system-ui,-apple-system,'Segoe UI',sans-serif}</style></head>` +
 		`<body><div style="position:relative;width:${bounds.w}px;height:${bounds.h}px;transform:scale(${scale});transform-origin:0 0">` +
 		`<div style="position:absolute;left:${-bounds.x}px;top:${-bounds.y}px">${body}</div></div></body></html>`;
 	return {

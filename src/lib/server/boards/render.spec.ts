@@ -32,12 +32,13 @@ describe('itemsToRender', () => {
 	it('takes the whole board, a frame with everything nested in it, or one item', () => {
 		expect(itemsToRender(board)?.map((i) => i.id)).toEqual(board.map((i) => i.id));
 		expect(
-			itemsToRender(board, 'f1')
+			itemsToRender(board, ['f1'])
 				?.map((i) => i.id)
 				.sort()
 		).toEqual(['f1', 'f2', 'n1', 'n2']);
-		expect(itemsToRender(board, 'n1')?.map((i) => i.id)).toEqual(['n1']);
-		expect(itemsToRender(board, 'nope')).toBeNull();
+		expect(itemsToRender(board, ['n1'])?.map((i) => i.id)).toEqual(['n1']);
+		expect(itemsToRender(board, ['out', 'f2'])?.map((i) => i.id)).toEqual(['n2', 'f2', 'out']);
+		expect(itemsToRender(board, ['n1', 'nope'])).toBeNull();
 	});
 });
 

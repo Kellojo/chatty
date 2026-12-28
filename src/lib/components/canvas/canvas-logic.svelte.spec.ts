@@ -3,8 +3,10 @@ import type { BoardItem, BoardSnapshot } from '$lib/boards/items.js';
 import type { BoardOp } from '$lib/boards/ops.js';
 import { BoardStore, type CommitResult } from './board-store.svelte.js';
 import { blockEdgeSwipe } from './edge-swipe.js';
-import { resizeRect, snapMove } from './canvas-geometry.js';
+import { alignRects, resizeRect, snapMove } from './canvas-geometry.js';
+import { fileName } from './export-image.js';
 import { History, invertOps, redoOps } from './history.svelte.js';
+import { commandFor } from './keyboard.js';
 import { Viewport } from './viewport.svelte.js';
 
 function item(id: string, over: Partial<BoardItem> = {}): BoardItem {
@@ -149,6 +151,22 @@ describe('canvas geometry', () => {
 		const r = resizeRect({ x: 10, y: 10, w: 100, h: 100 }, 'nw', 20, 30, { w: 20, h: 20 });
 		expect(r).toEqual({ x: 30, y: 40, w: 80, h: 70 });
 	});
+
+	it('aligns edges and centres, and evens out gaps', () => {
+		const rects = [
+			{ x: 0, y: 0, w: 100, h: 50 },
+			{ x: 300, y: 20, w: 100, h: 10 },
+			{ x: 110, y: 90, w: 50, h: 10 }
+		];
+		expect(alignRects(rects, 'right').map((p) => p.x)).toEqual([300, 300, 350]);
+		expect(alignRects(rects, 'centerY').map((p) => p.y)).toEqual([25, 45, 45]);
+		// 400 wide, 250 of it items: two gaps of 75.
+		expect(alignRects(rects, 'spaceX')).toEqual([
+			{ x: 0, y: 0 },
+			{ x: 300, y: 20 },
+			{ x: 175, y: 90 }
+		]);
+	});
 });
 
 describe('history inverse ops', () => {
@@ -167,6 +185,12 @@ describe('history inverse ops', () => {
 			{ op: 'delete', id: 'n' }
 		]);
 		expect(invertOps([{ op: 'delete', id: 'a' }], before)).toEqual([{ op: 'restore', id: 'a' }]);
+	});
+
+	it('undoes a change of stacking order', () => {
+		expect(
+			invertOps([{ op: 'update', id: 'a', order: 'front' }], new Map([['a', item('a', { z: 3 })]]))
+		).toEqual([{ op: 'update', id: 'a', z: 3 }]);
 	});
 
 	it('puts children back into a deleted frame', () => {
@@ -224,6 +248,25 @@ describe('history inverse ops', () => {
 		expect(store.get('a')?.x).toBe(400);
 		expect(server.calls.length).toBe(calls);
 		expect(notes[0]).toMatch(/Skipped undo/);
+	});
+});
+
+describe('keyboard', () => {
+	it('knows brackets typed plainly or with AltGr, and leaves browser shortcuts alone', () => {
+		const press = (init: KeyboardEventInit) => commandFor(new KeyboardEvent('keydown', init));
+		expect(press({ key: ']' })).toEqual({ kind: 'order', to: 'front' });
+		expect(press({ key: '[', ctrlKey: true, altKey: true })).toEqual({ kind: 'order', to: 'back' });
+		expect(press({ key: '[', metaKey: true })).toBeNull();
+		expect(press({ key: 'c', ctrlKey: true })).toBeNull();
+		expect(press({ key: '"', code: 'Digit2', shiftKey: true })).toEqual({ kind: 'zoomSelection' });
+	});
+});
+
+describe('exported file names', () => {
+	it('drops characters file systems refuse and sets the extension', () => {
+		expect(fileName('Sign up: v2/3', 'image/png')).toBe('Sign up v2 3.png');
+		expect(fileName('photo.jpeg', 'image/webp')).toBe('photo.webp');
+		expect(fileName('??', 'text/html;charset=utf-8')).toBe('canvas.html');
 	});
 });
 

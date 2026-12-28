@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Floats above a single selected item: note colours, Interact and versions for HTML pages,
-	// delete.
+	// the full item menu, delete.
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import PointerIcon from '@lucide/svelte/icons/pointer';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
@@ -15,6 +16,7 @@
 		oncolor,
 		oninteract,
 		onversion,
+		onmenu,
 		ondelete
 	}: {
 		item: BoardItem;
@@ -23,6 +25,8 @@
 		oncolor: (color: string) => void;
 		oninteract: (on: boolean) => void;
 		onversion: (n: number) => void;
+		/** Opens the item's menu below the button. */
+		onmenu: (button: HTMLElement) => void;
 		ondelete: () => void;
 	} = $props();
 
@@ -107,6 +111,15 @@
 		{/if}
 		<div class="mx-0.5 h-5 w-px bg-border"></div>
 	{/if}
+	<button
+		type="button"
+		class={btn}
+		aria-label="More actions"
+		aria-haspopup="menu"
+		onclick={(e) => onmenu(e.currentTarget)}
+	>
+		<EllipsisIcon class="size-3.5" />
+	</button>
 	<button type="button" class={btn} aria-label="Delete" onclick={ondelete}>
 		<Trash2Icon class="size-3.5" />
 	</button>

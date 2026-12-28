@@ -192,6 +192,11 @@ as a bottom sheet (tapping a pin), never as a floating popover.
 - Select: click, shift-click, marquee; move with snapping to other items' edges/centres (threshold
   scales with zoom); 8 resize handles; Alt-drag duplicates; ⌘C/⌘V, ⌘D, Delete, ⌘Z/⇧⌘Z,
   [ ] for z-order, ⌘A.
+- Right-click (or an item's ⋯ button) opens a menu: edit, cut/copy/paste, duplicate, align, wrap in
+  a frame, z-order, zoom to selection (⇧2), and export. View only boards keep export and zoom.
+- **Export as image**: the whole board, a frame, or the selection as a PNG (`POST
+/api/boards/[id]/image`), rendered by the same headless browser as `canvas_screenshot`, so it needs
+  `BROWSER_WS_URL`. A single page is exported without its title bar; a single image is its own file.
 - Text editing: double-click note/text → `contenteditable` with plain text + light markdown.
 - Drop or paste an image/file → uploaded as an attachment, placed at the cursor.
 - Paste a URL → link card (title/favicon via existing `webfetch`); YouTube/Maps URLs → embed.
@@ -740,7 +745,7 @@ id>`. Before running the new turn, the server reverts the ops of every turn whos
 **Phase 3 — depth**
 
 - Map + place items (reuse leaflet + `search_places`), link cards/embeds, HTML snapshots +
-  `canvas_view_item` for self-review, gateway tools for coding agents, export (PNG of frame, HTML zip
+  `canvas_view_item` for self-review, gateway tools for coding agents, export (HTML zip
   of variants), board thumbnails in the sidebar.
 
 ## 8. Testing

@@ -144,14 +144,20 @@ async function ensureBrowser(): Promise<Browser> {
 
 /** Runs `fn` on a new page in its own context, closed afterwards. */
 export async function withRenderPage<T>(
-	opts: { width: number; height: number; colorScheme: 'light' | 'dark' },
+	opts: {
+		width: number;
+		height: number;
+		colorScheme: 'light' | 'dark';
+		/** Picture pixels per CSS pixel (default 1). */
+		deviceScaleFactor?: number;
+	},
 	fn: (page: Page) => Promise<T>
 ): Promise<T> {
 	const b = await ensureBrowser();
 	const context = await b.newContext({
 		viewport: { width: opts.width, height: opts.height },
 		colorScheme: opts.colorScheme,
-		deviceScaleFactor: 1,
+		deviceScaleFactor: opts.deviceScaleFactor ?? 1,
 		proxy: { server: proxyServer(), bypass: '<-loopback>' },
 		acceptDownloads: false,
 		serviceWorkers: 'block'

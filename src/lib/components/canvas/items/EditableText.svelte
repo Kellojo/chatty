@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Plain-text editing in place (notes, text, frame titles). Shows `text` while not editing;
-	// while editing the DOM owns the text and `oncommit` gets the result on blur / Enter / Esc.
+	// while editing the DOM owns the text and `oncommit` gets the result, changed or not, on blur /
+	// Enter / Esc: it ends the editing.
 	import { tick } from 'svelte';
 
 	let {

@@ -38,6 +38,7 @@ export function invertOps(ops: readonly BoardOp[], before: Before): BoardOp[] | 
 				for (const k of PLACEMENT_KEYS) {
 					if (op[k] !== undefined) (inv as Record<string, unknown>)[k] = prev[k];
 				}
+				if (op.order || op.z !== undefined) inv.z = prev.z;
 				if (op.props) {
 					inv.props = Object.fromEntries(Object.keys(op.props).map((k) => [k, prev.props[k]]));
 				}
