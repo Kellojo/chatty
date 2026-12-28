@@ -516,7 +516,9 @@
 					/>
 				</div>
 			{/if}
+			<!-- Two lines tall on phones, where a placeholder naming the project wraps. -->
 			<PromptInputTextarea
+				class="max-sm:min-h-18"
 				placeholder={coding
 					? `Describe a task for ${codingTask.project?.title ?? 'the coding agent'}…`
 					: 'Ask anything…'}
