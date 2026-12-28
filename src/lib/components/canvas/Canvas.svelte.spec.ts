@@ -105,6 +105,32 @@ describe('Canvas', () => {
 		expect(live('away')).toBe(false);
 	});
 
+	it('shows every page of a zoomed-out board on phones, but loads few ahead', async () => {
+		await page.viewport(390, 844);
+		localStorage.setItem('canvas-viewport:many', JSON.stringify({ x: 0, y: 0, z: 0.1 }));
+		// The view is 3900 x 8440 board px at 10%.
+		const grid = (prefix: string, count: number, x: number): BoardItem[] =>
+			Array.from({ length: count }, (_, i) => ({
+				...items[2],
+				id: `${prefix}${i}`,
+				x: x + (i % 4) * 900,
+				y: Math.floor(i / 4) * 1200
+			}));
+		render(Canvas, {
+			conversationId: 'c1',
+			initialBoard: {
+				...board,
+				id: 'many',
+				items: [...grid('in', 20, 100), ...grid('out', 8, 4100)]
+			},
+			session: new CanvasSession()
+		});
+		const live = (prefix: string) =>
+			document.querySelectorAll(`[data-item-id^="${prefix}"] iframe`).length;
+		await expect.poll(() => live('in')).toBe(20);
+		expect(live('out')).toBe(0);
+	});
+
 	it.each([
 		['mouse', 'mouse'],
 		['a finger', 'touch']

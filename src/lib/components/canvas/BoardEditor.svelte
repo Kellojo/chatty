@@ -61,8 +61,14 @@
 
 	/** Width of ChatView's chat drawer when open (it covers the board's right side). */
 	const DRAWER_W = 392;
-	/** At most this many HTML items run a live iframe at once (phones have less memory). */
-	const maxLiveIframes = $derived(phone.current ? 8 : 16);
+	/**
+	 * Every live HTML item is a whole page in memory, and phones reload a tab that uses too much.
+	 * Pages in view may use up to `visible` iframes, so a zoomed-out board still shows them; pages
+	 * outside the view only load ahead while fewer than `ahead` are live.
+	 */
+	const liveLimit = $derived(
+		phone.current ? { visible: 24, ahead: 8 } : { visible: 32, ahead: 16 }
+	);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -125,11 +131,10 @@
 		const cx = v.x + v.w / 2;
 		const cy = v.y + v.h / 2;
 		const dist = (i: BoardItem) => Math.hypot(i.x + i.w / 2 - cx, i.y + i.h / 2 - cy);
-		mounted
-			.filter((i) => i.type === 'html')
-			.sort((a, b) => Number(overlaps(v, b)) - Number(overlaps(v, a)) || dist(a) - dist(b))
-			.forEach((i) => add(i.id));
-		return new Set(out.slice(0, maxLiveIframes));
+		const pages = mounted.filter((i) => i.type === 'html').sort((a, b) => dist(a) - dist(b));
+		for (const i of pages) if (out.length < liveLimit.visible && overlaps(v, i)) add(i.id);
+		for (const i of pages) if (out.length < liveLimit.ahead && !overlaps(v, i)) add(i.id);
+		return new Set(out.slice(0, liveLimit.visible));
 	});
 	const contextItem = $derived(
 		selection.single &&
