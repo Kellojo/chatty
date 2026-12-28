@@ -11,7 +11,7 @@
 		axisFormat,
 		emptyText = 'Nothing recorded in this period.',
 		summary,
-		class: className = 'max-h-[240px] min-h-[240px]'
+		class: className = 'h-[240px]'
 	}: {
 		/** One row per day: `day` (YYYY-MM-DD) plus a numeric value per series key. */
 		rows: Record<string, string | number>[];
@@ -24,7 +24,8 @@
 		emptyText?: string;
 		/** What the chart shows, for screen readers (the bars themselves aren't readable). */
 		summary?: string;
-		/** Height classes for the chart container. */
+		/** Height class for the chart container. Use a fixed `h-*`: iOS Safari ignores min/max-height
+		 * when sizing the chart inside, so it would overflow. */
 		class?: string;
 	} = $props();
 
@@ -68,7 +69,7 @@
 {:else}
 	{#if summary}<p class="sr-only">{summary}</p>{/if}
 	<div bind:clientWidth={width}>
-		<Chart.Container {config} class={cn('w-full', className)}>
+		<Chart.Container {config} class={cn('aspect-auto w-full', className)}>
 			<BarChart
 				data={rows}
 				x="day"

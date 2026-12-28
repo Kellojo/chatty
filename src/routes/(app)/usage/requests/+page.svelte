@@ -648,7 +648,7 @@
 					series={topSeries}
 					valueFormat={(v) => formatCount(v)}
 					emptyText="No requests in this period."
-					class="max-h-[200px] min-h-[200px]"
+					class="h-[200px]"
 				/>
 			</Card.Content>
 		</Card.Root>

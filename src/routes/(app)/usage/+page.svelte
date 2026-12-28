@@ -317,7 +317,7 @@
 							series={paygSeries}
 							valueFormat={paygAllFree ? formatCount : formatSpend}
 							axisFormat={paygAllFree ? formatCount : formatSpendCompact}
-							class="max-h-[200px] min-h-[200px]"
+							class="h-[200px]"
 						/>
 						<ul class="flex flex-col gap-2" aria-label="Pay-as-you-go providers">
 							{#each payg.providers.slice(0, 5) as p (p.key)}
@@ -380,7 +380,7 @@
 							valueFormat={formatSpend}
 							axisFormat={formatSpendCompact}
 							emptyText="No priced subscription usage in this period."
-							class="max-h-[200px] min-h-[200px]"
+							class="h-[200px]"
 						/>
 						<ul class="flex flex-col gap-2" aria-label="Subscription providers">
 							{#each subs.providers.slice(0, 5) as p (p.provider)}

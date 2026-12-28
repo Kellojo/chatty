@@ -209,7 +209,7 @@
 						valueFormat={(v) => v.toLocaleString()}
 						axisFormat={formatWholeCountTick}
 						summary={chartSummary}
-						class="max-h-28 min-h-28 sm:max-h-36 sm:min-h-36"
+						class="h-28 sm:h-36"
 					/>
 				</section>
 
