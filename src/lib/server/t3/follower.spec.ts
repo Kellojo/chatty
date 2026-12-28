@@ -792,6 +792,39 @@ describe('CodingFollower save throttle', () => {
 		expect(reply().status).toBe('partial');
 	});
 
+	it('saves a finished html_render page at once, as the chat loads it from the saved reply', async () => {
+		const { fetchHtmlRenderPage } = await import('./html-render.js');
+		const { getStreamState } = await import('../chat/streams.js');
+		const page = (status: string) => ({
+			id: 'h1',
+			runId: 'run-1',
+			ordinal: 2,
+			type: 'dynamic_tool',
+			toolName: 'mcp__t3-code__html_render',
+			status,
+			input: { title: 'Demo', height: 200, html: '<p>Hi</p>' },
+			...(status === 'completed' ? { output: { htmlRender: { title: 'Demo', height: 200 } } } : {})
+		});
+		const { stream, reply } = await setup();
+		const until = async (done: () => boolean) => {
+			for (let ms = 0; ms < 3000 && !done(); ms += 10) await vi.advanceTimersByTimeAsync(10);
+			expect(done()).toBe(true);
+		};
+		stream.onValue(snapshotWith(1, 'running', [text(BIG)]));
+		await seconds(1);
+		stream.onValue(snapshotWith(2, 'running', [text(BIG), page('running')]));
+		// The call finishes right after a save, so the next one isn't due yet.
+		await until(() => reply().parts.includes('"toolCallId":"h1"'));
+
+		// The moment the finished call is streamed, its page must be there.
+		stream.onValue(snapshotWith(3, 'running', [text(BIG), page('completed')]));
+		await until(() =>
+			JSON.stringify(getStreamState(conversationId)).includes('tool-output-available')
+		);
+		const { html } = await fetchHtmlRenderPage(getDb(), 'u1', conversationId, 'h1');
+		expect(html).toContain('<p>Hi</p>');
+	});
+
 	it('saves a small streaming reply about every second, as before', async () => {
 		const { stream, writes, reply } = await setup();
 		for (let i = 1; i <= 4; i++) {

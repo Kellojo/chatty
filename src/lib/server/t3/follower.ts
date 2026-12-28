@@ -198,6 +198,8 @@ export class CodingFollower {
 			status: string;
 			/** The reply's entries and their states (see entryShape) when last saved. */
 			shape: string;
+			/** How many finished html_render pages it held when last saved. */
+			pages: number;
 			/**
 			 * What the reply's row holds, as last written or read here: the
 			 * follower is the only writer of its replies, so saves compare against
@@ -1093,14 +1095,17 @@ export class CodingFollower {
 		const first = segment.item === null;
 		const json = JSON.stringify(parts);
 		const shape = entryShape(entries);
+		const pages = parts.filter((part) => readHtmlRender(part) !== null).length;
 		const prev = this.persisted.get(messageId);
 		const changed = !prev || prev.json !== json || prev.status !== status;
 		// Every save rewrites the whole row, so a streaming reply is saved less
 		// often the larger it gets. A finished run or a changed status is saved
 		// at once; a new entry, or one changing state (a tool call completing),
 		// after the base interval, so a reload mid-run still shows recent steps.
+		// A finished html_render page is saved at once: the chat was just told about
+		// it and loads it by looking it up in the saved reply.
 		const wait =
-			!prev || finished || prev.status !== status
+			!prev || finished || prev.status !== status || prev.pages !== pages
 				? 0
 				: Math.max(
 						0,
@@ -1172,7 +1177,7 @@ export class CodingFollower {
 				row = { parts: json, status, error };
 				created = true;
 			}
-			this.persisted.set(messageId, { json, at: now, status, shape, row });
+			this.persisted.set(messageId, { json, at: now, status, shape, pages, row });
 		} else if (changed && !due) {
 			this.scheduleFlush(runId, wait);
 		}
