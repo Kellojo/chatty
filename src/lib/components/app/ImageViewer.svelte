@@ -61,6 +61,9 @@
 	/** Off while a finger or mouse drives the transform, so it tracks without lag. */
 	let gesturing = $state(false);
 
+	/** The address by value: `src` also signals when the caller's data refreshes around the
+	 * same image, which must not reset a view whose image won't load again. */
+	const currentSrc = $derived(src);
 	const title = $derived(filename || alt || 'Image');
 	let contentEl = $state<HTMLElement | null>(null);
 	/** The how-to-zoom hint shows briefly, until the first zoom of each opening at most. */
@@ -97,7 +100,7 @@
 
 	// Every opening (or new image) starts fitted and centered.
 	$effect(() => {
-		void src;
+		void currentSrc;
 		if (open) {
 			resetView();
 			hinted = false;
@@ -106,7 +109,7 @@
 	});
 
 	$effect(() => {
-		void src;
+		void currentSrc;
 		natural = null;
 		failed = false;
 		bytes = null;
@@ -116,16 +119,17 @@
 	$effect(() => {
 		if (!open || !natural || bytes !== null) return;
 		const ctrl = new AbortController();
-		const from = src;
+		const from = currentSrc;
 		void imageFileSize(from, ctrl.signal).then((n) => {
-			if (!ctrl.signal.aborted && from === src) bytes = n;
+			if (!ctrl.signal.aborted && from === currentSrc) bytes = n;
 		});
 		return () => ctrl.abort();
 	});
 
 	// A cached image can finish loading before its onload handler is attached.
 	$effect(() => {
-		if (imgEl?.complete && imgEl.naturalWidth > 0 && !natural) readNatural(imgEl);
+		// `natural` first, so it is tracked even while the image is still loading.
+		if (!natural && imgEl?.complete) readNatural(imgEl);
 	});
 
 	// Non-passive so the wheel zooms the image instead of scrolling the page.
