@@ -4,10 +4,11 @@
 // version of its item, so iterating on a mockup doesn't flood the board.
 import { createHash } from 'node:crypto';
 import type { Db } from '../db/index.js';
+import { htmlBoxSize } from '$lib/boards/items.js';
 import { MAX_HTML_BYTES, type BoardOp } from '$lib/boards/ops.js';
-import { getItemRow, listBoardItems, type BoardRow } from './repo.js';
+import { getItemRow, isSizedByUser, listBoardItems, type BoardRow } from './repo.js';
 import { applyOps } from './service.js';
-import { planAdds, type ItemSpec } from './placement.js';
+import { growItemOps, planAdds, type ItemSpec } from './placement.js';
 
 export const AGENT_OUTPUT_FRAME = 'agent-output';
 export const AGENT_OUTPUT_TITLE = 'Agent output';
@@ -15,8 +16,6 @@ export const AGENT_OUTPUT_TITLE = 'Agent output';
 export const MAX_PROJECTED_PER_TURN = 20;
 /** T3's html_render frame width. */
 const PAGE_WIDTH = 728;
-/** HtmlItem's title bar, above the page. */
-const TITLE_BAR = 34;
 
 export interface ProjectedPage {
 	/** The html_render tool call id. */
@@ -79,6 +78,10 @@ export function projectHtmlPage(
 			const ops: BoardOp[] = [
 				{ op: 'setHtml', id: earlier.id, html, summary: 'Rendered again by the coding agent' }
 			];
+			if (!isSizedByUser(db, board.id, earlier.id)) {
+				const { h } = htmlBoxSize({ w: PAGE_WIDTH, h: page.height });
+				ops.push(...growItemOps(items, earlier.id, h));
+			}
 			applyOps(db, userId, board.id, ops, actor, now);
 			record(earlier.id);
 			return 'versioned';
@@ -109,7 +112,7 @@ export function projectHtmlPage(
 			html,
 			summary: 'Rendered by the coding agent',
 			w: PAGE_WIDTH,
-			h: page.height + TITLE_BAR,
+			h: page.height,
 			parent: inFrame ? AGENT_OUTPUT_FRAME : undefined
 		});
 		const plan = planAdds(items, specs);

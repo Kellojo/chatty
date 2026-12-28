@@ -2,7 +2,13 @@
 // decision 4). Omitted positions are filled in so new items never overlap what is on the board
 // or each other: free items go to the first free spot near the content, items with a `parent`
 // frame go on a grid inside it and the frame grows to wrap them. Pure: no DB access.
-import { ITEM_PROPS, ITEM_SIZES, type BoardItem, type BoardItemType } from '$lib/boards/items.js';
+import {
+	htmlBoxSize,
+	ITEM_PROPS,
+	ITEM_SIZES,
+	type BoardItem,
+	type BoardItemType
+} from '$lib/boards/items.js';
 import type { AddOp, BoardOp, UpdateOp } from '$lib/boards/ops.js';
 import {
 	boundsOf,
@@ -11,6 +17,7 @@ import {
 	FRAME_LABEL_SPACE,
 	gridInFrame,
 	growToFit,
+	overlaps,
 	type Rect
 } from '$lib/boards/geometry.js';
 import { BoardOpError } from './service.js';
@@ -21,6 +28,7 @@ export interface ItemSpec {
 	type: BoardItemType;
 	x?: number;
 	y?: number;
+	/** html: the size of the page itself, without the item's title bar and border. */
 	w?: number;
 	h?: number;
 	/** A frame on the board, or one created earlier in the same call. */
@@ -106,6 +114,13 @@ const TEXT_FONT: Record<string, number> = { s: 14, m: 18, l: 24, xl: 36 };
 /** The size an item gets when the spec leaves it out. Notes and text grow with their text. */
 function specSize(spec: ItemSpec): { w: number; h: number } {
 	const size = ITEM_SIZES[spec.type];
+	if (spec.type === 'html') {
+		const box = htmlBoxSize({ w: spec.w ?? 0, h: spec.h ?? 0 });
+		return {
+			w: spec.w != null ? Math.max(size.minW, box.w) : size.w,
+			h: spec.h != null ? Math.max(size.minH, box.h) : size.h
+		};
+	}
 	const w = Math.max(size.minW, spec.w ?? size.w);
 	if (spec.h != null) return { w, h: Math.max(size.minH, spec.h) };
 	if (spec.type === 'note' && spec.text) {
@@ -320,4 +335,37 @@ export function planAdds(
 		ops.push(grow);
 	}
 	return { ops, specIndex: order };
+}
+
+/** Room kept below an item that grew. */
+const GROW_GAP = 24;
+
+/**
+ * Update ops that make item `id` `h` tall without covering what is below it: when something is
+ * in the way, everything below in the same frame (or on the open board) moves down by as much
+ * as the item grew, so rows stay aligned. Its frame grows along, by the same rule.
+ */
+export function growItemOps(items: readonly BoardItem[], id: string, h: number): UpdateOp[] {
+	const item = items.find((i) => i.id === id);
+	if (!item || h <= item.h) return [];
+	const ops: UpdateOp[] = [{ op: 'update', id, h: Math.round(h) }];
+	const by = Math.round(h) - item.h;
+	const bottom = item.y + item.h;
+	const top = (i: BoardItem) => blocked(i.type, i).y;
+	const siblings = items.filter((i) => i.parentId === item.parentId && i.id !== id);
+	const below = siblings.filter((i) => top(i) >= bottom);
+	const added = { x: item.x, y: bottom, w: item.w, h: by + GROW_GAP };
+	const push = below.some((i) => i.type !== 'arrow' && overlaps(added, blocked(i.type, i)));
+	if (push) for (const i of below) ops.push({ op: 'update', id: i.id, y: i.y + by });
+
+	const frame = item.parentId ? items.find((i) => i.id === item.parentId) : undefined;
+	if (frame) {
+		const moved = new Set(push ? below.map((i) => i.id) : []);
+		const children = [
+			{ ...item, h: item.h + by },
+			...siblings.map((i) => (moved.has(i.id) ? { ...i, y: i.y + by } : i))
+		];
+		ops.push(...growItemOps(items, frame.id, growToFit(frame, children).h));
+	}
+	return ops;
 }

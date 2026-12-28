@@ -1,7 +1,7 @@
 // A compact text description of a board for the model (canvas_get_board, the turn's selection
 // block). Same idea as the whiteboard app's describeElements: one line per item with its id,
 // type, rounded rect and label, non-default values only. See docs/canvas/PLAN.md §6.1.
-import { ITEM_PROPS, type BoardItem } from '$lib/boards/items.js';
+import { htmlPageSize, ITEM_PROPS, type BoardItem } from '$lib/boards/items.js';
 import type { Rect } from '$lib/boards/geometry.js';
 
 export const MAX_DESCRIBED_ITEMS = 150;
@@ -25,6 +25,11 @@ function short(s: string): string {
 const r = Math.round;
 export function rectText(i: Pick<BoardItem, 'x' | 'y' | 'w' | 'h'>): string {
 	return `@${r(i.x)},${r(i.y)} ${r(i.w)}x${r(i.h)}`;
+}
+
+/** An item's rect as the tools take it: an html item's size is its page's (see htmlPageSize). */
+export function itemRectText(item: BoardItem): string {
+	return rectText(item.type === 'html' ? { ...item, ...htmlPageSize(item) } : item);
 }
 
 /** Props that differ from the type's defaults, so the line only says what's special. */
@@ -70,7 +75,7 @@ export function describeItem(item: BoardItem, childCount?: number): string {
 			break;
 		}
 	}
-	parts.push(rectText(item));
+	parts.push(itemRectText(item));
 	if (item.type === 'arrow' && Array.isArray(item.props.points)) {
 		const pts = (item.props.points as Array<[number, number]>).map(
 			([x, y]) => `${r(item.x + x)},${r(item.y + y)}`

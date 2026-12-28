@@ -3,7 +3,7 @@
 // browser screenshots. It follows the editor's look closely enough to judge layout and pages;
 // it is not the editor itself. Pure: the caller supplies page sources and image URLs.
 
-import type { BoardItem } from '$lib/boards/items.js';
+import { HTML_TITLE_BAR, type BoardItem } from '$lib/boards/items.js';
 import { FRAME_LABEL_SPACE } from '$lib/boards/geometry.js';
 
 export type RenderTheme = 'light' | 'dark';
@@ -145,11 +145,12 @@ function itemHtml(
 			const page = pages.get(item.id);
 			const inner =
 				page !== undefined
-					? `<iframe sandbox="allow-scripts" srcdoc="${escapeHtml(page)}" style="display:block;width:100%;height:100%;border:0;background:#fff"></iframe>`
+					? `<iframe sandbox="allow-scripts" srcdoc="${escapeHtml(page)}" style="display:block;flex:1;min-height:0;width:100%;border:0;background:#fff"></iframe>`
 					: '';
 			return (
-				`<div style="${box};border-radius:10px;overflow:hidden;border:1px solid ${t.border};background:#fff">${inner}</div>` +
-				`<div style="position:absolute;left:${item.x + 2}px;top:${item.y - 22}px;max-width:${item.w}px;font-size:12px;color:${t.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(str(item.props.title, 'Untitled page'))}</div>`
+				`<div style="${box};box-sizing:border-box;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;border:1px solid ${t.border};background:#fff">` +
+				`<div style="box-sizing:border-box;flex:none;height:${HTML_TITLE_BAR}px;padding:0 10px;border-bottom:1px solid ${t.border};background:${t.bg};line-height:${HTML_TITLE_BAR - 1}px;font-size:12px;color:${t.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(str(item.props.title, 'Untitled page'))}</div>` +
+				`${inner}</div>`
 			);
 		}
 		case 'arrow': {

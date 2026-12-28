@@ -61,8 +61,8 @@
 
 	/** Width of ChatView's chat drawer when open (it covers the board's right side). */
 	const DRAWER_W = 392;
-	/** At most this many HTML items run a live iframe at once. */
-	const MAX_LIVE_IFRAMES = 8;
+	/** At most this many HTML items run a live iframe at once (phones have less memory). */
+	const maxLiveIframes = $derived(phone.current ? 8 : 16);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -100,10 +100,10 @@
 	const tabEntry = $derived(
 		focusId && store.items[focusId] ? focusId : (readingOrder(store.list)[0]?.id ?? null)
 	);
-	/** Items worth mounting: near the visible area, plus anything selected / focused / edited. */
+	/** Items worth mounting: up to a screen away from the visible area, plus anything selected / focused / edited. */
 	const mounted = $derived.by(() => {
 		const v = viewport.visible;
-		const area = { x: v.x - v.w / 2, y: v.y - v.h / 2, w: v.w * 2, h: v.h * 2 };
+		const area = { x: v.x - v.w, y: v.y - v.h, w: v.w * 3, h: v.h * 3 };
 		return Object.values(store.items).filter(
 			(it) =>
 				overlaps(area, it) ||
@@ -119,17 +119,17 @@
 		add(interactId);
 		for (const it of selection.items) if (it.type === 'html') add(it.id);
 		add(hoverHtml);
-		if (viewport.z >= 0.35) {
-			const v = viewport.visible;
-			const cx = v.x + v.w / 2;
-			const cy = v.y + v.h / 2;
-			const dist = (i: BoardItem) => Math.hypot(i.x + i.w / 2 - cx, i.y + i.h / 2 - cy);
-			mounted
-				.filter((i) => i.type === 'html' && overlaps(v, i))
-				.sort((a, b) => dist(a) - dist(b))
-				.forEach((i) => add(i.id));
-		}
-		return new Set(out.slice(0, MAX_LIVE_IFRAMES));
+		// Then the visible pages, then those just outside (loaded before they scroll in), each
+		// nearest first.
+		const v = viewport.visible;
+		const cx = v.x + v.w / 2;
+		const cy = v.y + v.h / 2;
+		const dist = (i: BoardItem) => Math.hypot(i.x + i.w / 2 - cx, i.y + i.h / 2 - cy);
+		mounted
+			.filter((i) => i.type === 'html')
+			.sort((a, b) => Number(overlaps(v, b)) - Number(overlaps(v, a)) || dist(a) - dist(b))
+			.forEach((i) => add(i.id));
+		return new Set(out.slice(0, maxLiveIframes));
 	});
 	const contextItem = $derived(
 		selection.single &&

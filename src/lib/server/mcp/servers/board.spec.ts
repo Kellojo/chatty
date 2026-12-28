@@ -17,6 +17,15 @@ vi.mock('../../browser/sessions.js', () => ({
 	isBrowserConfigured: () => shots.browser,
 	BrowserUnavailableError: shots.Unavailable
 }));
+// How tall pages turn out to be (null: they can't be measured).
+const fit = vi.hoisted(() => ({ height: null as number | null, measure: vi.fn() }));
+vi.mock('../../boards/page-fit.js', () => ({
+	measurePageHeight: fit.measure,
+	fitPageSpecs: async (specs: Array<{ type: string; h?: number }>) =>
+		specs.map((s) =>
+			s.type === 'html' && s.h === undefined && fit.height !== null ? { ...s, h: fit.height } : s
+		)
+}));
 vi.mock('../../boards/screenshot.js', () => ({ screenshotBoard: shots.screenshotBoard }));
 
 vi.resetModules();
@@ -31,7 +40,7 @@ const { rememberToolImages } = await import('../../db/repo/tool-images.js');
 const { setUserSetting } = await import('../../db/repo/user-settings.js');
 const { createConversation } = await import('../../db/repo/conversations.js');
 const { ensureBoard, getItemHtml, hasBoard, listBoardItems } = await import('../../boards/repo.js');
-const { revertTurns } = await import('../../boards/service.js');
+const { applyOps, revertTurns } = await import('../../boards/service.js');
 const { CANVAS_WHEN } = await import('../../boards/prompt.js');
 const { CodingTaskError } = await import('../../t3/tasks.js');
 
@@ -39,6 +48,8 @@ let ctx: CallerContext;
 let boardId: string;
 
 beforeEach(() => {
+	fit.height = null;
+	fit.measure.mockReset().mockImplementation(async () => fit.height);
 	closeDb();
 	const db = getDb();
 	db.prepare(
@@ -208,6 +219,58 @@ describe('board MCP server', () => {
 		const big = await call('canvas_set_html', { html: 'x'.repeat(513 * 1024) });
 		expect(big.isError).toBe(true);
 		expect(big.text).toContain('at most 512 KB');
+	});
+
+	it('sizes pages by the page itself, with the title bar and border on top', async () => {
+		await call('canvas_set_html', { html: '<p>x</p>', w: 390, h: 844 });
+		expect(byId('page1')).toMatchObject({ w: 392, h: 880 });
+		const res = await call('canvas_update_items', { patches: [{ id: 'page1', h: 700 }] });
+		expect(res.text).toMatch(/ 390x700 /);
+		expect(byId('page1')).toMatchObject({ w: 392, h: 736 });
+	});
+
+	it('fits pages to their content, and makes room when a new version is taller', async () => {
+		fit.height = 900;
+		await call('canvas_add_items', {
+			items: [
+				{ id: 'f', type: 'frame' },
+				{ id: 'p', type: 'html', html: '<p>x</p>', parent: 'f' }
+			]
+		});
+		expect(byId('p')!.h).toBe(936);
+		const p = byId('p')!;
+		await call('canvas_add_items', {
+			items: [{ id: 'n', type: 'note', x: p.x, y: p.y + p.h + 24, parent: 'f' }]
+		});
+		const [note, frame] = [byId('n')!, byId('f')!];
+
+		fit.height = 1200;
+		await call('canvas_set_html', { id: 'p', html: '<p>more</p>' });
+		expect(fit.measure).toHaveBeenLastCalledWith('<p>more</p>', 390, 900);
+		expect(byId('p')!.h).toBe(1236);
+		expect(byId('n')!.y).toBe(note.y + 300);
+		expect(byId('f')!.h).toBe(frame.h + 300);
+
+		// Never shorter, and an explicit height isn't second-guessed.
+		fit.height = 500;
+		await call('canvas_set_html', { id: 'p', html: '<p>less</p>' });
+		expect(byId('p')!.h).toBe(1236);
+		fit.measure.mockClear();
+		await call('canvas_set_html', { id: 'p', html: '<p>set</p>', h: 600 });
+		expect(byId('p')!.h).toBe(636);
+		expect(fit.measure).not.toHaveBeenCalled();
+	});
+
+	it('keeps the size the user gave a page', async () => {
+		await call('canvas_set_html', { html: '<p>x</p>' });
+		const user = { kind: 'user' } as const;
+		applyOps(getDb(), 'u1', boardId, [{ op: 'update', id: 'page1', x: 5 }], user);
+		fit.height = 1000;
+		await call('canvas_set_html', { id: 'page1', html: '<p>2</p>' });
+		expect(byId('page1')!.h).toBe(1036);
+		applyOps(getDb(), 'u1', boardId, [{ op: 'update', id: 'page1', h: 400 }], user);
+		await call('canvas_set_html', { id: 'page1', html: '<p>3</p>' });
+		expect(byId('page1')!.h).toBe(400);
 	});
 
 	it('reports invalid input as tool errors and writes nothing', async () => {

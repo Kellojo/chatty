@@ -62,6 +62,16 @@ describe('projectHtmlPage', () => {
 		]);
 	});
 
+	it('gives a page its whole height, and grows it for a taller render', () => {
+		project(page('call-1'));
+		const html = () => items().find((i) => i.type === 'html')!;
+		expect(html()).toMatchObject({ w: 730, h: 436 });
+		project({ ...page('call-2'), height: 900 });
+		expect(html().h).toBe(936);
+		const frame = items().find((i) => i.id === AGENT_OUTPUT_FRAME)!;
+		expect(frame.y + frame.h).toBeGreaterThanOrEqual(html().y + 936);
+	});
+
 	it('leaves the frame out once the user deleted it, and never versions a user page', () => {
 		project(page('call-1'));
 		const db = getDb();

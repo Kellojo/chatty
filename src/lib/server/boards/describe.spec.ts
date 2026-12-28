@@ -41,7 +41,7 @@ describe('describeItem', () => {
 			parentId: 'f',
 			html: { versionId: 'v', n: 2, count: 3, summary: 'darker' }
 		});
-		expect(describeItem(page)).toBe('p html "Home" @0,11 200x150 in f · v2 of 3: darker');
+		expect(describeItem(page)).toBe('p html "Home" @0,11 198x114 in f · v2 of 3: darker');
 		const arrow = item('a', 'arrow', {
 			x: 100,
 			y: 100,

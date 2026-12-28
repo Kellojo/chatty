@@ -89,6 +89,22 @@ describe('Canvas', () => {
 		await expect.poll(() => session.chips.length).toBe(0);
 	});
 
+	it('shows pages when zoomed far out, and up to a screen outside the view', async () => {
+		await page.viewport(1280, 800);
+		localStorage.setItem('canvas-viewport:far', JSON.stringify({ x: 0, y: 0, z: 0.1 }));
+		const at = (id: string, x: number): BoardItem => ({ ...items[2], id, x });
+		// The view is 12800 board px wide at 10%.
+		const pages = [at('in', 1000), at('near', 20_000), at('away', 30_000)];
+		render(Canvas, {
+			conversationId: 'c1',
+			initialBoard: { ...board, id: 'far', items: pages },
+			session: new CanvasSession()
+		});
+		const live = (id: string) => !!document.querySelector(`[data-item-id="${id}"] iframe`);
+		await expect.poll(() => live('in') && live('near')).toBe(true);
+		expect(live('away')).toBe(false);
+	});
+
 	it.each([
 		['mouse', 'mouse'],
 		['a finger', 'touch']

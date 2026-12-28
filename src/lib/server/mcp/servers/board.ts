@@ -5,7 +5,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
-import { ITEM_TYPES, NOTE_COLORS, TEXT_SIZES, type BoardItem } from '$lib/boards/items.js';
+import {
+	htmlBoxSize,
+	htmlPageSize,
+	ITEM_TYPES,
+	NOTE_COLORS,
+	TEXT_SIZES,
+	type BoardItem
+} from '$lib/boards/items.js';
 import {
 	boardOpSchema,
 	itemIdSchema,
@@ -20,14 +27,22 @@ import {
 	ensureBoardForConversationOwner,
 	getItemHtml,
 	hasBoard,
+	isSizedByUser,
 	latestUserMessageId,
 	listBoardItems,
 	type BoardRow
 } from '../../boards/repo.js';
 import { publishServerEvent } from '../../events/bus.js';
 import { applyOps, BoardOpError, type ApplyResult } from '../../boards/service.js';
-import { arrowGeometry, planAdds, specProps, type ItemSpec } from '../../boards/placement.js';
-import { describeBoard, describeItem, rectText } from '../../boards/describe.js';
+import {
+	arrowGeometry,
+	growItemOps,
+	planAdds,
+	specProps,
+	type ItemSpec
+} from '../../boards/placement.js';
+import { fitPageSpecs, measurePageHeight } from '../../boards/page-fit.js';
+import { describeBoard, describeItem, itemRectText } from '../../boards/describe.js';
 import { CANVAS_WHEN } from '../../boards/prompt.js';
 import { screenshotBoard } from '../../boards/screenshot.js';
 import { BrowserUnavailableError, isBrowserConfigured } from '../../browser/sessions.js';
@@ -66,8 +81,12 @@ const propFields = {
 const geometry = {
 	x: z.number().optional(),
 	y: z.number().optional(),
-	w: z.number().positive().optional(),
-	h: z.number().positive().optional()
+	w: z.number().positive().optional().describe("html: the page's own width"),
+	h: z
+		.number()
+		.positive()
+		.optional()
+		.describe("html: the page's own height; its title bar adds 36 px on the board")
 };
 
 const itemSpec = z.object({
@@ -300,7 +319,7 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 		{
 			description:
 				`${PREFIX} adds notes, text, images, html pages, frames and arrows. ${CANVAS_WHEN} Leave out x/y (and usually w/h) ` +
-				'and the server places items without overlaps; give parent to put items on a grid inside a frame ' +
+				'and the server places items without overlaps, html pages as tall as their content; give parent to put items on a grid inside a frame ' +
 				'(it grows to fit). Give ids to frames you fill in the same call. Returns ids and final rects.' +
 				(byConversation
 					? ' Html and image items can name a file in your workspace with path instead of carrying it.'
@@ -308,16 +327,15 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 			inputSchema: { ...target, items: z.array(addSpec).min(1).max(MAX_OPS_PER_CALL) }
 		},
 		async ({ conversation_id, items: specs }) => {
-			const items = byConversation
-				? await readFiles(conversation_id, specs)
-				: (specs as ItemSpec[]);
-			if (typeof items === 'string') return err(items);
-			return withBoard(conversation_id, (b) => {
-				for (const s of items) {
+			const read = byConversation ? await readFiles(conversation_id, specs) : (specs as ItemSpec[]);
+			if (typeof read === 'string') return err(read);
+			return withBoard(conversation_id, async (b) => {
+				for (const s of read) {
 					const tooBig = s.html !== undefined ? htmlTooBig(s.html) : null;
 					if (tooBig) return err(`${s.id ?? s.title ?? 'html item'}: ${tooBig}`);
 				}
-				const plan = planAdds(listBoardItems(getDb(), b.id), items as ItemSpec[]);
+				const items = await fitPageSpecs(read);
+				const plan = planAdds(listBoardItems(getDb(), b.id), items);
 				const result = apply(b, plan.ops);
 				const created = [...result.created];
 				// Report in the order the items were asked for.
@@ -353,6 +371,11 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 						Object.assign(op, g.rect);
 					}
 					for (const k of ['x', 'y', 'w', 'h'] as const) if (p[k] !== undefined) op[k] = p[k];
+					if (item.type === 'html') {
+						const box = htmlBoxSize({ w: p.w ?? 0, h: p.h ?? 0 });
+						if (p.w !== undefined) op.w = box.w;
+						if (p.h !== undefined) op.h = box.h;
+					}
 					if (p.parent !== undefined) op.parentId = p.parent;
 					if (p.order) op.order = p.order;
 					if (Object.keys(props).length) op.props = props;
@@ -393,7 +416,13 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 					.positive()
 					.optional()
 					.describe('Width, e.g. 390 for mobile, 1280 for desktop'),
-				h: z.number().positive().optional()
+				h: z
+					.number()
+					.positive()
+					.optional()
+					.describe(
+						"The page's own height, e.g. 844 for a phone screen. Leave out to fit the content"
+					)
 			}
 		},
 		async ({ conversation_id, path, id, title, html: sent, summary, parent, w, h }) => {
@@ -408,26 +437,40 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				}
 			}
 			if (html === undefined) return err('give the page as html, or a workspace file as path');
-			return withBoard(conversation_id, (b) => {
+			return withBoard(conversation_id, async (b) => {
 				const tooBig = htmlTooBig(html);
 				if (tooBig) return err(tooBig);
-				const items = listBoardItems(getDb(), b.id);
+				const db = getDb();
 				if (!id) {
-					const plan = planAdds(items, [{ type: 'html', title, html, summary, parent, w, h }]);
+					const specs = await fitPageSpecs([{ type: 'html', title, html, summary, parent, w, h }]);
+					const plan = planAdds(listBoardItems(db, b.id), specs);
 					const result = apply(b, plan.ops);
 					const newId = result.created[0];
 					return text(summarize(result, `created page ${newId}:`, [newId]));
 				}
-				const item = items.find((i) => i.id === id);
-				if (!item) return err(`item ${id} does not exist; leave out id to create a new page`);
-				if (item.type !== 'html') return err(`${id} is a ${item.type}, not an html item`);
+				const before = listBoardItems(db, b.id).find((i) => i.id === id);
+				if (!before) return err(`item ${id} does not exist; leave out id to create a new page`);
+				if (before.type !== 'html') return err(`${id} is a ${before.type}, not an html item`);
+				// A new version may make the item taller, unless the user chose its size.
+				const page = htmlPageSize(before);
+				const fitted =
+					h === undefined && !isSizedByUser(db, b.id, id)
+						? await measurePageHeight(html, w ?? page.w, page.h)
+						: null;
 				const ops: BoardOp[] = [{ op: 'setHtml', id, html, summary }];
 				const change: UpdateOp = { op: 'update', id };
 				if (title !== undefined) change.props = { title };
-				if (w !== undefined) change.w = w;
-				if (h !== undefined) change.h = h;
+				if (w !== undefined) change.w = htmlBoxSize({ w, h: 0 }).w;
+				if (h !== undefined) change.h = htmlBoxSize({ w: 0, h }).h;
 				if (parent !== undefined) change.parentId = parent;
 				if (Object.keys(change).length > 2) ops.push(change);
+				// The board may have changed while the page was measured: lay out what is there now.
+				if (fitted !== null && !isSizedByUser(db, b.id, id)) {
+					const items = listBoardItems(db, b.id).map((i) =>
+						i.id === id ? { ...i, w: change.w ?? i.w, parentId: parent ?? i.parentId } : i
+					);
+					ops.push(...growItemOps(items, id, htmlBoxSize({ w: page.w, h: fitted }).h));
+				}
 				const result = apply(b, ops);
 				return text(summarize(result, `${id}: new version`, [id]));
 			});
@@ -527,7 +570,7 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 				if (ops.length === 0) return text('already arranged; nothing moved');
 				const result = apply(b, ops);
 				const lines = [`arranged ${targets.length} items (${layout}):`];
-				for (const item of result.items) lines.push(`${item.id} ${rectText(item)}`);
+				for (const item of result.items) lines.push(`${item.id} ${itemRectText(item)}`);
 				return text(lines.join('\n'));
 			})
 	);

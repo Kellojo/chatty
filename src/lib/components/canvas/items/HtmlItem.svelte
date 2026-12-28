@@ -3,7 +3,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { mode } from 'mode-watcher';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
-	import type { BoardItem } from '$lib/boards/items.js';
+	import { HTML_TITLE_BAR, htmlPageSize, type BoardItem } from '$lib/boards/items.js';
 	import { currentHostContext } from '$lib/components/app/html-render-theme.js';
 	import AiBadge from './AiBadge.svelte';
 
@@ -17,7 +17,7 @@
 	}: {
 		item: BoardItem;
 		boardId: string;
-		/** Whether this item may run a live iframe (at most 8 do; others show a title card). */
+		/** Whether this item may run a live iframe (a limited number do; others show a title card). */
 		live: boolean;
 		/** Shows the version without the menu that switches it (a change for everyone). */
 		readOnly: boolean;
@@ -28,6 +28,7 @@
 	const title = $derived(String(item.props.title || 'Untitled page'));
 	const n = $derived(item.html?.n ?? 1);
 	const count = $derived(item.html?.count ?? 1);
+	const page = $derived(htmlPageSize(item));
 	const src = $derived(
 		`/api/boards/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}/html?v=${n}`
 	);
@@ -60,7 +61,8 @@
 	class="flex size-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_oklch(0_0_0/6%),0_4px_16px_oklch(0_0_0/8%)]"
 >
 	<div
-		class="flex h-[34px] shrink-0 items-center gap-1.5 border-b border-border pr-1.5 pl-2.5 text-xs font-medium text-muted-foreground"
+		class="flex shrink-0 items-center gap-1.5 border-b border-border pr-1.5 pl-2.5 text-xs font-medium text-muted-foreground"
+		style:height="{HTML_TITLE_BAR}px"
 	>
 		<AppWindowIcon class="size-3.5 shrink-0" />
 		<span class="truncate text-foreground">{title}</span>
@@ -120,7 +122,7 @@
 			>
 				<AppWindowIcon class="size-6" />
 				<span class="line-clamp-3 text-sm font-medium text-foreground">{title}</span>
-				<span class="text-xs">v{n} · {item.w}×{item.h}</span>
+				<span class="text-xs">v{n} · {Math.round(page.w)}×{Math.round(page.h)}</span>
 			</div>
 		{/if}
 		{#if !interacting}

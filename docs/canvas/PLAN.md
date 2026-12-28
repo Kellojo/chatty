@@ -451,16 +451,16 @@ b.conversation_id = c.id) AS has_board`, exposed as `hasBoard: boolean` on the l
   pass, and a manual smoke test of send, regenerate, a coding turn and a queued message passes in
   both views.
 
-**Rendering performance:** only items intersecting the viewport (+ margin) are mounted, and at
-most **8 live iframes** exist at once (nearest to the viewport centre win). Every other HTML item,
-and any HTML item below 35% zoom, shows its **snapshot** or, if none exists yet, a skeleton
+**Rendering performance:** only items up to a screen away from the viewport are mounted, and at
+most **16 live iframes** (8 on phones) exist at once, at any zoom (visible pages first, nearest to
+the viewport centre win). Every other HTML item shows its **snapshot** or, if none exists yet, a skeleton
 with the title and version.
 
 _Snapshots are optional, and nothing depends on them existing._
 
 - **Baseline (Phase 1b):** a _title card_: title, version, viewport size, and a tiny colour strip
   taken from the page's `<meta name="theme-color">` or body background if it is cheap to read.
-  Hovering or selecting a title card mounts the live iframe, which takes one of the 8 live
+  Hovering or selecting a title card mounts the live iframe, which takes one of the live
   slots, so you can always see the real thing. The minimap draws plain rects and never uses
   snapshots.
 - **Enhancement (Phase 3):** when an HTML version is first shown live, the page takes its own
@@ -757,7 +757,7 @@ id>`. Before running the new turn, the server reverts the ops of every turn whos
 
 - **Local models and spatial reasoning.** Mitigated by optional geometry + `canvas_arrange`; measure in
   Phase 1 with the user's local model before adding more item types.
-- **Iframe count.** Virtualisation, at most 8 live iframes, and title cards (§5).
+- **Iframe count.** Virtualisation, at most 16 live iframes (8 on phones), and title cards (§5).
 - **Two board systems** (§2.1). Mitigated by giving each a clear job and by the tool-collision
   rules. Revisit if the user finds themselves wanting HTML in whiteboard or collaboration in Chatty.
 - **Prompt cost of `canvas_get_board`** on big boards: `describe.ts` caps to ~150 items and summarises

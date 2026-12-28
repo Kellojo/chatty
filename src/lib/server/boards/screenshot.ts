@@ -5,7 +5,7 @@
 
 import fs from 'node:fs/promises';
 import type { Page } from 'playwright-core';
-import type { BoardItem } from '$lib/boards/items.js';
+import { htmlPageSize, type BoardItem } from '$lib/boards/items.js';
 import type { Db } from '../db/index.js';
 import { getConversationAttachment } from '../db/repo/attachments.js';
 import { fetchAllowedImage } from '../net/image-access.js';
@@ -52,7 +52,7 @@ export interface ShotOptions {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)));
 
 /** Loads `html` and waits for it to settle: load, a quiet network, fonts. */
-async function loadAndSettle(page: Page, html: string): Promise<void> {
+export async function loadAndSettle(page: Page, html: string): Promise<void> {
 	await page.setContent(html, { waitUntil: 'load' });
 	await page.waitForLoadState('networkidle', { timeout: SETTLE_MS }).catch(() => undefined);
 	await page
@@ -61,8 +61,9 @@ async function loadAndSettle(page: Page, html: string): Promise<void> {
 }
 
 async function shootPage(item: BoardItem, html: string, n: number, opts: ShotOptions) {
-	const width = clamp(item.w, PAGE_WIDTH.min, PAGE_WIDTH.max);
-	const height = clamp(item.h, 1, MAX_PAGE_HEIGHT);
+	const size = htmlPageSize(item);
+	const width = clamp(size.w, PAGE_WIDTH.min, PAGE_WIDTH.max);
+	const height = clamp(size.h, 1, MAX_PAGE_HEIGHT);
 	return withRenderPage({ width, height, colorScheme: opts.theme }, async (page) => {
 		await loadAndSettle(page, html);
 		let shotHeight = height;

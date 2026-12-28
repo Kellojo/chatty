@@ -213,6 +213,20 @@ export function getItemRow(db: Db, boardId: string, id: string): BoardItemRow | 
 		BoardItemRow | undefined;
 }
 
+/** Whether the user resized this item: then its size is theirs, and new content doesn't change it. */
+export function isSizedByUser(db: Db, boardId: string, id: string): boolean {
+	return !!db
+		.prepare(
+			`SELECT 1 FROM board_ops o JOIN board_items i
+			 ON i.board_id = o.board_id AND i.id = o.item_id AND i.uid = json_extract(o.after, '$.uid')
+			 WHERE o.board_id = ? AND o.item_id = ? AND o.turn_id IS NULL AND o.before IS NOT NULL
+			   AND (json_extract(o.before, '$.w') <> json_extract(o.after, '$.w')
+			     OR json_extract(o.before, '$.h') <> json_extract(o.after, '$.h'))
+			 LIMIT 1`
+		)
+		.get(boardId, id);
+}
+
 export function listItemVersions(db: Db, itemUid: string): Omit<BoardItemVersionRow, 'content'>[] {
 	return db
 		.prepare(

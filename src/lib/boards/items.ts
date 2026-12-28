@@ -39,26 +39,49 @@ export const ITEM_PROPS = {
 	}),
 	arrow: z.object({
 		/** Endpoints relative to the item's x/y. Phase 1: free endpoints, no binding. */
-		points: z.array(point).min(2).max(32).default([
-			[0, 0],
-			[160, 0]
-		]),
+		points: z
+			.array(point)
+			.min(2)
+			.max(32)
+			.default([
+				[0, 0],
+				[160, 0]
+			]),
 		label: z.string().max(200).default('')
 	})
 } satisfies Record<BoardItemType, z.ZodType>;
 
 export type ItemProps<T extends BoardItemType> = z.infer<(typeof ITEM_PROPS)[T]>;
 
+/**
+ * What an html item's box holds besides the page (HtmlItem.svelte): its title bar and a 1px
+ * border all around. Agents give and read the page's own size; items store the whole box.
+ */
+export const HTML_TITLE_BAR = 34;
+const HTML_CHROME = { w: 2, h: HTML_TITLE_BAR + 2 };
+
+/** The box an html item needs to show a page of this size. */
+export function htmlBoxSize(page: { w: number; h: number }): { w: number; h: number } {
+	return { w: page.w + HTML_CHROME.w, h: page.h + HTML_CHROME.h };
+}
+
+/** The page's own size inside an html item's box. */
+export function htmlPageSize(box: { w: number; h: number }): { w: number; h: number } {
+	return { w: Math.max(1, box.w - HTML_CHROME.w), h: Math.max(1, box.h - HTML_CHROME.h) };
+}
+
 /** Default size per type, and the smallest size a resize may reach. */
-export const ITEM_SIZES: Record<BoardItemType, { w: number; h: number; minW: number; minH: number }> =
-	{
-		note: { w: 200, h: 150, minW: 100, minH: 80 },
-		text: { w: 360, h: 48, minW: 60, minH: 24 },
-		image: { w: 320, h: 240, minW: 60, minH: 60 },
-		html: { w: 390, h: 640, minW: 200, minH: 160 },
-		frame: { w: 720, h: 480, minW: 160, minH: 120 },
-		arrow: { w: 160, h: 1, minW: 1, minH: 1 }
-	};
+export const ITEM_SIZES: Record<
+	BoardItemType,
+	{ w: number; h: number; minW: number; minH: number }
+> = {
+	note: { w: 200, h: 150, minW: 100, minH: 80 },
+	text: { w: 360, h: 48, minW: 60, minH: 24 },
+	image: { w: 320, h: 240, minW: 60, minH: 60 },
+	html: { ...htmlBoxSize({ w: 390, h: 640 }), minW: 200, minH: 160 },
+	frame: { w: 720, h: 480, minW: 160, minH: 120 },
+	arrow: { w: 160, h: 1, minW: 1, minH: 1 }
+};
 
 /** Validates and fills defaults for a type's props; throws a ZodError on bad input. */
 export function parseItemProps<T extends BoardItemType>(type: T, props: unknown): ItemProps<T> {
