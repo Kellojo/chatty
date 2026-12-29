@@ -20,8 +20,8 @@
 		boardId: string;
 		/** Whether this item may run a live iframe (a limited number do; others show a picture or a title card). */
 		live: boolean;
-		/** Shows a picture of the page while it isn't live, rather than only its title. */
-		picture: boolean;
+		/** Shows a picture of the page, this large, until it is live, rather than only its title. */
+		picture: 'small' | 'large' | null;
 		/** Shows the version without the menu that switches it (a change for everyone). */
 		readOnly: boolean;
 		interacting: boolean;
@@ -37,7 +37,7 @@
 	);
 	const src = $derived(`${base}/html?v=${n}`);
 	const pictureSrc = $derived(
-		`${base}/picture?v=${n}&theme=${mode.current === 'dark' ? 'dark' : 'light'}&size=${Math.round(page.w)}x${Math.round(page.h)}`
+		`${base}/picture?v=${n}&theme=${mode.current === 'dark' ? 'dark' : 'light'}&size=${Math.round(page.w)}x${Math.round(page.h)}${picture === 'large' ? '&large' : ''}`
 	);
 	/** The picture that couldn't be loaded (no browser on the server): the title card stays. */
 	let failedPicture = $state<string | null>(null);
@@ -50,6 +50,10 @@
 	function sendTheme() {
 		frame?.contentWindow?.postMessage(currentHostContext(mode.current === 'dark'), '*');
 	}
+
+	$effect(() => {
+		if (!live && !interacting) loaded = false;
+	});
 
 	$effect(() => {
 		void mode.current;
@@ -133,18 +137,18 @@
 				<span class="line-clamp-3 text-sm font-medium text-foreground">{title}</span>
 				<span class="text-xs">v{n} · {Math.round(page.w)}×{Math.round(page.h)}</span>
 			</div>
-			{#if picture && failedPicture !== pictureSrc}
-				<!-- Over the title card, which shows until the picture has loaded. -->
-				<img
-					src={pictureSrc}
-					alt=""
-					loading="lazy"
-					decoding="async"
-					draggable="false"
-					class="absolute inset-0 size-full object-cover object-top"
-					onerror={() => (failedPicture = pictureSrc)}
-				/>
-			{/if}
+		{/if}
+		{#if picture && failedPicture !== pictureSrc && !((live || interacting) && loaded)}
+			<!-- Over the title card until the picture has loaded, then over the page until that has. -->
+			<img
+				src={pictureSrc}
+				alt=""
+				loading="lazy"
+				decoding="async"
+				draggable="false"
+				class="pointer-events-none absolute inset-0 size-full object-cover object-top"
+				onerror={() => (failedPicture = pictureSrc)}
+			/>
 		{/if}
 		{#if !interacting}
 			<!-- Keeps clicks on the board (select, drag) until the user enters Interact mode. -->

@@ -42,8 +42,8 @@
 		editing: boolean;
 		interacting: boolean;
 		live: boolean;
-		/** HTML items: show a picture of the page while it isn't live. */
-		picture: boolean;
+		/** HTML items: show a picture of the page, this large, while it isn't live. */
+		picture: 'small' | 'large' | null;
 		/** Image items: show copies at most this wide. */
 		imageWidth?: ImageWidth;
 		fresh: boolean;

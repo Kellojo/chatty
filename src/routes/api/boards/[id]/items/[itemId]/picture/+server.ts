@@ -7,8 +7,8 @@ import { pictureOfPage } from '$lib/server/boards/screenshot.js';
 import type { RequestHandler } from './$types';
 
 /**
- * A small JPEG of an HTML item's page (`?v=` version, `?theme=`), shown instead of the live page
- * on zoomed-out boards. The page's size is also in the URL, so a resized page gets a new picture.
+ * A JPEG of an HTML item's page (`?v=` version, `?theme=`, `?large` for a sharper one), shown
+ * instead of the live page on touch devices until they zoom in close. The page's size is also in the URL, so a resized page gets a new picture.
  */
 export const GET: RequestHandler = async ({ locals, params, url }) => {
 	const user = requireUser(locals);
@@ -19,7 +19,8 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	try {
 		const jpeg = await pictureOfPage(db, board, params.itemId, {
 			version: v != null && /^\d+$/.test(v) ? Number(v) : undefined,
-			theme: url.searchParams.get('theme') === 'dark' ? 'dark' : 'light'
+			theme: url.searchParams.get('theme') === 'dark' ? 'dark' : 'light',
+			size: url.searchParams.has('large') ? 'large' : 'small'
 		});
 		if (!jpeg) error(404, { message: 'Page not found' });
 		return new Response(new Uint8Array(jpeg), {

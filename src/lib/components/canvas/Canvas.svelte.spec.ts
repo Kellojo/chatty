@@ -133,6 +133,7 @@ describe('Canvas', () => {
 
 	it.each([
 		[390, 0.1, '?w=480'],
+		[390, 0.5, '?w=800'],
 		[390, 1, '?w=1280'],
 		[1280, 0.1, '']
 	])('loads images on a %i px wide screen at zoom %f with "%s"', async (width, z, query) => {
@@ -155,9 +156,13 @@ describe('Canvas', () => {
 			.toBe(`/api/conversations/c1/attachments/a1${query}`);
 	});
 
-	it('runs only a few live pages on phones when zoomed in', async () => {
+	it.each([
+		[0.6, 0, 16],
+		[0.7, 4, 12]
+	])('at zoom %f, runs %i live pages on phones', async (z, live, pictures) => {
 		await page.viewport(390, 844);
-		localStorage.setItem('canvas-viewport:some', JSON.stringify({ x: 0, y: 0, z: 0.4 }));
+		const id = `some-${z}`;
+		localStorage.setItem(`canvas-viewport:${id}`, JSON.stringify({ x: 0, y: 0, z }));
 		const pages = Array.from({ length: 16 }, (_, i) => ({
 			...items[2],
 			id: `p${i}`,
@@ -168,10 +173,15 @@ describe('Canvas', () => {
 		}));
 		render(Canvas, {
 			conversationId: 'c1',
-			initialBoard: { ...board, id: 'some', items: pages },
+			initialBoard: { ...board, id, items: pages },
 			session: new CanvasSession()
 		});
-		await expect.poll(() => document.querySelectorAll('[data-item-id^="p"] iframe').length).toBe(8);
+		await expect
+			.poll(() => document.querySelectorAll('[data-item-id^="p"] iframe').length)
+			.toBe(live);
+		expect(
+			document.querySelectorAll('[data-item-id^="p"]:not(:has(iframe)) img[src$="&large"]').length
+		).toBe(pictures);
 	});
 
 	it.each([

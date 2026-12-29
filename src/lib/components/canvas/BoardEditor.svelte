@@ -89,16 +89,15 @@
 	 * Pages in view may use up to `visible` iframes; pages outside the view only load ahead while
 	 * fewer than `ahead` are live.
 	 */
-	const liveLimit = $derived(lowMemory ? { visible: 8, ahead: 4 } : { visible: 32, ahead: 16 });
+	const liveLimit = $derived(lowMemory ? { visible: 4, ahead: 0 } : { visible: 32, ahead: 16 });
 	/**
-	 * Safari paints a live page at full size however small it is shown, so the memory needed grows
-	 * with the board area in view. Below this zoom, low-memory devices show pictures of the pages.
+	 * How close low-memory devices are zoomed in; null elsewhere. Safari keeps live pages, what
+	 * overlaps them, and images in memory at full size however small they are shown, so the memory
+	 * needed grows with the board area in view. Pages are only live when `near`, and pictures
+	 * before that; images are loaded in a size that suits the distance.
 	 */
-	const PICTURE_ZOOM = 0.35;
-	const overview = $derived(lowMemory && viewport.z < PICTURE_ZOOM);
-	/** Images in view are held decoded at the size they were loaded in, however small they are shown. */
-	const imageWidth = $derived(
-		!lowMemory ? undefined : overview ? IMAGE_WIDTHS.overview : IMAGE_WIDTHS.close
+	const distance = $derived(
+		!lowMemory ? null : viewport.z < 0.35 ? 'far' : viewport.z < 0.7 ? 'mid' : 'near'
 	);
 
 	let root = $state<HTMLDivElement | null>(null);
@@ -160,7 +159,7 @@
 		for (const it of selection.items) if (it.type === 'html') add(it.id);
 		// A tap counts as hovering, and so does every pinch that starts on a page.
 		if (!lowMemory) add(hoverHtml);
-		if (overview) return new Set(out.slice(0, liveLimit.visible));
+		if (distance === 'far' || distance === 'mid') return new Set(out.slice(0, liveLimit.visible));
 		// Then the visible pages, then those just outside (loaded before they scroll in), each
 		// nearest first.
 		const v = viewport.visible;
@@ -1064,8 +1063,8 @@
 				editing={editingId === item.id}
 				interacting={interactId === item.id}
 				live={liveHtml.has(item.id)}
-				picture={lowMemory}
-				{imageWidth}
+				picture={distance && (distance === 'far' ? 'small' : 'large')}
+				imageWidth={distance ? IMAGE_WIDTHS[distance] : undefined}
 				fresh={store.fresh.has(item.id)}
 				flash={flashIds.has(item.id)}
 				oncommit={commitText}

@@ -7,7 +7,8 @@ const key = (itemId: string): PictureKey => ({
 	version: 1,
 	width: 390,
 	height: 640,
-	theme: 'light'
+	theme: 'light',
+	size: 'small'
 });
 
 describe('pagePicture', () => {

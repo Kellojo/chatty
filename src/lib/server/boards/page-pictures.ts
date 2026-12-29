@@ -1,5 +1,5 @@
-// Small pictures of HTML pages, which touch devices show in place of the live pages when a board
-// is zoomed out (many live pages use more memory than iOS gives a tab). Rendered in the shared
+// Small pictures of HTML pages, which touch devices show in place of the live pages until a
+// board is zoomed in close (many live pages use more memory than iOS gives a tab). Rendered in the shared
 // headless browser and kept in memory: a page version doesn't change, and browsers cache them too.
 import type { RenderTheme } from './render.js';
 
@@ -13,6 +13,8 @@ const pending = new Map<string, Promise<Buffer>>();
 let running = 0;
 const waiting: Array<() => void> = [];
 
+export type PictureSize = 'small' | 'large';
+
 export interface PictureKey {
 	boardId: string;
 	itemId: string;
@@ -20,6 +22,7 @@ export interface PictureKey {
 	width: number;
 	height: number;
 	theme: RenderTheme;
+	size: PictureSize;
 }
 
 async function limited<T>(fn: () => Promise<T>): Promise<T> {
@@ -53,7 +56,8 @@ export function pagePicture(key: PictureKey, render: () => Promise<Buffer>): Pro
 		key.version,
 		key.width,
 		key.height,
-		key.theme
+		key.theme,
+		key.size
 	]);
 	const cached = cache.get(id);
 	if (cached) {

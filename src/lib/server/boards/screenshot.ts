@@ -12,7 +12,7 @@ import { getConversationAttachment } from '../db/repo/attachments.js';
 import { fetchAllowedImage } from '../net/image-access.js';
 import { withRenderPage } from '../browser/sessions.js';
 import { resolveAttachment } from '../workspaces.js';
-import { pagePicture } from './page-pictures.js';
+import { pagePicture, type PictureSize } from './page-pictures.js';
 import { getItemHtml, listBoardItems, type BoardRow } from './repo.js';
 import { BoardOpError } from './service.js';
 import { boardRenderDocument, itemsToRender, MAX_BOARD_SIDE, type RenderTheme } from './render.js';
@@ -54,12 +54,15 @@ const EXPORT_FORMAT: ShotFormat = {
 	image: { type: 'png' }
 };
 
-/** Pixels in a page's overview picture: enough for a page shown at a third of its size. */
-const MAX_PICTURE_PIXELS = 500_000;
-const PICTURE_FORMAT: ShotFormat = {
+/** Pictures shown in place of pages: `small` for up to a third of a page's size, `large` above. */
+const pictureFormat = (maxRatio: number, maxPixels: number): ShotFormat => ({
 	maxSide: MAX_BOARD_SIDE,
-	pixelRatio: (w, h) => Math.min(1, Math.sqrt(MAX_PICTURE_PIXELS / (w * h))),
+	pixelRatio: (w, h) => Math.min(maxRatio, Math.sqrt(maxPixels / (w * h))),
 	image: { type: 'jpeg', quality: JPEG_QUALITY }
+});
+const PICTURE_FORMATS: Record<PictureSize, ShotFormat> = {
+	small: pictureFormat(1, 500_000),
+	large: pictureFormat(2, 2_000_000)
 };
 
 interface Shot {
@@ -240,7 +243,7 @@ export async function pictureOfPage(
 	db: Db,
 	board: BoardRow,
 	itemId: string,
-	opts: { version?: number; theme: RenderTheme }
+	opts: { version?: number; theme: RenderTheme; size: PictureSize }
 ): Promise<Buffer | undefined> {
 	const item = listBoardItems(db, board.id).find((i) => i.id === itemId);
 	const page = item && getItemHtml(db, board.id, itemId, opts.version);
@@ -251,11 +254,12 @@ export async function pictureOfPage(
 		version: page.n,
 		width: item.w,
 		height: item.h,
-		theme: opts.theme
+		theme: opts.theme,
+		size: opts.size
 	};
 	return pagePicture(
 		key,
-		async () => (await shootPage(item, page.content, PICTURE_FORMAT, opts)).image
+		async () => (await shootPage(item, page.content, PICTURE_FORMATS[opts.size], opts)).image
 	);
 }
 
