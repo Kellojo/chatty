@@ -6,6 +6,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import type { FileMediaKind } from '$lib/coding-file-links.js';
 	import { formatBytes } from '$lib/formats.js';
+	import { rememberVolume } from '$lib/media-volume.js';
 	import CodingFileNotice from './CodingFileNotice.svelte';
 	import ImageViewer from './ImageViewer.svelte';
 
@@ -51,8 +52,12 @@
 	const FOCUS =
 		'outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid';
 
-	/** Leaves room for the dialog's header and margins, so the controls are never cut off. */
-	const FIT = 'max-h-[calc(100dvh-9rem)] short:max-h-[calc(100dvh-5rem)]';
+	/**
+	 * Leaves room for the dialog's header (two rows on phones) and margins, so all of it shows
+	 * without scrolling. The dialog must not be capped below the window's height for this.
+	 */
+	const FIT =
+		'max-h-[calc(100dvh-10.5rem)] sm:max-h-[calc(100dvh-9rem)] short:max-h-[calc(100dvh-5rem)]';
 </script>
 
 {#snippet spinner()}
@@ -75,6 +80,7 @@
 		<!-- svelte-ignore a11y_media_has_caption (the agent's own recordings have none) -->
 		<video
 			{@attach focusPlayer}
+			{@attach rememberVolume}
 			controls
 			playsinline
 			preload="metadata"
@@ -91,6 +97,7 @@
 	<div class="relative flex min-h-32 items-center p-4 sm:p-6">
 		<audio
 			{@attach focusPlayer}
+			{@attach rememberVolume}
 			controls
 			preload="metadata"
 			aria-label={name}

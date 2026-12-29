@@ -446,9 +446,9 @@
 	<Dialog.Content
 		class="flex {compact
 			? 'h-auto'
-			: 'h-[calc(100dvh-2rem)] short:h-[calc(100dvh-1rem)]'} {SHORT_SCREEN} max-h-[60rem] w-full max-w-[calc(100vw-2rem)] flex-col gap-3 p-4 {fitContent
-			? 'sm:w-max sm:max-w-[min(64rem,calc(100vw-2rem))] sm:min-w-[32rem]'
-			: 'sm:max-w-5xl'}"
+			: 'h-[calc(100dvh-2rem)] short:h-[calc(100dvh-1rem)]'} {SHORT_SCREEN} w-full max-w-[calc(100vw-2rem)] flex-col gap-3 p-4 {fitContent
+			? 'max-h-[calc(100dvh-2rem)] sm:w-max sm:max-w-[min(64rem,calc(100vw-2rem))] sm:min-w-[32rem]'
+			: 'max-h-[60rem] sm:max-w-5xl'}"
 		onkeydown={(event) => {
 			// n / p step through the changes, like in a code review.
 			if (!canStepChanges || event.metaKey || event.ctrlKey || event.altKey) return;

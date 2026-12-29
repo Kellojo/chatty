@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
+import '../../../routes/layout.css';
 import Harness from './__shots__/CodingFileHarness.svelte';
 
 const FILE = {
@@ -163,6 +165,60 @@ describe('media files', () => {
 		await expect
 			.element(screen.getByRole('link', { name: /^Download(?! the)/ }))
 			.toHaveAttribute('download', 'odd.mkv');
+	});
+
+	/** Opens a video whose source can't load here, without the viewer hearing about that. */
+	async function openVideo() {
+		stubT3('x');
+		const screen = render(Harness, { content: '[clip](/wt/t1/clip.mp4)' });
+		await screen.getByRole('link', { name: 'clip' }).click();
+		await expect.poll(() => document.querySelector('video')).toBeTruthy();
+		return { screen, video: document.querySelector('video')! };
+	}
+	const muffle = (event: Event) => event.stopImmediatePropagation();
+
+	it.each([
+		[390, 844],
+		[736, 1035],
+		[844, 390],
+		[1280, 800],
+		[2560, 1440]
+	])('shows a whole portrait video without scrolling at %ix%i', async (width, height) => {
+		await page.viewport(width, height);
+		document.addEventListener('error', muffle, true);
+		try {
+			const { video } = await openVideo();
+			// A real picture, so the player has a real size.
+			const canvas = document.createElement('canvas');
+			[canvas.width, canvas.height] = [1080, 1920];
+			canvas.getContext('2d')!.fillRect(0, 0, 1080, 1920);
+			video.srcObject = canvas.captureStream();
+			await expect.poll(() => video.videoHeight).toBe(1920);
+			const region = video.closest('[role="region"]')!;
+			const dialog = video.closest('[role="dialog"]')!;
+			await expect.poll(() => region.scrollHeight - region.clientHeight).toBe(0);
+			// As large as the window allows.
+			expect(video.clientHeight).toBeGreaterThan(height * 0.6);
+			expect(dialog.clientHeight).toBeLessThanOrEqual(height);
+		} finally {
+			document.removeEventListener('error', muffle, true);
+			await page.viewport(1280, 800);
+		}
+	});
+
+	it('starts the next video at the volume last set', async () => {
+		localStorage.removeItem('media-volume');
+		document.addEventListener('error', muffle, true);
+		try {
+			const first = await openVideo();
+			first.video.volume = 0.3;
+			await expect.poll(() => localStorage.getItem('media-volume')).toContain('0.3');
+			await first.screen.unmount();
+			expect((await openVideo()).video.volume).toBeCloseTo(0.3);
+		} finally {
+			document.removeEventListener('error', muffle, true);
+			localStorage.removeItem('media-volume');
+		}
 	});
 
 	it('says a media file is empty, and looks again on Refresh', async () => {
