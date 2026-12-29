@@ -11,14 +11,17 @@
 		item,
 		boardId,
 		live,
+		picture,
 		readOnly,
 		interacting,
 		onversion
 	}: {
 		item: BoardItem;
 		boardId: string;
-		/** Whether this item may run a live iframe (a limited number do; others show a title card). */
+		/** Whether this item may run a live iframe (a limited number do; others show a picture or a title card). */
 		live: boolean;
+		/** Shows a picture of the page while it isn't live, rather than only its title. */
+		picture: boolean;
 		/** Shows the version without the menu that switches it (a change for everyone). */
 		readOnly: boolean;
 		interacting: boolean;
@@ -29,9 +32,15 @@
 	const n = $derived(item.html?.n ?? 1);
 	const count = $derived(item.html?.count ?? 1);
 	const page = $derived(htmlPageSize(item));
-	const src = $derived(
-		`/api/boards/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}/html?v=${n}`
+	const base = $derived(
+		`/api/boards/${encodeURIComponent(boardId)}/items/${encodeURIComponent(item.id)}`
 	);
+	const src = $derived(`${base}/html?v=${n}`);
+	const pictureSrc = $derived(
+		`${base}/picture?v=${n}&theme=${mode.current === 'dark' ? 'dark' : 'light'}&size=${Math.round(page.w)}x${Math.round(page.h)}`
+	);
+	/** The picture that couldn't be loaded (no browser on the server): the title card stays. */
+	let failedPicture = $state<string | null>(null);
 
 	let frame = $state<HTMLIFrameElement | null>(null);
 	let loaded = $state(false);
@@ -124,6 +133,18 @@
 				<span class="line-clamp-3 text-sm font-medium text-foreground">{title}</span>
 				<span class="text-xs">v{n} · {Math.round(page.w)}×{Math.round(page.h)}</span>
 			</div>
+			{#if picture && failedPicture !== pictureSrc}
+				<!-- Over the title card, which shows until the picture has loaded. -->
+				<img
+					src={pictureSrc}
+					alt=""
+					loading="lazy"
+					decoding="async"
+					draggable="false"
+					class="absolute inset-0 size-full object-cover object-top"
+					onerror={() => (failedPicture = pictureSrc)}
+				/>
+			{/if}
 		{/if}
 		{#if !interacting}
 			<!-- Keeps clicks on the board (select, drag) until the user enters Interact mode. -->

@@ -20,6 +20,7 @@
 		editing,
 		interacting,
 		live,
+		picture,
 		fresh,
 		flash,
 		oncommit,
@@ -39,6 +40,8 @@
 		editing: boolean;
 		interacting: boolean;
 		live: boolean;
+		/** HTML items: show a picture of the page while it isn't live. */
+		picture: boolean;
 		fresh: boolean;
 		flash: boolean;
 		oncommit: (id: string, props: Record<string, unknown>, h?: number) => void;
@@ -94,6 +97,7 @@
 			{item}
 			{boardId}
 			{live}
+			{picture}
 			{readOnly}
 			{interacting}
 			onversion={(n) => onversion(item.id, n)}

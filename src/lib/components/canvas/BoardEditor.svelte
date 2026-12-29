@@ -78,17 +78,23 @@
 		false
 	);
 	const readOnly = $derived(phone.current);
+	/** Phones and tablets: iOS closes a tab that uses too much memory. */
+	const touch = new MediaQuery('(pointer: coarse)', false);
+	const lowMemory = $derived(phone.current || touch.current);
 
 	/** Width of ChatView's chat drawer when open (it covers the board's right side). */
 	const DRAWER_W = 392;
 	/**
-	 * Every live HTML item is a whole page in memory, and phones reload a tab that uses too much.
-	 * Pages in view may use up to `visible` iframes, so a zoomed-out board still shows them; pages
-	 * outside the view only load ahead while fewer than `ahead` are live.
+	 * Pages in view may use up to `visible` iframes; pages outside the view only load ahead while
+	 * fewer than `ahead` are live.
 	 */
-	const liveLimit = $derived(
-		phone.current ? { visible: 24, ahead: 8 } : { visible: 32, ahead: 16 }
-	);
+	const liveLimit = $derived(lowMemory ? { visible: 8, ahead: 4 } : { visible: 32, ahead: 16 });
+	/**
+	 * Safari paints a live page at full size however small it is shown, so the memory needed grows
+	 * with the board area in view. Below this zoom, low-memory devices show pictures of the pages.
+	 */
+	const PICTURE_ZOOM = 0.35;
+	const overview = $derived(lowMemory && viewport.z < PICTURE_ZOOM);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -147,7 +153,9 @@
 		const add = (id: string | null) => id && !out.includes(id) && out.push(id);
 		add(interactId);
 		for (const it of selection.items) if (it.type === 'html') add(it.id);
-		add(hoverHtml);
+		// A tap counts as hovering, and so does every pinch that starts on a page.
+		if (!lowMemory) add(hoverHtml);
+		if (overview) return new Set(out.slice(0, liveLimit.visible));
 		// Then the visible pages, then those just outside (loaded before they scroll in), each
 		// nearest first.
 		const v = viewport.visible;
@@ -1034,7 +1042,7 @@
 	{/if}
 
 	<div
-		class="absolute top-0 left-0 z-0 origin-top-left {animating
+		class="absolute top-0 left-0 z-0 origin-top-left {animating && !lowMemory
 			? 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out'
 			: ''}"
 		style:transform="translate({viewport.x}px, {viewport.y}px) scale({viewport.z})"
@@ -1051,6 +1059,7 @@
 				editing={editingId === item.id}
 				interacting={interactId === item.id}
 				live={liveHtml.has(item.id)}
+				picture={lowMemory}
 				fresh={store.fresh.has(item.id)}
 				flash={flashIds.has(item.id)}
 				oncommit={commitText}

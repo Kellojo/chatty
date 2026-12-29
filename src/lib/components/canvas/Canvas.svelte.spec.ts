@@ -105,7 +105,7 @@ describe('Canvas', () => {
 		expect(live('away')).toBe(false);
 	});
 
-	it('shows every page of a zoomed-out board on phones, but loads few ahead', async () => {
+	it('shows pictures instead of live pages on a zoomed-out board on phones', async () => {
 		await page.viewport(390, 844);
 		localStorage.setItem('canvas-viewport:many', JSON.stringify({ x: 0, y: 0, z: 0.1 }));
 		// The view is 3900 x 8440 board px at 10%.
@@ -125,10 +125,29 @@ describe('Canvas', () => {
 			},
 			session: new CanvasSession()
 		});
-		const live = (prefix: string) =>
-			document.querySelectorAll(`[data-item-id^="${prefix}"] iframe`).length;
-		await expect.poll(() => live('in')).toBe(20);
-		expect(live('out')).toBe(0);
+		await expect
+			.poll(() => document.querySelectorAll('[data-item-id^="in"] img[src*="/picture?v=2"]').length)
+			.toBe(20);
+		expect(document.querySelectorAll('[data-item-id] iframe').length).toBe(0);
+	});
+
+	it('runs only a few live pages on phones when zoomed in', async () => {
+		await page.viewport(390, 844);
+		localStorage.setItem('canvas-viewport:some', JSON.stringify({ x: 0, y: 0, z: 0.4 }));
+		const pages = Array.from({ length: 16 }, (_, i) => ({
+			...items[2],
+			id: `p${i}`,
+			x: (i % 4) * 220,
+			y: Math.floor(i / 4) * 200,
+			w: 200,
+			h: 180
+		}));
+		render(Canvas, {
+			conversationId: 'c1',
+			initialBoard: { ...board, id: 'some', items: pages },
+			session: new CanvasSession()
+		});
+		await expect.poll(() => document.querySelectorAll('[data-item-id^="p"] iframe').length).toBe(8);
 	});
 
 	it.each([

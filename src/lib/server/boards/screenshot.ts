@@ -12,6 +12,7 @@ import { getConversationAttachment } from '../db/repo/attachments.js';
 import { fetchAllowedImage } from '../net/image-access.js';
 import { withRenderPage } from '../browser/sessions.js';
 import { resolveAttachment } from '../workspaces.js';
+import { pagePicture } from './page-pictures.js';
 import { getItemHtml, listBoardItems, type BoardRow } from './repo.js';
 import { BoardOpError } from './service.js';
 import { boardRenderDocument, itemsToRender, MAX_BOARD_SIDE, type RenderTheme } from './render.js';
@@ -51,6 +52,14 @@ const EXPORT_FORMAT: ShotFormat = {
 	maxSide: 5000,
 	pixelRatio: (w, h) => Math.min(2, Math.sqrt(MAX_EXPORT_PIXELS / (w * h))),
 	image: { type: 'png' }
+};
+
+/** Pixels in a page's overview picture: enough for a page shown at a third of its size. */
+const MAX_PICTURE_PIXELS = 500_000;
+const PICTURE_FORMAT: ShotFormat = {
+	maxSide: MAX_BOARD_SIDE,
+	pixelRatio: (w, h) => Math.min(1, Math.sqrt(MAX_PICTURE_PIXELS / (w * h))),
+	image: { type: 'jpeg', quality: JPEG_QUALITY }
 };
 
 interface Shot {
@@ -224,6 +233,30 @@ export async function exportBoardImage(
 		if (page) return (await shootPage(only, page.content, EXPORT_FORMAT, opts)).image;
 	}
 	return (await shootItems(db, board, items, EXPORT_FORMAT, opts)).image;
+}
+
+/** A small JPEG of an HTML item's page for zoomed-out boards; undefined when there is no such page. */
+export async function pictureOfPage(
+	db: Db,
+	board: BoardRow,
+	itemId: string,
+	opts: { version?: number; theme: RenderTheme }
+): Promise<Buffer | undefined> {
+	const item = listBoardItems(db, board.id).find((i) => i.id === itemId);
+	const page = item && getItemHtml(db, board.id, itemId, opts.version);
+	if (!page) return undefined;
+	const key = {
+		boardId: board.id,
+		itemId,
+		version: page.n,
+		width: item.w,
+		height: item.h,
+		theme: opts.theme
+	};
+	return pagePicture(
+		key,
+		async () => (await shootPage(item, page.content, PICTURE_FORMAT, opts)).image
+	);
 }
 
 /** The items laid out as on the board. */
