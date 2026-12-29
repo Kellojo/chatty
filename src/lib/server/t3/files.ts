@@ -1,5 +1,6 @@
-// Text files a coding agent links to in its replies (`[a.ts:4](/repo/a.ts:4)`),
-// read from the T3 machine with `projects.readFile` (needs the token's
+// Files a coding agent links to in its replies (`[a.ts:4](/repo/a.ts:4)`),
+// read from the T3 machine: text with `projects.readFile`, videos and other
+// binary files as a stream from a URL T3 signs (both need the token's
 // `filesystem:read` scope). T3 only reads inside the `cwd` it is given, so a
 // file inside the task's workspace is read relative to it; one outside is read
 // only if the agent itself put that path in the conversation, the same rule
@@ -9,8 +10,9 @@ import type { CodingFileContents } from '$lib/coding-file-links.js';
 import type { Db } from '../db/index.js';
 import { getCodingConversationForUser } from '../db/repo/coding-conversations.js';
 import { getCodingEnvironment, type CodingEnvironmentRow } from '../db/repo/coding-environments.js';
-import { isReferenced } from './assets.js';
-import { T3ClientError } from './client.js';
+import { decryptSecret } from '../crypto.js';
+import { isReferenced, signThreadFile } from './assets.js';
+import { t3OpenBinary, T3ClientError } from './client.js';
 import { withT3Connection } from './pool.js';
 import { shellThread, taskWorkingDirectory } from './review.js';
 import { CodingTaskError } from './tasks.js';
@@ -122,51 +124,133 @@ export async function workspaceFile(
 	}
 }
 
+interface LocatedFile {
+	/** The folder T3 reads the file in, and the file's path relative to it. */
+	cwd: string;
+	relativePath: string;
+	absolutePath: string;
+	/** Path inside the task's workspace, or null outside it. */
+	workspacePath: string | null;
+}
+
+/** Where a file the agent linked is, or the error for one that may not be read. */
+async function locateCodingFile(
+	db: Db,
+	conversationId: string,
+	{ coding, env, threadId }: ReturnType<typeof taskOnT3>,
+	path: string
+): Promise<LocatedFile> {
+	const thread = await shellThread(env, threadId);
+	const workspace = await taskWorkingDirectory(env, thread, coding.project_id);
+	const inside = workspace ? workspaceRelativePath(workspace, path) : null;
+	if (workspace && inside) {
+		return {
+			cwd: workspace,
+			relativePath: inside,
+			absolutePath: isAbsolute(path) ? path : joinPath(workspace, inside),
+			workspacePath: inside
+		};
+	}
+	// T3 doesn't expand `~`, and Chatty can't know the coding machine's home folder.
+	if (path.startsWith('~')) {
+		throw new CodingTaskError(
+			404,
+			"Paths starting with ~ can't be opened. Ask the agent for the file's full path."
+		);
+	}
+	const parts = WINDOWS_ROOT.test(path) || path.startsWith('/') ? splitAbsolute(path) : null;
+	if (!parts || !isReferenced(db, conversationId, path)) {
+		throw new CodingTaskError(404, "This file is outside the task's workspace");
+	}
+	return { cwd: parts[0], relativePath: parts[1], absolutePath: path, workspacePath: null };
+}
+
+/** Players ask for a video in many small ranges; T3's signed URLs last an hour. */
+const SIGNED_URL_TTL_MS = 5 * 60_000;
+const MAX_SIGNED_URLS = 200;
+const signedUrls = new Map<string, { url: string; expires: number }>();
+
+/**
+ * Opens a file of any type and size as T3's response (200, 206 or 416), its body unread.
+ * The same files may be opened as with readCodingFile.
+ */
+export async function openCodingFile(
+	db: Db,
+	userId: string,
+	conversationId: string,
+	path: string,
+	range: string | null
+): Promise<Response> {
+	const task = taskOnT3(db, userId, conversationId);
+	const { env, threadId } = task;
+	const token = decryptSecret(env.token_enc);
+	const key = JSON.stringify([conversationId, env.id, env.base_url, threadId, path]);
+	try {
+		const known = signedUrls.get(key);
+		if (known && known.expires > Date.now()) {
+			const res = await t3OpenBinary(env.base_url, token, known.url, range);
+			if (res) return res;
+		}
+		// Not signed yet, or the file was replaced since (a signed URL is for one exact file).
+		signedUrls.delete(key);
+		const { absolutePath } = await locateCodingFile(db, conversationId, task, path);
+		const url = await signThreadFile(env, threadId, absolutePath, { anyType: true });
+		const res = url ? await t3OpenBinary(env.base_url, token, url, range) : null;
+		if (!url || !res) {
+			throw new CodingTaskError(
+				404,
+				"This file isn't available on the coding machine. It may have been moved or deleted."
+			);
+		}
+		if (signedUrls.size >= MAX_SIGNED_URLS) {
+			signedUrls.delete(signedUrls.keys().next().value as string);
+		}
+		signedUrls.set(key, { url, expires: Date.now() + SIGNED_URL_TTL_MS });
+		return res;
+	} catch (e) {
+		throw toFileError(e);
+	}
+}
+
 export async function readCodingFile(
 	db: Db,
 	userId: string,
 	conversationId: string,
 	path: string
 ): Promise<CodingFileContents> {
-	const { coding, env, threadId } = taskOnT3(db, userId, conversationId);
+	const task = taskOnT3(db, userId, conversationId);
+	const { env } = task;
 
 	try {
-		const thread = await shellThread(env, threadId);
-		const workspace = await taskWorkingDirectory(env, thread, coding.project_id);
-		const inside = workspace ? workspaceRelativePath(workspace, path) : null;
-
-		let cwd: string;
-		let relativePath: string;
-		let absolutePath: string;
-		if (workspace && inside) {
-			cwd = workspace;
-			relativePath = inside;
-			absolutePath = isAbsolute(path) ? path : joinPath(workspace, inside);
-		} else {
-			// T3 doesn't expand `~`, and Chatty can't know the coding machine's home folder.
-			if (path.startsWith('~')) {
-				throw new CodingTaskError(
-					404,
-					"Paths starting with ~ can't be opened. Ask the agent for the file's full path."
-				);
-			}
-			const parts = WINDOWS_ROOT.test(path) || path.startsWith('/') ? splitAbsolute(path) : null;
-			if (!parts || !isReferenced(db, conversationId, path)) {
-				throw new CodingTaskError(404, "This file is outside the task's workspace");
-			}
-			[cwd, relativePath] = parts;
-			absolutePath = path;
-		}
-
-		const result = rec(
-			await withT3Connection(env, (conn) =>
-				conn.call('projects.readFile', { cwd, relativePath, allowMissing: true })
-			)
+		const { cwd, relativePath, absolutePath, workspacePath } = await locateCodingFile(
+			db,
+			conversationId,
+			task,
+			path
 		);
+		let result: Rec | null;
+		try {
+			result = rec(
+				await withT3Connection(env, (conn) =>
+					conn.call('projects.readFile', { cwd, relativePath, allowMissing: true })
+				)
+			);
+		} catch (e) {
+			if (!(e instanceof T3ClientError) || e.reason !== 'binary_file') throw e;
+			return {
+				absolutePath,
+				workspacePath,
+				exists: true,
+				binary: true,
+				contents: '',
+				byteLength: 0,
+				truncated: false
+			};
+		}
 		const contents = typeof result?.contents === 'string' ? result.contents : '';
 		return {
 			absolutePath,
-			workspacePath: inside,
+			workspacePath,
 			exists: result?.exists !== false,
 			contents,
 			byteLength: typeof result?.byteLength === 'number' ? result.byteLength : contents.length,

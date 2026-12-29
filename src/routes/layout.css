@@ -12,6 +12,8 @@
 @source not '../lib/dev';
 
 @custom-variant dark (&:is(.dark *));
+/* A phone held sideways: little height to spare. */
+@custom-variant short (@media (max-height: 500px));
 
 :root {
 	--background: oklch(0.98 0.002 60);

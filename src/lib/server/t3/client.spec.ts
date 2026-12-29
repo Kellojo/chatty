@@ -3,8 +3,10 @@ import {
 	T3ClientError,
 	exchangePairingToken,
 	fetchEnvironmentDescriptor,
+	describeFailureCause,
 	t3FetchBinary,
-	t3HttpGet
+	t3HttpGet,
+	t3OpenBinary
 } from './client.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -117,6 +119,49 @@ describe('untrusted server responses', () => {
 		await t3FetchBinary('http://devbox:3773', 't', '/api/assets/a.png', 1024);
 		expect(timeout).toHaveBeenLastCalledWith(60_000);
 		timeout.mockRestore();
+	});
+});
+
+describe('t3OpenBinary', () => {
+	const stub = (res: Response) => {
+		const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => res);
+		vi.stubGlobal('fetch', fetchMock);
+		return fetchMock;
+	};
+	const open = (range: string | null) =>
+		t3OpenBinary('http://devbox:3773', 't', '/api/assets/a.mp4', range);
+
+	it('asks for the range uncompressed and passes the answer on unread', async () => {
+		const res = new Response('ab', { status: 206, headers: { 'content-range': 'bytes 0-1/9' } });
+		const fetchMock = stub(res);
+		expect(await open('bytes=0-1')).toBe(res);
+		expect(res.bodyUsed).toBe(false);
+		expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
+			range: 'bytes=0-1',
+			'accept-encoding': 'identity'
+		});
+	});
+
+	it('returns null for a missing file and throws for other failures', async () => {
+		stub(new Response(null, { status: 404 }));
+		expect(await open(null)).toBeNull();
+		stub(new Response(null, { status: 500 }));
+		await expect(open(null)).rejects.toMatchObject({ kind: 'remote' });
+	});
+});
+
+describe('describeFailureCause', () => {
+	it("explains why a file can't be read instead of T3's generic message", () => {
+		const error = {
+			_tag: 'ProjectReadFileError',
+			failure: 'binary_file',
+			message: "Failed to read workspace file 'a.mp4' in 'C:\\repo'."
+		};
+		expect(describeFailureCause([{ _tag: 'Fail', error }])).toEqual({
+			message: "This is a binary file, so it can't be shown.",
+			unauthorized: false,
+			reason: 'binary_file'
+		});
 	});
 });
 

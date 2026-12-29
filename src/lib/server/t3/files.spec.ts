@@ -6,10 +6,13 @@ process.env.APP_SECRET = 'test-secret-test-secret';
 
 const call = vi.fn<(tag: string, payload?: unknown) => Promise<unknown>>();
 const t3HttpGet = vi.fn(async (): Promise<unknown> => ({}));
+const t3OpenBinary =
+	vi.fn<(base: string, token: string, path: string, range: string | null) => Promise<unknown>>();
 const { T3ClientError } = await import('./client.js');
 vi.doMock('./client.js', () => ({
 	connectT3: vi.fn(async () => ({ closed: false, call, onClose: () => () => {}, close: vi.fn() })),
 	t3HttpGet,
+	t3OpenBinary,
 	T3ClientError
 }));
 vi.doMock('../events/bus.js', () => ({ publishServerEvent: vi.fn() }));
@@ -19,7 +22,7 @@ const conversations = await import('../db/repo/conversations.js');
 const coding = await import('../db/repo/coding-conversations.js');
 const { createMessage } = await import('../db/repo/messages.js');
 const { createCodingEnvironment } = await import('../db/repo/coding-environments.js');
-const { readCodingFile, workspaceRelativePath } = await import('./files.js');
+const { openCodingFile, readCodingFile, workspaceRelativePath } = await import('./files.js');
 const { closeAllT3Connections } = await import('./pool.js');
 
 describe('workspaceRelativePath', () => {
@@ -57,6 +60,7 @@ describe('readCodingFile', () => {
 		closeAllT3Connections();
 		call.mockReset();
 		t3HttpGet.mockReset();
+		t3OpenBinary.mockReset();
 		db = openDatabase(':memory:');
 		const now = Date.now();
 		db.prepare(
@@ -153,6 +157,63 @@ describe('readCodingFile', () => {
 		await expect(readCodingFile(db, 'u1', conversationId, 'a.png')).rejects.toMatchObject({
 			status: 422,
 			message: "This is a binary file, so it can't be shown."
+		});
+	});
+
+	it('reports a binary file instead of failing', async () => {
+		call.mockRejectedValueOnce(new T3ClientError('Binary', 'remote', 'binary_file'));
+		await expect(readCodingFile(db, 'u1', conversationId, 'a.bin')).resolves.toMatchObject({
+			absolutePath: '/wt/t1/a.bin',
+			exists: true,
+			binary: true,
+			contents: ''
+		});
+	});
+
+	it('streams a file from the URL T3 signs, and reuses that URL for the next range', async () => {
+		call.mockResolvedValue({ relativeUrl: '/api/assets/sig/clip.mp4' });
+		const partial = new Response('ab', { status: 206 });
+		t3OpenBinary.mockResolvedValue(partial);
+		const open = (range: string) => openCodingFile(db, 'u1', conversationId, 'out/clip.mp4', range);
+		expect(await open('bytes=0-1')).toBe(partial);
+		await open('bytes=2-3');
+		expect(call).toHaveBeenCalledExactlyOnceWith('assets.createUrl', {
+			resource: {
+				_tag: 'media-file',
+				threadId: 't1',
+				path: '/wt/t1/out/clip.mp4',
+				disposition: 'attachment'
+			}
+		});
+		expect(t3OpenBinary).toHaveBeenLastCalledWith(
+			'http://t3.test',
+			'token',
+			'/api/assets/sig/clip.mp4',
+			'bytes=2-3'
+		);
+
+		// Rewritten by the agent: the old URL is gone, so it's signed again.
+		t3OpenBinary.mockResolvedValueOnce(null);
+		expect(await open('bytes=4-5')).toBe(partial);
+		expect(call).toHaveBeenCalledTimes(2);
+		// A signed URL doesn't open the file for anyone else.
+		await expect(
+			openCodingFile(db, 'u2', conversationId, 'out/clip.mp4', null)
+		).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('only streams files outside the workspace the agent referenced', async () => {
+		await expect(
+			openCodingFile(db, 'u1', conversationId, '/home/me/private.mp4', null)
+		).rejects.toMatchObject({ status: 404 });
+		expect(call).not.toHaveBeenCalled();
+	});
+
+	it('says when a file to stream is gone', async () => {
+		call.mockRejectedValueOnce(new T3ClientError('Not found', 'remote'));
+		await expect(openCodingFile(db, 'u1', conversationId, 'gone.mp4', null)).rejects.toMatchObject({
+			status: 404,
+			message: expect.stringContaining('moved or deleted')
 		});
 	});
 

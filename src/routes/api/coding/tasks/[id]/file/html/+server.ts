@@ -24,6 +24,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	try {
 		const file = await readCodingFile(getDb(), user.id, params.id, path);
 		if (!file.exists) return sandboxedHtmlError(404, 'This file no longer exists');
+		if (file.binary) return sandboxedHtmlError(422, "This file isn't text, so it can't be shown");
 		const html = withDefaultColorScheme(file.contents, scheme);
 		return sandboxedHtmlResponse(file.truncated ? withTruncatedNotice(html) : html);
 	} catch (e) {

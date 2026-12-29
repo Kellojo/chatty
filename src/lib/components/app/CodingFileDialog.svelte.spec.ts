@@ -130,6 +130,64 @@ describe('coding file links', () => {
 	});
 });
 
+describe('media files', () => {
+	it('plays a video from the raw route instead of reading it as text', async () => {
+		const fetchMock = stubT3();
+		const screen = render(Harness, { content: '[clip](/wt/t1/clip.mp4)' });
+		await screen.getByRole('link', { name: 'clip' }).click();
+		const dialog = screen.getByRole('dialog');
+		await expect
+			.element(dialog.getByRole('link', { name: 'Download the file' }))
+			.toHaveAttribute(
+				'href',
+				'/api/coding/tasks/c-1/file/raw/clip.mp4?path=%2Fwt%2Ft1%2Fclip.mp4&download=1'
+			);
+		expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/file?'))).toBe(false);
+	});
+
+	it('says why a media file is missing', async () => {
+		stubT3({ message: "This file isn't available on the coding machine." }, 404);
+		const screen = render(Harness, { content: '[clip](/wt/t1/gone.mp4)' });
+		await screen.getByRole('link', { name: 'clip' }).click();
+		await expect
+			.element(screen.getByText("This file isn't available on the coding machine."))
+			.toBeVisible();
+	});
+
+	it("offers a download when the browser can't play the file", async () => {
+		// The page itself can't reach the route, but the check finds the file.
+		stubT3('x');
+		const screen = render(Harness, { content: '[clip](/wt/t1/odd.mkv)' });
+		await screen.getByRole('link', { name: 'clip' }).click();
+		await expect.element(screen.getByText("This browser can't play this video")).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', { name: /^Download(?! the)/ }))
+			.toHaveAttribute('download', 'odd.mkv');
+	});
+
+	it('says a media file is empty, and looks again on Refresh', async () => {
+		const fetchMock = vi.fn(
+			async () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */0' } })
+		);
+		vi.stubGlobal('fetch', fetchMock);
+		const screen = render(Harness, { content: '[clip](/wt/t1/new.mp4)' });
+		await screen.getByRole('link', { name: 'clip' }).click();
+		await expect.element(screen.getByText('This file is empty')).toBeVisible();
+		await screen.getByRole('button', { name: 'Reload the file' }).click();
+		await expect.poll(() => fetchMock.mock.calls.length).toBe(2);
+	});
+
+	it('offers a download for other binary files', async () => {
+		stubT3({ ...FILE, contents: '', binary: true });
+		const screen = render(Harness, { content: '[zip](/wt/t1/build.zip)' });
+		await screen.getByRole('link', { name: 'zip' }).click();
+		await expect.element(screen.getByText('Binary file')).toBeVisible();
+		await expect
+			.element(screen.getByRole('link', { name: /^Download(?! the)/ }))
+			.toHaveAttribute('download', 'build.zip');
+	});
+});
+
 describe('file previews', () => {
 	const file = (absolutePath: string, contents: string) => ({
 		...FILE,

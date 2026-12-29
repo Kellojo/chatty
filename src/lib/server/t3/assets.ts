@@ -8,8 +8,8 @@ import { decryptSecret } from '../crypto.js';
 import type { Db } from '../db/index.js';
 import { getCodingConversationForUser } from '../db/repo/coding-conversations.js';
 import { getCodingEnvironment, type CodingEnvironmentRow } from '../db/repo/coding-environments.js';
-import { t3FetchBinary, T3ClientError, type T3Connection } from './client.js';
-import { acquireT3Connection } from './pool.js';
+import { t3FetchBinary, T3ClientError } from './client.js';
+import { withT3Connection } from './pool.js';
 import { CodingTaskError } from './tasks.js';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -90,6 +90,37 @@ export async function fetchCodingImage(
 }
 
 /**
+ * The short-lived URL T3 signs for a file on the thread's machine (a path on the T3 server),
+ * or null when it has no such file. Without `anyType` T3 only signs media files; with it any
+ * file, sent as `application/octet-stream`. The caller decides which paths may be read.
+ */
+export async function signThreadFile(
+	env: CodingEnvironmentRow,
+	threadId: string,
+	path: string,
+	{ anyType = false } = {}
+): Promise<string | null> {
+	const resource = {
+		_tag: 'media-file',
+		threadId,
+		path,
+		...(anyType ? { disposition: 'attachment' } : {})
+	};
+	let url: unknown;
+	try {
+		const result = await withT3Connection(env, (conn) =>
+			conn.call<{ relativeUrl?: unknown }>('assets.createUrl', { resource })
+		);
+		url = result?.relativeUrl;
+	} catch (e) {
+		if (e instanceof T3ClientError && e.kind === 'remote') return null;
+		throw e;
+	}
+	// Signed URLs are always same-server paths; refuse anything else.
+	return typeof url === 'string' && url.startsWith('/api/assets/') ? url : null;
+}
+
+/**
  * A raster image on the thread's machine, through a URL T3 signs for it. The caller decides
  * which paths may be read (see fetchCodingImage, and the canvas's workspace files).
  */
@@ -99,35 +130,10 @@ export async function fetchThreadImage(
 	path: string
 ): Promise<CodingAsset> {
 	const token = decryptSecret(env.token_enc);
-	let relativeUrl: string | null;
-	const lease = acquireT3Connection(env);
-	try {
-		let conn: T3Connection;
-		try {
-			conn = await lease.connection();
-		} catch (e) {
-			throw toAssetError(e);
-		}
-		try {
-			const result = await conn.call<{ relativeUrl?: unknown }>('assets.createUrl', {
-				resource: { _tag: 'media-file', threadId, path }
-			});
-			relativeUrl = typeof result?.relativeUrl === 'string' ? result.relativeUrl : null;
-		} catch (e) {
-			if (e instanceof T3ClientError && e.kind === 'unauthorized') throw toAssetError(e);
-			throw new CodingTaskError(404, 'Image not available on the coding machine');
-		}
-	} finally {
-		lease.release();
-	}
-	// Signed URLs are always same-server paths; refuse anything else.
-	if (!relativeUrl || !relativeUrl.startsWith('/api/assets/')) {
-		throw new CodingTaskError(404, 'Image not available on the coding machine');
-	}
-
 	let file: Awaited<ReturnType<typeof t3FetchBinary>>;
 	try {
-		file = await t3FetchBinary(env.base_url, token, relativeUrl, MAX_IMAGE_BYTES);
+		const signed = await signThreadFile(env, threadId, path);
+		file = signed ? await t3FetchBinary(env.base_url, token, signed, MAX_IMAGE_BYTES) : null;
 	} catch (e) {
 		throw toAssetError(e);
 	}

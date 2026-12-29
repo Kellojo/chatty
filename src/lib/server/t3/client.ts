@@ -30,7 +30,9 @@ const MAX_BODY_BYTES = 16 * 1024 * 1024;
 export class T3ClientError extends Error {
 	constructor(
 		message: string,
-		readonly kind: 'unreachable' | 'unauthorized' | 'incompatible' | 'protocol' | 'remote'
+		readonly kind: 'unreachable' | 'unauthorized' | 'incompatible' | 'protocol' | 'remote',
+		/** T3's machine-readable reason, when the error carries one (`binary_file`). */
+		readonly reason: string | null = null
 	) {
 		super(message);
 		this.name = 'T3ClientError';
@@ -57,6 +59,14 @@ async function fetchWithTimeout(
 	init: RequestInit = {},
 	timeoutMs = HTTP_TIMEOUT_MS
 ): Promise<Response> {
+	return guardedFetch(url, init, AbortSignal.timeout(timeoutMs));
+}
+
+async function guardedFetch(
+	url: string,
+	init: RequestInit,
+	signal: AbortSignal
+): Promise<Response> {
 	const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
 	// The URL is user-configured. T3 servers legitimately live on loopback/LAN/
 	// tailnet addresses, but never on link-local (cloud metadata) ranges.
@@ -67,7 +77,7 @@ async function fetchWithTimeout(
 		return await fetch(url, {
 			...init,
 			redirect: 'error',
-			signal: AbortSignal.timeout(timeoutMs),
+			signal,
 			// undici-specific option honoured by Node's built-in fetch.
 			dispatcher: linkLocalGuardedAgent
 		} as RequestInit);
@@ -259,7 +269,11 @@ const REASON_MESSAGES: Record<string, Record<string, string>> = {
 };
 
 /** Turns an encoded Effect `Exit` failure cause into a readable message. */
-export function describeFailureCause(cause: unknown): { message: string; unauthorized: boolean } {
+export function describeFailureCause(cause: unknown): {
+	message: string;
+	unauthorized: boolean;
+	reason?: string;
+} {
 	const reasons = Array.isArray(cause) ? cause : [];
 	for (const reason of reasons) {
 		if (!reason || typeof reason !== 'object') continue;
@@ -277,8 +291,10 @@ export function describeFailureCause(cause: unknown): { message: string; unautho
 			const reason = str(err.reason) ?? str(err.failure);
 			const byReason = reason ? REASON_MESSAGES[tag]?.[reason] : undefined;
 			return {
-				message: str(err.message) ?? str(err.detail) ?? byReason ?? tag,
-				unauthorized: false
+				// T3 also sends generic messages ("Failed to read workspace file …"): ours say why.
+				message: byReason ?? str(err.message) ?? str(err.detail) ?? tag,
+				unauthorized: false,
+				...(reason ? { reason } : {})
 			};
 		}
 		if (r._tag === 'Die') {
@@ -293,6 +309,11 @@ export function describeFailureCause(cause: unknown): { message: string; unautho
 		if (r._tag === 'Interrupt') return { message: 'Request was interrupted', unauthorized: false };
 	}
 	return { message: 'Request failed', unauthorized: false };
+}
+
+function failureError(cause: unknown): T3ClientError {
+	const { message, unauthorized, reason } = describeFailureCause(cause);
+	return new T3ClientError(message, unauthorized ? 'unauthorized' : 'remote', reason);
 }
 
 type StreamHandlers = {
@@ -467,8 +488,7 @@ export class T3Connection {
 			if (exit._tag === 'Success') {
 				stream.onEnd(null);
 			} else {
-				const { message: text, unauthorized } = describeFailureCause(exit.cause);
-				stream.onEnd(new T3ClientError(text, unauthorized ? 'unauthorized' : 'remote'));
+				stream.onEnd(failureError(exit.cause));
 			}
 			return;
 		}
@@ -480,8 +500,7 @@ export class T3Connection {
 		if (exit._tag === 'Success') {
 			pending.resolve(exit.value);
 		} else {
-			const { message: text, unauthorized } = describeFailureCause(exit.cause);
-			pending.reject(new T3ClientError(text, unauthorized ? 'unauthorized' : 'remote'));
+			pending.reject(failureError(exit.cause));
 		}
 	}
 
@@ -549,6 +568,49 @@ export async function t3FetchBinary(
 		contentType: res.headers.get('content-type') ?? 'application/octet-stream',
 		bytes: await readBody(res, maxBytes, 'File too large')
 	};
+}
+
+/**
+ * Opens a binary T3 resource (a signed `/api/assets/…` URL) without reading its
+ * body, so files of any size can be passed on, in part with `range` (a `Range`
+ * header). Only the wait for the headers is timed: a video may play for hours.
+ * Returns null when T3 doesn't have it; 416 is passed on, other failures throw.
+ */
+export async function t3OpenBinary(
+	baseUrl: string,
+	token: string,
+	path: string,
+	range: string | null
+): Promise<Response | null> {
+	const abort = new AbortController();
+	const timer = setTimeout(
+		() => abort.abort(new DOMException('Timed out', 'TimeoutError')),
+		HTTP_TIMEOUT_MS
+	);
+	let res: Response;
+	try {
+		res = await guardedFetch(
+			joinUrl(baseUrl, path),
+			{
+				headers: {
+					authorization: `Bearer ${token}`,
+					// Compressed bytes would no longer match the length and range headers.
+					'accept-encoding': 'identity',
+					...(range ? { range } : {})
+				}
+			},
+			abort.signal
+		);
+	} finally {
+		clearTimeout(timer);
+	}
+	if (res.ok || res.status === 416) return res;
+	await res.body?.cancel().catch(() => {});
+	if (res.status === 404) return null;
+	if (res.status === 401 || res.status === 403) {
+		throw new T3ClientError('Access token was rejected or lacks permission', 'unauthorized');
+	}
+	throw new T3ClientError(`Request failed (${res.status})`, 'remote');
 }
 
 /**

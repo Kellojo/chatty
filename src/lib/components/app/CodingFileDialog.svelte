@@ -7,17 +7,20 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import FileCodeIcon from '@lucide/svelte/icons/file-code';
-	import FileXIcon from '@lucide/svelte/icons/file-x';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import FileIcon from '@lucide/svelte/icons/file';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import { declaresColorScheme } from '$lib/html-render.js';
 	import {
 		CODING_FILES_CONTEXT,
+		codingFileRawUrl,
 		fileLanguage,
+		fileMediaKind,
 		filePreviewKind,
 		splitFilePath,
 		type CodingFilesViewer,
@@ -33,9 +36,11 @@
 		findDiffFile,
 		type CodingDiffFile
 	} from '$lib/coding-diff.js';
-	import { formatCount } from '$lib/formats.js';
+	import { formatBytes, formatCount } from '$lib/formats.js';
 	import { streamdownHighlighter } from '$lib/components/ai/markdown/code-highlight.js';
 	import Markdown from '$lib/components/ai/markdown/markdown.svelte';
+	import CodingFileNotice from './CodingFileNotice.svelte';
+	import CodingMediaView from './CodingMediaView.svelte';
 	import CodingDiffLines from './CodingDiffLines.svelte';
 	import { taskDiff } from './coding-task-diff.js';
 
@@ -89,6 +94,27 @@
 	const nameExt = $derived(name.slice(nameExtAt));
 	/** HTML and Markdown files can also be shown rendered. */
 	const previewKind = $derived(filePreviewKind(name));
+	/** Videos, images, audio and PDFs are loaded by the browser itself, not read as text. */
+	const mediaKind = $derived(fileMediaKind(name));
+	const rawUrl = $derived(ref ? codingFileRawUrl(conversationId, ref.path) : '');
+	const downloadUrl = $derived(
+		ref ? codingFileRawUrl(conversationId, ref.path, { download: true }) : ''
+	);
+	/** The media file was found, so its player can load it. */
+	let mediaReady = $state(false);
+	/** The media file is there, but this browser can't show it. */
+	let unplayable = $state(false);
+	/** Size of a media or binary file in bytes, once known. */
+	let rawSize = $state<number | null>(null);
+	/**
+	 * A PDF scrolls in a frame at full height. Phones show only its first page in one, or
+	 * nothing, so there it's opened in its own tab instead.
+	 */
+	const pdfFrame = $derived(
+		mediaKind === 'pdf' &&
+			navigator.pdfViewerEnabled !== false &&
+			!matchMedia('(pointer: coarse)').matches
+	);
 	/**
 	 * The background pages without their own get: agents often write pages for a
 	 * dark host, which are unreadable on a light one, so it can be switched.
@@ -125,7 +151,7 @@
 			: null
 	);
 	/** T3 refuses most binary files; this catches the ones it reads as text. */
-	const binary = $derived(!!file?.exists && file.contents.includes('\0'));
+	const binary = $derived(!!file?.exists && (!!file.binary || file.contents.includes('\0')));
 	const pastEnd = $derived(!!target && !!file?.exists && !binary && target.start > lines.length);
 	const canPreview = $derived(!!previewKind && !!file?.exists && !binary);
 	/** The page picks its own colors, so the background switch wouldn't change it. */
@@ -137,9 +163,17 @@
 	/** Nothing (or little) to scroll through: the dialog shrinks to its content. */
 	const compact = $derived(
 		!!loadError ||
+			(!!mediaKind && (!pdfFrame || unplayable || rawSize === 0)) ||
 			(!!file && !diffFile && (!file.exists || binary)) ||
 			(!!file && !file.exists && !!diffFile && diffFile.lines.length <= SHORT_DIFF_LINES)
 	);
+	/** On a phone held sideways the file gets the space of the margins and the path. */
+	const SHORT_SCREEN =
+		'short:max-h-[calc(100dvh-1rem)] short:gap-1 short:p-2 short:[&>[data-slot=dialog-close]]:top-2 short:[&>[data-slot=dialog-close]]:right-2';
+	/** Text to scroll with the keyboard, rather than media or a short message. */
+	const scrolls = $derived(!mediaKind && !loadError && !(binary && view !== 'changes'));
+	/** The dialog is only as wide as what it shows: a picture, or a short message. */
+	const fitContent = $derived((!!mediaKind && !pdfFrame) || (binary && !diffFile));
 	/** The linked line, if the diff shows it (it's marked there too). */
 	const linkedInDiff = $derived(
 		!!target && !!diffFile && newLineNumbers(diffFile.lines).includes(target.start)
@@ -171,7 +205,21 @@
 		loading = true;
 		loadError = null;
 		needsRepair = false;
+		unplayable = false;
 		tokens = null;
+		rawSize = null;
+		if (mediaKind) {
+			mediaReady = false;
+			// Runs inside the effect that opens the file, which must not depend on it.
+			untrack(() => previewNonce++);
+			// Media elements and frames don't say why they couldn't load a file, so look first.
+			const found = await checkRaw(seq);
+			if (seq === loadSeq) {
+				mediaReady = found;
+				loading = false;
+			}
+			return;
+		}
 		const base = `/api/coding/tasks/${encodeURIComponent(conversationId)}`;
 		// The diff only marks changed lines, so a failure there doesn't fail the viewer.
 		const diffRequest = taskDiff(conversationId, fresh);
@@ -193,6 +241,7 @@
 			loadedFrame = null;
 			diffFile = diff && data.workspacePath ? findDiffFile(diff, data.workspacePath) : null;
 			if (!data.exists && diffFile) view = 'changes';
+			if (data.binary) await checkRaw(seq);
 			void highlight(data, seq);
 			await revealTarget();
 		} catch (e) {
@@ -203,6 +252,47 @@
 		} finally {
 			if (seq === loadSeq) loading = false;
 		}
+	}
+
+	/** Asks for the file's first byte, to learn its size or why it can't be loaded. */
+	async function checkRaw(seq: number): Promise<boolean> {
+		let problem: string | null = null;
+		let status = 0;
+		let size: number | null = null;
+		try {
+			const res = await fetch(rawUrl, {
+				headers: { range: 'bytes=0-0' },
+				signal: loadAbort?.signal
+			});
+			status = res.status;
+			// 416: the file is there, but empty.
+			if (res.ok || status === 416) {
+				const total = res.headers.get('content-range')?.split('/')[1];
+				const length = total ?? (status === 200 ? res.headers.get('content-length') : null);
+				size = length && /^\d+$/.test(length) ? Number(length) : null;
+				await res.body?.cancel();
+			} else {
+				const data = (await res.json().catch(() => null)) as { message?: string } | null;
+				problem = data?.message ?? 'Could not open the file';
+			}
+		} catch {
+			problem = 'Could not reach Chatty. Check your connection and try again.';
+		}
+		if (seq !== loadSeq) return false;
+		needsRepair = status === 403;
+		loadError = problem;
+		rawSize = size;
+		return problem === null;
+	}
+
+	async function mediaFailed(interrupted: boolean) {
+		const seq = loadSeq;
+		if (!(await checkRaw(seq)) || seq !== loadSeq) return;
+		if (interrupted) loadError = 'The connection to the coding machine was interrupted.';
+		else unplayable = true;
+		// The player that had the focus is gone.
+		await tick();
+		scroller?.focus({ preventScroll: true });
 	}
 
 	/**
@@ -287,6 +377,7 @@
 		// unless the link points at a line.
 		view = previewKind && !ref.line ? 'preview' : 'file';
 		schemeOverride = null;
+		mediaReady = false;
 		file = null;
 		diffFile = null;
 		changeIndex = -1;
@@ -345,11 +436,19 @@
 			><span class="pr-4 pl-3 text-foreground/70">{text}</span>
 		</div>{/each}{/snippet}
 
+{#snippet downloadButton()}
+	<Button variant="outline" size="sm" href={downloadUrl} download={name}>
+		<DownloadIcon /> Download{rawSize === null ? '' : ` (${formatBytes(rawSize)})`}
+	</Button>
+{/snippet}
+
 <Dialog.Root bind:open>
 	<Dialog.Content
 		class="flex {compact
 			? 'h-auto'
-			: 'h-[calc(100dvh-2rem)]'} max-h-[60rem] w-full max-w-[calc(100vw-2rem)] flex-col gap-3 p-4 sm:max-w-5xl"
+			: 'h-[calc(100dvh-2rem)] short:h-[calc(100dvh-1rem)]'} {SHORT_SCREEN} max-h-[60rem] w-full max-w-[calc(100vw-2rem)] flex-col gap-3 p-4 {fitContent
+			? 'sm:w-max sm:max-w-[min(64rem,calc(100vw-2rem))] sm:min-w-[32rem]'
+			: 'sm:max-w-5xl'}"
 		onkeydown={(event) => {
 			// n / p step through the changes, like in a code review.
 			if (!canStepChanges || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -367,72 +466,93 @@
 			scroller?.focus({ preventScroll: true });
 		}}
 	>
-		<Dialog.Header class="min-w-0 pr-10">
-			<div class="flex min-w-0 items-center gap-2">
-				<Dialog.Title class="flex min-w-0 items-center gap-2">
-					{#if previewKind === 'markdown'}
-						<FileTextIcon class="size-4 shrink-0" />
-					{:else}
-						<FileCodeIcon class="size-4 shrink-0" />
-					{/if}
-					<!-- Long names lose the middle of the stem, so the extension stays visible. -->
-					<span class="flex min-w-0 font-mono text-sm" title={file?.absolutePath ?? ref?.path}
-						><span class="truncate">{nameStem}</span><span class="shrink-0">{nameExt}</span></span
+		<!-- Around media the dialog is as wide as the picture, whatever the length of the path. -->
+		<!-- On phones the buttons sit next to the path, so the name gets the whole first row. -->
+		<Dialog.Header
+			class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:pr-10 pointer-coarse:sm:pr-12 {fitContent
+				? 'sm:w-0 sm:min-w-full'
+				: ''}"
+		>
+			<Dialog.Title
+				class="flex min-h-8 min-w-0 items-center gap-2 max-sm:col-span-2 max-sm:pr-12 pointer-coarse:min-h-10"
+			>
+				{#if mediaKind || binary}
+					<FileIcon class="size-4 shrink-0" />
+				{:else if previewKind === 'markdown'}
+					<FileTextIcon class="size-4 shrink-0" />
+				{:else}
+					<FileCodeIcon class="size-4 shrink-0" />
+				{/if}
+				<!-- Long names lose the middle of the stem, so the extension stays visible. -->
+				<span class="flex min-w-0 font-mono text-sm" title={file?.absolutePath ?? ref?.path}
+					><span class="truncate">{nameStem}</span><span class="shrink-0">{nameExt}</span></span
+				>
+				{#if file && !file.exists}
+					<span
+						class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive"
+						>Deleted</span
 					>
-					{#if file && !file.exists}
-						<span
-							class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive"
-							>Deleted</span
-						>
-					{/if}
-					{#if lineLabel && view === 'file'}
-						<span
-							class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/80"
-							>{lineLabel}</span
-						>
-					{/if}
-				</Dialog.Title>
-				<div class="ml-auto flex shrink-0 items-center">
-					{#if htmlUrl && canPreview}
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							class="text-muted-foreground"
-							href={htmlUrl}
-							target="_blank"
-							rel="noopener noreferrer"
-							title="Open full screen in a new tab"
-							aria-label="Open full screen in a new tab"
-						>
-							<ExternalLinkIcon />
-						</Button>
-					{/if}
+				{/if}
+				{#if lineLabel && view === 'file'}
+					<span
+						class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/80"
+						>{lineLabel}</span
+					>
+				{/if}
+			</Dialog.Title>
+			<div class="flex shrink-0 items-center max-sm:order-1">
+				{#if (htmlUrl && canPreview) || (pdfFrame && mediaReady && !loadError)}
 					<Button
 						variant="ghost"
 						size="icon-sm"
 						class="text-muted-foreground"
-						title="Copy path"
-						aria-label="Copy the file's path"
-						onclick={() => void copyPath()}
+						href={htmlUrl ?? rawUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						title="Open full screen in a new tab"
+						aria-label="Open full screen in a new tab"
 					>
-						<CopyIcon />
+						<ExternalLinkIcon />
 					</Button>
+				{/if}
+				{#if mediaReady && !loadError && !unplayable && (mediaKind !== 'pdf' || pdfFrame)}
 					<Button
 						variant="ghost"
 						size="icon-sm"
 						class="text-muted-foreground"
-						title="Refresh"
-						aria-label="Reload the file"
-						disabled={loading || !!loadError}
-						onclick={() => void load(true)}
+						href={downloadUrl}
+						download={name}
+						title="Download"
+						aria-label="Download the file"
 					>
-						<RotateCwIcon class={loading ? 'animate-spin' : ''} />
+						<DownloadIcon />
 					</Button>
-				</div>
+				{/if}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="text-muted-foreground"
+					title="Copy path"
+					aria-label="Copy the file's path"
+					onclick={() => void copyPath()}
+				>
+					<CopyIcon />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="text-muted-foreground"
+					title="Refresh"
+					aria-label="Reload the file"
+					disabled={loading || !!loadError}
+					onclick={() => void load(true)}
+				>
+					<RotateCwIcon class={loading ? 'animate-spin' : ''} />
+				</Button>
 			</div>
 			<!-- Cut from the start, so the folders nearest the file stay visible. -->
 			<Dialog.Description
-				class="truncate text-left font-mono text-xs [direction:rtl]"
+				class="truncate text-left font-mono text-xs [direction:rtl] sm:col-span-2 short:sr-only"
 				title={file?.absolutePath ?? ref?.path}
 			>
 				<bdi>{dir || (ref ? splitFilePath(ref.path).dir : '') || 'File on the coding machine'}</bdi>
@@ -588,31 +708,61 @@
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (focusable so the keyboard can scroll the code) -->
 		<div
 			bind:this={scroller}
-			tabindex="0"
+			tabindex={scrolls ? 0 : -1}
 			role="region"
 			aria-label={view === 'changes' ? `Changes to ${name}` : `Contents of ${name}`}
-			class="min-h-0 flex-1 overflow-auto rounded-md border focus-visible:ring-1 focus-visible:ring-ring/60 focus-visible:outline-none"
+			class="min-h-0 flex-1 overflow-auto rounded-md border outline-none {scrolls
+				? 'focus-visible:ring-1 focus-visible:ring-ring/60'
+				: ''}"
 		>
-			{#if loading && !file}
-				<div class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+			{#if loading && !file && !mediaReady}
+				<div
+					class="flex h-full {mediaKind
+						? 'min-h-64'
+						: ''} items-center justify-center gap-2 text-sm text-muted-foreground"
+				>
 					<LoaderCircleIcon class="size-4 animate-spin" /> Opening file…
 				</div>
 			{:else if loadError}
-				<div
-					class="flex min-h-48 flex-col items-center justify-center gap-1.5 p-6 text-center text-sm"
+				<CodingFileNotice
+					error
+					icon={CircleAlertIcon}
+					title="Couldn't open this file"
+					detail={loadError}
 				>
-					<CircleAlertIcon class="mb-1 size-6 text-destructive" aria-hidden="true" />
-					<p class="font-medium text-foreground">Couldn't open this file</p>
-					<p class="max-w-md text-muted-foreground">{loadError}</p>
-					<div class="mt-2 flex flex-wrap justify-center gap-2">
+					{#snippet actions()}
 						{#if needsRepair}
 							<Button size="sm" href={resolve('settings/environments')}>
 								Open coding environments
 							</Button>
 						{/if}
 						<Button variant="outline" size="sm" onclick={() => void load(true)}>Try again</Button>
-					</div>
-				</div>
+					{/snippet}
+				</CodingFileNotice>
+			{:else if mediaKind && rawSize === 0}
+				<CodingFileNotice
+					title="This file is empty"
+					detail="The agent may still be writing it. Refresh to check again."
+				/>
+			{:else if mediaKind && unplayable}
+				<CodingFileNotice
+					title={`This browser can't ${mediaKind === 'video' || mediaKind === 'audio' ? 'play' : 'show'} this ${mediaKind === 'audio' ? 'sound' : mediaKind}`}
+					detail="The file may be damaged or in an unsupported format."
+					actions={downloadButton}
+				/>
+			{:else if mediaKind && mediaReady}
+				{#key `${previewNonce}|${rawUrl}`}
+					<!-- `v` makes Refresh load the file again instead of showing the copy in memory. -->
+					<CodingMediaView
+						kind={mediaKind}
+						framePdf={pdfFrame}
+						{name}
+						src={`${rawUrl}&v=${previewNonce}`}
+						{downloadUrl}
+						size={rawSize}
+						onfail={(interrupted) => void mediaFailed(interrupted)}
+					/>
+				{/key}
 			{:else if file && view === 'changes' && diffFile}
 				{#if !file.exists}
 					<p class="border-b bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
@@ -638,38 +788,32 @@
 					{/if}
 				{/if}
 			{:else if file && !file.exists}
-				<div
-					class="flex min-h-48 flex-col items-center justify-center gap-1.5 p-6 text-center text-sm"
+				<CodingFileNotice
+					title="This file no longer exists"
+					detail="It may have been moved or deleted on the coding machine since the agent linked it."
 				>
-					<FileXIcon class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
-					<p class="font-medium text-foreground">This file no longer exists</p>
-					<p class="max-w-md text-muted-foreground">
-						It may have been moved or deleted on the coding machine since the agent linked it.
-					</p>
-					{#if codingFiles?.openChanges}
-						<Button
-							variant="outline"
-							size="sm"
-							class="mt-2"
-							onclick={() => {
-								open = false;
-								codingFiles.openChanges?.();
-							}}
-						>
-							Review all changes
-						</Button>
-					{/if}
-				</div>
+					{#snippet actions()}
+						{#if codingFiles?.openChanges}
+							<Button
+								variant="outline"
+								size="sm"
+								onclick={() => {
+									open = false;
+									codingFiles.openChanges?.();
+								}}
+							>
+								Review all changes
+							</Button>
+						{/if}
+					{/snippet}
+				</CodingFileNotice>
 			{:else if file && binary}
-				<div
-					class="flex min-h-48 flex-col items-center justify-center gap-1.5 p-6 text-center text-sm"
-				>
-					<FileXIcon class="mb-1 size-6 text-muted-foreground" aria-hidden="true" />
-					<p class="font-medium text-foreground">Binary file</p>
-					<p class="max-w-md text-muted-foreground">
-						This file isn't text, so it can't be shown here.
-					</p>
-				</div>
+				<CodingFileNotice
+					icon={FileIcon}
+					title="Binary file"
+					detail="This file isn't text, so it can't be shown here."
+					actions={downloadButton}
+				/>
 			{:else if file && view === 'preview' && canPreview}
 				{#if htmlUrl}
 					<!-- A cut-off page carries its own note (see the route), so it shows in a new tab too. -->

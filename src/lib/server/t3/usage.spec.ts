@@ -204,7 +204,8 @@ describe('describeFailureCause', () => {
 		const fail = (error: unknown) => describeFailureCause([{ _tag: 'Fail', error }]);
 		expect(fail({ _tag: 'SecretRequestError', reason: 'agent_stopped' })).toEqual({
 			message: "The agent that asked has stopped, so this secret can't be used.",
-			unauthorized: false
+			unauthorized: false,
+			reason: 'agent_stopped'
 		});
 		expect(fail({ _tag: 'PeerLinkRequestError', reason: 'already_answered' }).message).toBe(
 			'This link request was already answered.'

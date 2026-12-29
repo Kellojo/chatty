@@ -23,6 +23,8 @@ export interface CodingFileContents {
 	workspacePath: string | null;
 	/** False when the file doesn't exist (any more). */
 	exists: boolean;
+	/** T3 found it isn't text, so `contents` is empty (see {@link codingFileRawUrl}). */
+	binary?: boolean;
 	contents: string;
 	byteLength: number;
 	/** T3 sends at most 1 MiB of a file. */
@@ -190,6 +192,61 @@ export function filePreviewKind(name: string): 'html' | 'markdown' | null {
 	if (ext === 'html' || ext === 'htm') return 'html';
 	if (ext === 'md' || ext === 'markdown') return 'markdown';
 	return null;
+}
+
+export type FileMediaKind = 'video' | 'audio' | 'image' | 'pdf';
+
+/** Binary files browsers can show, by extension. SVG is text (and can carry script). */
+const MEDIA_TYPES: Record<string, string> = {
+	mp4: 'video/mp4',
+	m4v: 'video/mp4',
+	mov: 'video/quicktime',
+	webm: 'video/webm',
+	ogv: 'video/ogg',
+	mkv: 'video/x-matroska',
+	mp3: 'audio/mpeg',
+	m4a: 'audio/mp4',
+	aac: 'audio/aac',
+	wav: 'audio/wav',
+	flac: 'audio/flac',
+	ogg: 'audio/ogg',
+	oga: 'audio/ogg',
+	opus: 'audio/ogg',
+	png: 'image/png',
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	gif: 'image/gif',
+	webp: 'image/webp',
+	avif: 'image/avif',
+	bmp: 'image/bmp',
+	ico: 'image/x-icon',
+	pdf: 'application/pdf'
+};
+
+/** The content type of a media file the viewer shows, by its name; null for other files. */
+export function fileMediaType(name: string): string | null {
+	const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+	return (ext && MEDIA_TYPES[ext]) || null;
+}
+
+/** How the viewer shows a media file, or null for files it reads as text. */
+export function fileMediaKind(name: string): FileMediaKind | null {
+	const type = fileMediaType(name);
+	if (!type) return null;
+	return type === 'application/pdf' ? 'pdf' : (type.split('/')[0] as FileMediaKind);
+}
+
+/** Where the browser loads a file's bytes from (any type and size, with range requests). */
+export function codingFileRawUrl(
+	conversationId: string,
+	path: string,
+	{ download = false } = {}
+): string {
+	const params = new URLSearchParams({ path });
+	if (download) params.set('download', '1');
+	// Only for show: browsers title a PDF's tab after the URL's last part.
+	const name = encodeURIComponent(splitFilePath(path).name);
+	return `/api/coding/tasks/${encodeURIComponent(conversationId)}/file/raw/${name}?${params}`;
 }
 
 /**

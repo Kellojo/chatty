@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	codingFileHref,
 	fileLanguage,
+	codingFileRawUrl,
+	fileMediaKind,
 	filePreviewKind,
 	parseCodingFileHref,
 	parseCodingFileRef,
@@ -19,6 +21,24 @@ describe('filePreviewKind', () => {
 		expect(filePreviewKind('notes.markdown')).toBe('markdown');
 		expect(filePreviewKind('app.ts')).toBeNull();
 		expect(filePreviewKind('html')).toBeNull();
+	});
+});
+
+describe('media files', () => {
+	it('tells how each is shown, leaving text to the code view', () => {
+		expect(fileMediaKind('clip.MP4')).toBe('video');
+		expect(fileMediaKind('song.mp3')).toBe('audio');
+		expect(fileMediaKind('shot.png')).toBe('image');
+		expect(fileMediaKind('doc.pdf')).toBe('pdf');
+		for (const name of ['a.ts', 'logo.svg', 'data.zip', 'mp4']) {
+			expect(fileMediaKind(name)).toBeNull();
+		}
+	});
+
+	it('builds the URL the bytes load from', () => {
+		expect(codingFileRawUrl('c 1', String.raw`C:\a b.mp4`, { download: true })).toBe(
+			'/api/coding/tasks/c%201/file/raw/a%20b.mp4?path=C%3A%5Ca+b.mp4&download=1'
+		);
 	});
 });
 
