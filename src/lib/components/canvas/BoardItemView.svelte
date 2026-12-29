@@ -1,6 +1,7 @@
 <script lang="ts">
 	// One board item in board space: position, stacking, focus, the AI badge and the pop-in/flash
 	// effects around the type's own view.
+	import type { ImageWidth } from '$lib/boards/image-widths.js';
 	import { itemLabel, type BoardItem } from '$lib/boards/items.js';
 	import AiBadge from './items/AiBadge.svelte';
 	import ArrowItem from './items/ArrowItem.svelte';
@@ -21,6 +22,7 @@
 		interacting,
 		live,
 		picture,
+		imageWidth,
 		fresh,
 		flash,
 		oncommit,
@@ -42,6 +44,8 @@
 		live: boolean;
 		/** HTML items: show a picture of the page while it isn't live. */
 		picture: boolean;
+		/** Image items: show copies at most this wide. */
+		imageWidth?: ImageWidth;
 		fresh: boolean;
 		flash: boolean;
 		oncommit: (id: string, props: Record<string, unknown>, h?: number) => void;
@@ -91,7 +95,7 @@
 	{:else if item.type === 'frame'}
 		<FrameItem {item} {editing} oncommit={commit} />
 	{:else if item.type === 'image'}
-		<ImageItem {item} {conversationId} />
+		<ImageItem {item} {conversationId} width={imageWidth} />
 	{:else if item.type === 'html'}
 		<HtmlItem
 			{item}

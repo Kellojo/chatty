@@ -131,6 +131,30 @@ describe('Canvas', () => {
 		expect(document.querySelectorAll('[data-item-id] iframe').length).toBe(0);
 	});
 
+	it.each([
+		[390, 0.1, '?w=480'],
+		[390, 1, '?w=1280'],
+		[1280, 0.1, '']
+	])('loads images on a %i px wide screen at zoom %f with "%s"', async (width, z, query) => {
+		await page.viewport(width, 844);
+		const id = `img-${width}-${z}`;
+		localStorage.setItem(`canvas-viewport:${id}`, JSON.stringify({ x: 0, y: 0, z }));
+		const image: BoardItem = {
+			...items[0],
+			id: 'i1',
+			type: 'image',
+			props: { attachmentId: 'a1' }
+		};
+		render(Canvas, {
+			conversationId: 'c1',
+			initialBoard: { ...board, id, items: [image] },
+			session: new CanvasSession()
+		});
+		await expect
+			.poll(() => document.querySelector('[data-item-id="i1"] img')?.getAttribute('src'))
+			.toBe(`/api/conversations/c1/attachments/a1${query}`);
+	});
+
 	it('runs only a few live pages on phones when zoomed in', async () => {
 		await page.viewport(390, 844);
 		localStorage.setItem('canvas-viewport:some', JSON.stringify({ x: 0, y: 0, z: 0.4 }));

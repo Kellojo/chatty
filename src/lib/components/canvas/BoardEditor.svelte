@@ -7,6 +7,7 @@
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
+	import { IMAGE_WIDTHS } from '$lib/boards/image-widths.js';
 	import {
 		boundsOf,
 		findFreeSpot,
@@ -95,6 +96,10 @@
 	 */
 	const PICTURE_ZOOM = 0.35;
 	const overview = $derived(lowMemory && viewport.z < PICTURE_ZOOM);
+	/** Images in view are held decoded at the size they were loaded in, however small they are shown. */
+	const imageWidth = $derived(
+		!lowMemory ? undefined : overview ? IMAGE_WIDTHS.overview : IMAGE_WIDTHS.close
+	);
 
 	let root = $state<HTMLDivElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -1060,6 +1065,7 @@
 				interacting={interactId === item.id}
 				live={liveHtml.has(item.id)}
 				picture={lowMemory}
+				{imageWidth}
 				fresh={store.fresh.has(item.id)}
 				flash={flashIds.has(item.id)}
 				oncommit={commitText}

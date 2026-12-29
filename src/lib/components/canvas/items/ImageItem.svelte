@@ -1,16 +1,26 @@
 <script lang="ts">
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
+	import type { ImageWidth } from '$lib/boards/image-widths.js';
 	import type { BoardItem } from '$lib/boards/items.js';
 	import { normalizeImageUrl } from '$lib/components/ai/markdown/image-url.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { imageSrc } from '../create.js';
 
-	let { item, conversationId }: { item: BoardItem; conversationId: string } = $props();
+	let {
+		item,
+		conversationId,
+		width
+	}: {
+		item: BoardItem;
+		conversationId: string;
+		/** Shows a copy at most this wide instead of the full-size image. */
+		width?: ImageWidth;
+	} = $props();
 
 	const trustedHosts = getTrustedImageHosts();
-	const src = $derived(imageSrc(conversationId, item.props));
+	const src = $derived(imageSrc(conversationId, item.props, width));
 	/** The image's own URL when it is a remote one, which the image proxy may refuse to load. */
 	const remote = $derived(item.props.attachmentId ? null : normalizeImageUrl(item.props.src));
 	const host = $derived(remote ? new URL(remote).hostname : null);

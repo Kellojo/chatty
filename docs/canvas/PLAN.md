@@ -462,7 +462,9 @@ the viewport centre win). Pages outside the view load ahead only while fewer tha
 Safari paints a live page at full size however small it is shown, and iOS closes a tab that uses too
 much memory, so below 35% zoom phones and tablets run no live pages: they show small pictures of
 them, rendered by the server's headless browser (`page-pictures.ts`). Every other HTML item, and a page
-whose picture isn't available (yet), shows a title card with the title and version.
+whose picture isn't available (yet), shows a title card with its title and version.
+Images are held decoded at full size too, so those devices load copies: 480 px wide below 35% zoom,
+1280 px above (`image-widths.ts`).
 
 _Snapshots are optional, and nothing depends on them existing._
 

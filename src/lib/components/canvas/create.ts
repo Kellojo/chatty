@@ -1,5 +1,6 @@
 // Building new items: ids, the add op each tool places, images (upload + natural size) and
 // pasted text. No state; the canvas runs the ops through the history.
+import type { ImageWidth } from '$lib/boards/image-widths.js';
 import { ITEM_SIZES, NOTE_COLORS, type BoardItemType, type NoteColor } from '$lib/boards/items.js';
 import type { AddOp } from '$lib/boards/ops.js';
 
@@ -47,12 +48,16 @@ export function placeItemOp(
 	};
 }
 
-/** The URL an image item shows. */
-export function imageSrc(conversationId: string, props: Record<string, unknown>): string | null {
+/** The URL an image item shows: at full size, or a copy at most `width` px wide. */
+export function imageSrc(
+	conversationId: string,
+	props: Record<string, unknown>,
+	width?: ImageWidth
+): string | null {
 	if (typeof props.attachmentId === 'string' && props.attachmentId)
-		return `/api/conversations/${conversationId}/attachments/${encodeURIComponent(props.attachmentId)}`;
+		return `/api/conversations/${conversationId}/attachments/${encodeURIComponent(props.attachmentId)}${width ? `?w=${width}` : ''}`;
 	if (typeof props.src === 'string' && /^https?:\/\//i.test(props.src))
-		return `/api/image?url=${encodeURIComponent(props.src)}`;
+		return `/api/image?url=${encodeURIComponent(props.src)}${width ? `&w=${width}` : ''}`;
 	return null;
 }
 
