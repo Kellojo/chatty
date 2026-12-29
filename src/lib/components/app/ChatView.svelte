@@ -1984,7 +1984,11 @@
 			{scrollEl}
 			inlineOnly={!!canvas}
 			onjump={async () => {
-				if (canvas) setDrawerOpen(true);
+				if (canvas) {
+					// The first time, this mounts the transcript.
+					setDrawerOpen(true);
+					await tick();
+				}
 				scroll?.stopScroll();
 				await tick();
 			}}

@@ -89,16 +89,18 @@
 	 * Pages in view may use up to `visible` iframes; pages outside the view only load ahead while
 	 * fewer than `ahead` are live.
 	 */
-	const liveLimit = $derived(lowMemory ? { visible: 4, ahead: 0 } : { visible: 32, ahead: 16 });
+	const liveLimit = $derived(lowMemory ? { visible: 1, ahead: 0 } : { visible: 32, ahead: 16 });
 	/**
 	 * How close low-memory devices are zoomed in; null elsewhere. Safari keeps live pages, what
 	 * overlaps them, and images in memory at full size however small they are shown, so the memory
 	 * needed grows with the board area in view. Pages are only live when `near`, and pictures
 	 * before that; images are loaded in a size that suits the distance.
 	 */
-	const distance = $derived(
-		!lowMemory ? null : viewport.z < 0.35 ? 'far' : viewport.z < 0.7 ? 'mid' : 'near'
-	);
+	const distance = $derived.by(() => {
+		if (!lowMemory) return null;
+		const z = viewport.z;
+		return z < 0.2 ? 'overview' : z < 0.35 ? 'far' : z < 0.7 ? 'mid' : 'near';
+	});
 
 	let root = $state<HTMLDivElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -159,7 +161,7 @@
 		for (const it of selection.items) if (it.type === 'html') add(it.id);
 		// A tap counts as hovering, and so does every pinch that starts on a page.
 		if (!lowMemory) add(hoverHtml);
-		if (distance === 'far' || distance === 'mid') return new Set(out.slice(0, liveLimit.visible));
+		if (distance && distance !== 'near') return new Set(out.slice(0, liveLimit.visible));
 		// Then the visible pages, then those just outside (loaded before they scroll in), each
 		// nearest first.
 		const v = viewport.visible;
@@ -1063,7 +1065,7 @@
 				editing={editingId === item.id}
 				interacting={interactId === item.id}
 				live={liveHtml.has(item.id)}
-				picture={distance && (distance === 'far' ? 'small' : 'large')}
+				picture={distance && (viewport.z < 0.35 ? 'small' : 'large')}
 				imageWidth={distance ? IMAGE_WIDTHS[distance] : undefined}
 				fresh={store.fresh.has(item.id)}
 				flash={flashIds.has(item.id)}

@@ -457,12 +457,12 @@ b.conversation_id = c.id) AS has_board`, exposed as `hasBoard: boolean` on the l
   both views.
 
 **Rendering performance:** only items up to a screen away from the viewport are mounted, and at
-most **32 live iframes** (4 on phones and tablets) exist at once (visible pages first, nearest to
+most **32 live iframes** (1 on phones and tablets) exist at once (visible pages first, nearest to
 the viewport centre win). Pages outside the view load ahead only while fewer than 16 are live (never
 on phones and tablets). Safari keeps live pages, what overlaps them, and images in memory at full size
 however small they are shown, and iOS closes a tab that uses too much. So below 70% zoom phones and
 tablets run no live pages but show pictures of them, rendered by the server's headless browser
-(`page-pictures.ts`), and load images as copies 480, 800 or 1280 px wide depending on the zoom
+(`page-pictures.ts`), and load images as copies 240 to 1280 px wide depending on the zoom
 (`image-widths.ts`). Every other HTML item, and a page whose picture isn't available (yet), shows a
 title card with its title and version.
 
@@ -767,7 +767,7 @@ id>`. Before running the new turn, the server reverts the ops of every turn whos
 
 - **Local models and spatial reasoning.** Mitigated by optional geometry + `canvas_arrange`; measure in
   Phase 1 with the user's local model before adding more item types.
-- **Iframe count.** Virtualisation, at most 32 live iframes (4 on phones), pictures and title cards (§5).
+- **Iframe count.** Virtualisation, at most 32 live iframes (1 on phones), pictures and title cards (§5).
 - **Two board systems** (§2.1). Mitigated by giving each a clear job and by the tool-collision
   rules. Revisit if the user finds themselves wanting HTML in whiteboard or collaboration in Chatty.
 - **Prompt cost of `canvas_get_board`** on big boards: `describe.ts` caps to ~150 items and summarises

@@ -132,7 +132,8 @@ describe('Canvas', () => {
 	});
 
 	it.each([
-		[390, 0.1, '?w=480'],
+		[390, 0.1, '?w=240'],
+		[390, 0.3, '?w=480'],
 		[390, 0.5, '?w=800'],
 		[390, 1, '?w=1280'],
 		[1280, 0.1, '']
@@ -158,7 +159,7 @@ describe('Canvas', () => {
 
 	it.each([
 		[0.6, 0, 16],
-		[0.7, 4, 12]
+		[0.7, 1, 15]
 	])('at zoom %f, runs %i live pages on phones', async (z, live, pictures) => {
 		await page.viewport(390, 844);
 		const id = `some-${z}`;
