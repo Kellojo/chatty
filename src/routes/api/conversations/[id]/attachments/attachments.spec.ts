@@ -92,6 +92,7 @@ describe('GET /api/conversations/[id]/attachments/[attachmentId]', () => {
 		const event = {
 			locals: { user: { id: 'u1', role: 'user' }, session: null } as unknown as App.Locals,
 			params: { id: conversationId, attachmentId: id },
+			url: new URL(`${url()}/${id}`),
 			request: new Request(`${url()}/${id}`, { headers })
 		};
 		try {
