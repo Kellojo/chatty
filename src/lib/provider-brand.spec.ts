@@ -17,6 +17,7 @@ describe('resolveBrand', () => {
 		expect(resolveBrand('Local', 'http://localhost:11434/v1')).toBe('ollama');
 		expect(resolveBrand('OpenRouter', 'anthropic')).toBe('openrouter');
 		expect(resolveBrand('Search', 'https://api.perplexity.ai')).toBe('perplexity');
+		expect(resolveBrand('Firecrawl')).toBe('firecrawl');
 	});
 
 	it("prefers the model's maker over a gateway provider", () => {

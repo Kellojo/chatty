@@ -469,3 +469,53 @@ export interface ProviderBudget {
 	scope: 'account' | 'key';
 	remaining: number;
 }
+
+type ServiceId = 'firecrawl' | 'brave' | 'perplexity';
+
+/** What a service such as Firecrawl has left, counted in its own unit rather than money. */
+export interface ServiceCredits {
+	service: ServiceId;
+	name: string;
+	unit: 'credit' | 'search';
+	remaining: number;
+	/** Credits per billing period, without extra ones bought on top; null when unknown. */
+	plan: number | null;
+	periodEnd: string | null;
+}
+
+/** A service that stopped working because its credits or monthly limit are used up. */
+export interface ServiceSpent {
+	service: ServiceId;
+	name: string;
+	spent: 'credits' | 'monthly limit';
+}
+
+export type ServiceStatus = ServiceCredits | ServiceSpent;
+
+/** "873 credits", "1 search". */
+export function formatServiceAmount({
+	remaining,
+	unit
+}: Pick<ServiceCredits, 'remaining' | 'unit'>): string {
+	const plural = unit === 'search' ? 'searches' : 'credits';
+	return `${remaining.toLocaleString()} ${remaining === 1 ? unit : plural}`;
+}
+
+/** Credits running out: none left, or under a tenth of the plan. */
+export function serviceCreditLevel(
+	credits: Pick<ServiceCredits, 'remaining' | 'plan'>
+): 'ok' | 'warning' | 'critical' {
+	if (credits.remaining <= 0) return 'critical';
+	return credits.plan && credits.remaining < credits.plan / 10 ? 'warning' : 'ok';
+}
+
+/** The day a billing period ends, e.g. "Jan 1, 2027". */
+export function formatPeriodEnd(periodEnd: string): string {
+	return new Intl.DateTimeFormat(undefined, {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		// Periods turn over at midnight UTC; local time would show the day before in the Americas.
+		timeZone: 'UTC'
+	}).format(new Date(periodEnd));
+}

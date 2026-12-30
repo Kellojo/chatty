@@ -1,13 +1,19 @@
 import { onServerEvent, onServerEventResync } from '$lib/state/events.svelte.js';
-import { distinctUsageAccounts, type ProviderBudget, type UsageAccount } from './usage.js';
+import {
+	distinctUsageAccounts,
+	type ProviderBudget,
+	type ServiceStatus,
+	type UsageAccount
+} from './usage.js';
 
 // Limits only change when an environment syncs (every 15 min server-side).
 const REFRESH_MS = 5 * 60_000;
 
-/** The sidebar's live view of subscription limits and, for admins, prepaid balances. */
+/** The sidebar's live view of subscription limits and, for admins, prepaid balances and service credits. */
 export class PlanLimits {
 	accounts = $state.raw<UsageAccount[]>([]);
 	budgets = $state.raw<ProviderBudget[]>([]);
+	services = $state.raw<ServiceStatus[]>([]);
 	now = $state(Date.now());
 
 	#admin: () => boolean;
@@ -30,7 +36,7 @@ export class PlanLimits {
 		}, REFRESH_MS);
 		const offResync = onServerEventResync(refresh);
 		// Requests finish in bursts (agent steps); refetch once the burst settles. The server
-		// caches each balance for a minute, so this never asks OpenRouter more often than that.
+		// caches each balance for a minute, so this never asks a provider more often than that.
 		let budgetTimer: ReturnType<typeof setTimeout> | undefined;
 		const offEvent = onServerEvent((event) => {
 			if (event.type !== 'proxy.request.finished') return;
@@ -62,7 +68,10 @@ export class PlanLimits {
 		if (!this.#admin()) return;
 		try {
 			const res = await fetch('/api/providers/balances');
-			if (res.ok) this.budgets = ((await res.json()) as { budgets: ProviderBudget[] }).budgets;
+			if (!res.ok) return;
+			const data = (await res.json()) as { budgets: ProviderBudget[]; services: ServiceStatus[] };
+			this.budgets = data.budgets;
+			this.services = data.services;
 		} catch {
 			// Keep the last known balances.
 		}

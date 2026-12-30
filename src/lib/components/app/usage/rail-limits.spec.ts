@@ -40,6 +40,15 @@ const budget = (remaining: number, providerId = 'or') => ({
 	remaining
 });
 
+const firecrawl = (remaining: number, plan: number | null = 1000) => ({
+	service: 'firecrawl' as const,
+	name: 'Firecrawl',
+	unit: 'credit' as const,
+	remaining,
+	plan,
+	periodEnd: null
+});
+
 describe('planTiles', () => {
 	it("shows each account's tightest window, closest to its cap first and outdated last", () => {
 		const tiles = planTiles(
@@ -93,6 +102,53 @@ describe('creditTiles', () => {
 			['$140', 'ok']
 		]);
 	});
+
+	it('counts a service in credits, after the balances unless it runs low', () => {
+		const tiles = (remaining: number, plan?: number | null) =>
+			creditTiles([budget(5)], [firecrawl(remaining, plan)]).map((t) => [t.name, t.value, t.level]);
+		expect(tiles(1240)).toEqual([
+			['OpenRouter', '$5.00', 'ok'],
+			['Firecrawl', '1.2k', 'ok']
+		]);
+		expect(tiles(99)[0]).toEqual(['Firecrawl', '99', 'warning']);
+		expect(tiles(0)[0]).toEqual(['Firecrawl', '0', 'critical']);
+		expect(tiles(99, null)[1]).toEqual(['Firecrawl', '99', 'ok']);
+		expect(creditTiles([], [firecrawl(99)])[0].label).toBe(
+			'Firecrawl: 99 credits left, running low'
+		);
+	});
+});
+
+describe('service group', () => {
+	const brave = (remaining: number) => ({
+		...firecrawl(remaining, 2000),
+		service: 'brave' as const,
+		name: 'Brave',
+		unit: 'search' as const
+	});
+	const spent = { service: 'perplexity', name: 'Perplexity', spent: 'credits' } as const;
+	const summary = (services: Parameters<typeof creditTiles>[1]) =>
+		creditTiles([budget(5)], services).map((t) => [t.name, t.value, t.level]);
+
+	it('gives several services one tile, after the balances', () => {
+		expect(summary([firecrawl(873), brave(1240)])).toEqual([
+			['OpenRouter', '$5.00', 'ok'],
+			['Web services', 'Web', 'ok']
+		]);
+		expect(summary([spent])[0]).toEqual(['Perplexity', '0', 'critical']);
+	});
+
+	it('comes first and counts the services that are out, else those running low', () => {
+		expect(summary([firecrawl(50), brave(1), spent])[0]).toEqual([
+			'Web services',
+			'1 out',
+			'critical'
+		]);
+		expect(summary([firecrawl(50), brave(1)])[0]).toEqual(['Web services', '2 low', 'warning']);
+		expect(creditTiles([], [brave(900), spent])[0].label).toBe(
+			'Web services. Perplexity: Out of credits. Brave: 900 searches left'
+		);
+	});
 });
 
 describe('fitTiles', () => {
@@ -112,6 +168,14 @@ describe('fitTiles', () => {
 		expect(keys(260)).toEqual([['Codex', 'OpenRouter'], 4]);
 		expect(keys(150)).toEqual([['Codex'], 5]);
 		expect(keys(80)).toEqual([[], 6]);
+	});
+
+	it('shows several balances, and drops them down to one before any plan', () => {
+		const credits = creditTiles([budget(5)], [firecrawl(873)]);
+		const names = (height: number) =>
+			fitTiles(plans.slice(0, 2), credits, height).visible.map((t) => t.name);
+		expect(names(276)).toEqual(['Codex', 'Claude', 'OpenRouter', 'Firecrawl']);
+		expect(names(275)).toEqual(['Codex', 'Claude', 'OpenRouter']);
 	});
 
 	it('flags a low balance that ends up hidden', () => {

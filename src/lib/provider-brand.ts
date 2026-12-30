@@ -27,6 +27,8 @@ const RULES: [RegExp, Brand][] = [
 	[/github\s?copilot|githubcopilot\.com/, 'githubcopilot'],
 	[/azure|microsoft|\bphi-?\d/, 'microsoft'],
 	[/nvidia|nemotron/, 'nvidia'],
+	[/firecrawl/, 'firecrawl'],
+	[/\bbrave\b/, 'brave'],
 	// Perplexity's own models are the Sonar family (`sonar-pro`, `perplexity/sonar`).
 	[/perplexity|(^|\/)sonar\b/, 'perplexity'],
 	[/claude|anthropic/, 'claude'],

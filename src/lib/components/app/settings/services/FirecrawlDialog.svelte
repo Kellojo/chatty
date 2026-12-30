@@ -8,6 +8,7 @@
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
+	import { formatPeriodEnd, serviceCreditLevel } from '$lib/components/app/usage/usage.js';
 	import { aaRequest as request } from '../artificial-analysis.svelte.js';
 
 	/** The server's `RenderInfo['firecrawl']` plus the credit balance. */
@@ -31,21 +32,10 @@
 	const KEY_URL = 'https://www.firecrawl.dev/app/api-keys';
 
 	const number = new Intl.NumberFormat();
-	const date = new Intl.DateTimeFormat(undefined, {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		// Billing periods turn over at midnight UTC; local time would show the day before in the Americas.
-		timeZone: 'UTC'
-	});
 
 	const source = $derived(info.source);
 	/** Warns when credits are running out: none left, or under a tenth of the plan. */
-	const creditLevel = $derived.by((): 'out' | 'low' | null => {
-		if (!credits) return null;
-		if (credits.remaining <= 0) return 'out';
-		return credits.plan && credits.remaining < credits.plan / 10 ? 'low' : null;
-	});
+	const creditLevel = $derived(credits && serviceCreditLevel(credits));
 
 	let replacing = $state(false);
 	let value = $state('');
@@ -125,17 +115,17 @@
 					>
 						<div class="flex flex-col gap-0.5">
 							<dt class="text-xs text-muted-foreground">
-								{creditLevel === 'out'
+								{creditLevel === 'critical'
 									? 'Out of credits'
-									: creditLevel === 'low'
+									: creditLevel === 'warning'
 										? 'Running low'
 										: 'Credits left'}
 							</dt>
 							<dd
 								class={[
 									'font-medium tabular-nums',
-									creditLevel === 'out' && 'text-destructive',
-									creditLevel === 'low' && 'text-warning-foreground'
+									creditLevel === 'critical' && 'text-destructive',
+									creditLevel === 'warning' && 'text-warning-foreground'
 								]}
 							>
 								{number.format(credits.remaining)}
@@ -150,8 +140,8 @@
 						<div class="flex flex-col gap-0.5">
 							<dt class="text-xs text-muted-foreground">Renews</dt>
 							<dd class="font-medium whitespace-nowrap">
-								{#if credits.periodEnd}{date.format(
-										new Date(credits.periodEnd)
+								{#if credits.periodEnd}{formatPeriodEnd(
+										credits.periodEnd
 									)}{:else}{@render missing()}{/if}
 							</dd>
 						</div>

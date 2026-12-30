@@ -1,5 +1,5 @@
 <script lang="ts">
-	// What's left of every subscription and the prepaid balance, at the bottom of the desktop
+	// What's left of every subscription, prepaid balance and service, at the bottom of the desktop
 	// rail. Fills the rail's free space and shows as many tiles as fit, the rest behind "+N".
 	import { resolve } from '$app/paths';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -18,11 +18,17 @@
 		planTiles,
 		RAIL_HEIGHTS,
 		worstAlert,
-		type LimitTile,
+		type CreditTile,
 		type PlanTile
 	} from './rail-limits.js';
 	import RailTile from './RailTile.svelte';
-	import { limitLevel, remainingPercent, resetLabel, type LimitLevel } from './usage.js';
+	import {
+		formatPeriodEnd,
+		limitLevel,
+		remainingPercent,
+		resetLabel,
+		type LimitLevel
+	} from './usage.js';
 
 	let {
 		limits,
@@ -38,9 +44,11 @@
 	let height = $state(0);
 
 	const plans = $derived(planTiles(limits.accounts, limits.now));
-	const credits = $derived(creditTiles(limits.budgets));
+	const credits = $derived(creditTiles(limits.budgets, limits.services));
 	const fit = $derived(fitTiles(plans, credits, height));
-	const hiddenAlert = $derived(worstAlert(fit.hidden));
+	/** Behind "+N", where grouped services are listed one by one. */
+	const hidden = $derived(fit.hidden.flatMap((t) => (t.kind === 'services' ? t.tiles : [t])));
+	const hiddenAlert = $derived(worstAlert(hidden));
 
 	$effect(() => {
 		uncovered = fit.visible.length === 0 ? hiddenAlert : null;
@@ -48,6 +56,7 @@
 
 	const usageHref = resolve('usage');
 	const plansHref = resolve('usage/subscriptions');
+	const servicesHref = resolve('settings/services');
 
 	const RADIUS = 14;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -155,7 +164,7 @@
 	</div>
 {/snippet}
 
-{#snippet cardFooter(href: string, note: string)}
+{#snippet cardFooter(href: string, note: string, link = 'Open usage')}
 	<div class="flex justify-between gap-2 border-t pt-2.5 text-xs text-muted-foreground">
 		<span class="truncate">{note}</span>
 		<!-- Same link as the tile, which is the one the keyboard reaches. `href` is resolved. -->
@@ -166,13 +175,26 @@
 			onclick={onnavigate}
 			class="ml-auto flex shrink-0 items-center gap-0.5 font-medium text-foreground hover:underline"
 		>
-			Open usage <ChevronRightIcon class="size-3" aria-hidden="true" />
+			{link}
+			<ChevronRightIcon class="size-3" aria-hidden="true" />
 		</a>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</div>
 {/snippet}
 
-{#snippet cardTitle(tile: LimitTile, aside: string | null)}
+{#snippet logoStack(tiles: (PlanTile | CreditTile)[])}
+	<span class="flex -space-x-1.5">
+		{#each tiles as tile (tile.key)}
+			<span
+				class="flex size-5 items-center justify-center rounded-full bg-muted ring-2 ring-background"
+			>
+				{@render logo(tile.brand, 'size-3')}
+			</span>
+		{/each}
+	</span>
+{/snippet}
+
+{#snippet cardTitle(tile: PlanTile | CreditTile, aside: string | null)}
 	<div class="flex items-center gap-2">
 		{@render logo(tile.brand, 'size-4 shrink-0')}
 		<span class="truncate text-sm font-semibold">{tile.name}</span>
@@ -226,53 +248,100 @@
 							)}
 						{/snippet}
 					</RailTile>
-				{:else}
-					<!-- No ring: a balance has no maximum to measure against. -->
+				{:else if tile.kind === 'services'}
 					<RailTile
-						href={usageHref}
+						href={servicesHref}
 						label={tile.label}
-						height={RAIL_HEIGHTS.credits}
+						height={RAIL_HEIGHTS.services}
 						onclick={onnavigate}
 					>
+						<span class="flex h-6.5 items-center">{@render logoStack(tile.tiles.slice(0, 3))}</span>
+						<span class={textTone[tile.level]}>{tile.value}</span>
+						{#snippet card()}
+							<p class="text-sm font-semibold">{tile.name}</p>
+							{#each tile.tiles as item (item.key)}
+								<div class="flex gap-2.5">
+									<span class="mt-0.5 shrink-0">{@render logo(item.brand, 'size-3.5')}</span>
+									<div class="min-w-0 flex-1">
+										<div class="flex justify-between gap-2">
+											<span class="truncate">{item.name}</span>
+											<span class="shrink-0 font-medium tabular-nums {textTone[item.level]}">
+												{item.amount}
+											</span>
+										</div>
+										{#if 'spent' in item.source}
+											<p class="text-xs text-muted-foreground">Clears after a search works again</p>
+										{:else if 'periodEnd' in item.source && item.source.periodEnd}
+											<p class="text-xs text-muted-foreground">
+												Renews {formatPeriodEnd(item.source.periodEnd)}
+											</p>
+										{/if}
+									</div>
+								</div>
+							{/each}
+							{@render cardFooter(servicesHref, '', 'Open services')}
+						{/snippet}
+					</RailTile>
+				{:else}
+					{@const service = 'service' in tile.source ? tile.source : null}
+					{@const href = service ? servicesHref : usageHref}
+					<!-- No ring: a balance has no maximum to measure against, and extra credits can
+					     exceed a service's plan. -->
+					<RailTile {href} label={tile.label} height={RAIL_HEIGHTS.credits} onclick={onnavigate}>
 						<span class="flex h-6.5 items-center">{@render logo(tile.brand, 'size-4.5')}</span>
 						<span class={textTone[tile.level]}>{tile.value}</span>
 						{#snippet card()}
-							{@render cardTitle(tile, 'Prepaid')}
-							<p class="flex items-baseline gap-2">
-								<span class="text-[22px] leading-tight font-semibold tabular-nums"
-									>{formatSpend(tile.budget.remaining)}</span
-								>
-								<span class="text-muted-foreground">
-									left on {tile.budget.scope === 'key' ? 'this key' : 'the account'}
-								</span>
-							</p>
-							{@render cardFooter(usageHref, '')}
+							{@const credits = service && 'remaining' in service ? service : null}
+							{@render cardTitle(
+								tile,
+								!service ? 'Prepaid' : credits?.unit === 'search' ? 'Searches' : 'Credits'
+							)}
+							{#if service && 'spent' in service}
+								<div>
+									<p class="font-semibold text-destructive">{tile.amount}</p>
+									<p class="mt-0.5 text-xs text-muted-foreground">
+										The last search failed. This clears after the next one that works.
+									</p>
+								</div>
+							{:else}
+								<p class="flex items-baseline gap-2">
+									<span class="text-[22px] leading-tight font-semibold tabular-nums">
+										{'scope' in tile.source
+											? formatSpend(tile.source.remaining)
+											: credits?.remaining.toLocaleString()}
+									</span>
+									<span class="text-muted-foreground">
+										{#if 'scope' in tile.source}
+											left on {tile.source.scope === 'key' ? 'this key' : 'the account'}
+										{:else}
+											left{credits?.plan ? ` · plan has ${credits.plan.toLocaleString()}` : ''}
+										{/if}
+									</span>
+								</p>
+							{/if}
+							{@render cardFooter(
+								href,
+								credits?.periodEnd ? `Renews ${formatPeriodEnd(credits.periodEnd)}` : '',
+								service ? 'Open services' : undefined
+							)}
 						{/snippet}
 					</RailTile>
 				{/if}
 			{/each}
-			{#if fit.hidden.length > 0}
+			{#if hidden.length > 0}
 				<RailTile
 					href={usageHref}
-					label="{fit.hidden.length} more. {fit.hidden.map((t) => t.label).join('. ')}"
+					label="{hidden.length} more. {hidden.map((t) => t.label).join('. ')}"
 					height={RAIL_HEIGHTS.more}
 					onclick={onnavigate}
 				>
-					<span class="flex -space-x-1.5">
-						{#each fit.hidden.slice(0, 2) as tile (tile.key)}
-							<span
-								class="flex size-5 items-center justify-center rounded-full bg-muted ring-2 ring-background"
-							>
-								{@render logo(tile.brand, 'size-3')}
-							</span>
-						{/each}
-					</span>
+					{@render logoStack(hidden.slice(0, 2))}
 					<span class={hiddenAlert ? textTone[hiddenAlert] : 'text-muted-foreground'}>
-						+{fit.hidden.length}{hiddenAlert ? ' low' : ''}
+						+{hidden.length}{hiddenAlert ? ' low' : ''}
 					</span>
 					{#snippet card()}
-						<p class="text-sm font-semibold">{fit.hidden.length} more</p>
-						{#each fit.hidden as tile (tile.key)}
+						<p class="text-sm font-semibold">{hidden.length} more</p>
+						{#each hidden as tile (tile.key)}
 							<div class="flex gap-2.5">
 								<span class="mt-0.5 shrink-0">{@render logo(tile.brand, 'size-3.5')}</span>
 								{#if tile.kind === 'plan'}
@@ -285,7 +354,7 @@
 								{:else}
 									<span class="flex-1 truncate">{tile.name}</span>
 									<span class="shrink-0 font-medium tabular-nums {textTone[tile.level]}">
-										{formatSpend(tile.budget.remaining)} left
+										{tile.amount}
 									</span>
 								{/if}
 							</div>

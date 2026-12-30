@@ -1,16 +1,19 @@
 // What the desktop rail shows about usage limits: one tile per subscription (its tightest
-// window) and one for the prepaid balance, as many as the rail has room for.
+// window) and one per prepaid balance or service with credits, as many as the rail has room for.
 import { providerLabel, type CodingUsageLimitWindow } from '$lib/coding-environments.js';
-import { formatSpend, formatSpendCompact } from '$lib/formats.js';
+import { formatCount, formatSpend, formatSpendCompact } from '$lib/formats.js';
 import { resolveBrand, type Brand } from '$lib/provider-brand.js';
 import {
 	constrainingWindow,
 	limitLevel,
 	remainingPercent,
 	resetLabel,
+	formatServiceAmount,
+	serviceCreditLevel,
 	LOW_BALANCE_USD,
 	type LimitLevel,
 	type ProviderBudget,
+	type ServiceStatus,
 	type UsageAccount
 } from './usage.js';
 
@@ -39,12 +42,29 @@ export interface CreditTile {
 	name: string;
 	brand: Brand | null;
 	level: LimitLevel;
-	budget: ProviderBudget;
+	/** What is left: of a prepaid balance in dollars, or of a service in its own credits. */
+	source: ProviderBudget | ServiceStatus;
+	/** Under the logo, short enough for the rail. */
+	value: string;
+	/** The exact amount with its unit, "$4.99 left" or "873 credits left", or "Out of credits". */
+	amount: string;
+	label: string;
+}
+
+/** Several services (Firecrawl, search providers) sharing one tile. */
+export interface ServicesTile {
+	kind: 'services';
+	key: 'services';
+	name: string;
+	level: LimitLevel;
+	/** Those running low first. */
+	tiles: CreditTile[];
+	/** How many are used up or low; what the services are for when none is. */
 	value: string;
 	label: string;
 }
 
-export type LimitTile = PlanTile | CreditTile;
+export type LimitTile = PlanTile | CreditTile | ServicesTile;
 
 /** "38m", "3h", "2d": rounded up, so it never promises a reset too early. */
 export function shortDuration(ms: number): string {
@@ -105,30 +125,83 @@ export function planTiles(accounts: UsageAccount[], now: number): PlanTile[] {
 		.sort((a, b) => Number(a.level === 'stale') - Number(b.level === 'stale') || a.left - b.left);
 }
 
-/** One tile per prepaid balance, lowest first. */
-export function creditTiles(budgets: ProviderBudget[]): CreditTile[] {
-	return [...budgets]
-		.sort((a, b) => a.remaining - b.remaining)
-		.map((budget) => {
-			const low = budget.remaining < LOW_BALANCE_USD;
-			return {
-				kind: 'credits',
-				key: `credits:${budget.providerId}`,
-				name: budget.name,
-				brand: resolveBrand(budget.name) ?? 'openrouter',
-				level: low ? 'warning' : 'ok',
-				budget,
-				// From $100 up, cents no longer fit the rail (or matter).
-				value:
-					budget.remaining >= 100
-						? formatSpendCompact(budget.remaining)
-						: formatSpend(budget.remaining),
-				label: `${budget.name}: ${formatSpend(budget.remaining)} left${low ? ', running low' : ''}`
-			};
-		});
+const SEVERITY: Record<LimitLevel, number> = { critical: 0, warning: 1, ok: 2, stale: 3 };
+
+function budgetTile(budget: ProviderBudget): CreditTile {
+	const low = budget.remaining < LOW_BALANCE_USD;
+	const spend = formatSpend(budget.remaining);
+	const amount = `${spend} left`;
+	return {
+		kind: 'credits',
+		key: `credits:${budget.providerId}`,
+		name: budget.name,
+		brand: resolveBrand(budget.name) ?? 'openrouter',
+		level: low ? 'warning' : 'ok',
+		source: budget,
+		// From $100 up, cents no longer fit the rail (or matter).
+		value: budget.remaining >= 100 ? formatSpendCompact(budget.remaining) : spend,
+		amount,
+		label: `${budget.name}: ${amount}${low ? ', running low' : ''}`
+	};
 }
 
-const SEVERITY: Record<LimitLevel, number> = { critical: 0, warning: 1, ok: 2, stale: 3 };
+function serviceTile(status: ServiceStatus): CreditTile {
+	const base = {
+		kind: 'credits' as const,
+		key: `service:${status.service}`,
+		name: status.name,
+		brand: resolveBrand(status.service),
+		source: status
+	};
+	if ('spent' in status) {
+		const amount = status.spent === 'credits' ? 'Out of credits' : 'Monthly limit reached';
+		return { ...base, level: 'critical', value: '0', amount, label: `${status.name}: ${amount}` };
+	}
+	const level = serviceCreditLevel(status);
+	const amount = `${formatServiceAmount(status)} left`;
+	return {
+		...base,
+		level,
+		value: formatCount(status.remaining),
+		amount,
+		label: `${status.name}: ${amount}${level === 'ok' ? '' : ', running low'}`
+	};
+}
+
+const bySeverity = (a: LimitTile, b: LimitTile) => SEVERITY[a.level] - SEVERITY[b.level];
+
+/** A single service keeps its own tile, which has room for the amount. */
+function serviceTiles(services: ServiceStatus[]): (CreditTile | ServicesTile)[] {
+	const tiles = services.map(serviceTile).sort(bySeverity);
+	if (tiles.length < 2) return tiles;
+	const level = worstAlert(tiles) ?? 'ok';
+	const count = tiles.filter((t) => t.level === level).length;
+	return [
+		{
+			kind: 'services',
+			key: 'services',
+			name: 'Web services',
+			level,
+			tiles,
+			value: level === 'ok' ? 'Web' : `${count} ${level === 'critical' ? 'out' : 'low'}`,
+			label: `Web services. ${tiles.map((t) => t.label).join('. ')}`
+		}
+	];
+}
+
+/**
+ * One tile per prepaid balance, lowest first, then one for the services. Those running low come
+ * before the rest, since dollars and credits can't be compared.
+ */
+export function creditTiles(
+	budgets: ProviderBudget[],
+	services: ServiceStatus[] = []
+): (CreditTile | ServicesTile)[] {
+	return [
+		...budgets.toSorted((a, b) => a.remaining - b.remaining).map(budgetTile),
+		...serviceTiles(services)
+	].sort(bySeverity);
+}
 
 /** The worst level among tiles that are running low; null when none is. */
 export function worstAlert(tiles: LimitTile[]): 'warning' | 'critical' | null {
@@ -137,8 +210,16 @@ export function worstAlert(tiles: LimitTile[]): 'warning' | 'critical' | null {
 }
 
 /** Heights in px, which RailLimits sets on its elements, so the fit below matches the page. */
-export const RAIL_HEIGHTS = { header: 24, plan: 62, credits: 56, more: 46, gap: 4 } as const;
+export const RAIL_HEIGHTS = {
+	header: 24,
+	plan: 62,
+	credits: 56,
+	services: 56,
+	more: 46,
+	gap: 4
+} as const;
 const MAX_PLANS = 3;
+const MAX_CREDITS = 3;
 
 function railHeight(visible: LimitTile[], hidden: number): number {
 	const { header, gap, more } = RAIL_HEIGHTS;
@@ -147,22 +228,26 @@ function railHeight(visible: LimitTile[], hidden: number): number {
 }
 
 /**
- * Picks the tiles that fit `height`: up to three plans and the lowest balance, then fewer
- * plans, then only the most urgent tile. `hidden` holds the rest, for the "+N" tile. With no
+ * Picks the tiles that fit `height`: up to three plans and three balances, then fewer
+ * balances (down to one), then fewer plans, then only the most urgent tile. `hidden` holds the rest, for the "+N" tile. With no
  * room for even one, nothing is visible.
  */
 export function fitTiles(
 	plans: PlanTile[],
-	credits: CreditTile[],
+	credits: (CreditTile | ServicesTile)[],
 	height: number
 ): { visible: LimitTile[]; hidden: LimitTile[] } {
 	const all: LimitTile[] = [...plans, ...credits];
 	if (all.length === 0) return { visible: [], hidden: [] };
 	const options: LimitTile[][] = [];
-	for (let n = Math.min(MAX_PLANS, plans.length); n >= Math.min(1, plans.length); n--) {
+	const maxPlans = Math.min(MAX_PLANS, plans.length);
+	for (let n = Math.min(MAX_CREDITS, credits.length); n > 1; n--) {
+		options.push([...plans.slice(0, maxPlans), ...credits.slice(0, n)]);
+	}
+	for (let n = maxPlans; n >= Math.min(1, plans.length); n--) {
 		options.push([...plans.slice(0, n), ...credits.slice(0, 1)]);
 	}
-	options.push([all.toSorted((a, b) => SEVERITY[a.level] - SEVERITY[b.level])[0]]);
+	options.push([all.toSorted(bySeverity)[0]]);
 	const visible =
 		options.find((option) => railHeight(option, all.length - option.length) <= height) ?? [];
 	return { visible, hidden: all.filter((t) => !visible.includes(t)) };

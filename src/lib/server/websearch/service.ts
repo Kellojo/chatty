@@ -23,6 +23,7 @@ import {
 	type SearchResult,
 	type SearchType
 } from './providers.js';
+import { searchStatus, type SearchStatus } from './status.js';
 import { fuseResults, type MergedResult } from './merge.js';
 import { GoogleMapsError } from '../maps/google.js';
 import { getGoogleMapsKey, searchPlacesWithGoogle } from '../maps/service.js';
@@ -138,6 +139,12 @@ export function placeProviders(db: Db): PlaceProviderId[] {
 	return PLACE_PROVIDER_IDS.filter((id) =>
 		id === 'google' ? !!getGoogleMapsKey(db) : isConfigured(db, id)
 	);
+}
+
+/** What a connected provider last said about its credits; null when it hasn't said anything. */
+export function getSearchStatus(db: Db, id: KeyProviderId): SearchStatus | null {
+	const key = getApiKey(db, id);
+	return key ? searchStatus(id, key) : null;
 }
 
 function keyInfo(db: Db, id: KeyProviderId) {

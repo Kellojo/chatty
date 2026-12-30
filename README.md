@@ -152,6 +152,8 @@ With several providers connected, **Settings → Services → Web search** picks
 
 Paid APIs bill every search they take part in, so Combined costs more than Fallback. Set a provider to **Backup only** to search it only when no other provider answers (in Fallback, it's tried last). If every provider is Backup only, they're all searched normally.
 
+The admin's sidebar warns when Brave or Perplexity refuses a search because its credits or monthly limit are used up, until a search works again. Neither offers a way to look up the balance, so a remaining number only shows for Brave plans with a monthly limit, as of the last search. Both are kept in memory and return with the next search after a restart.
+
 A SearXNG sidecar for the compose file above:
 
 ```yaml
@@ -188,7 +190,7 @@ The `fetch` tool reads pages with a plain request, which covers most sites, incl
 - **Documents**: PDF and Word files come back as text instead of a pointer to `fs_curl`. At most the first 20 pages are read, since Firecrawl charges per page.
 - **When the model asks**: `fetch` gets a `render` option. Pages that loaded but show little text end with a hint to use it.
 
-Pages `fetch` reads fine never go to Firecrawl. A rendered page costs a credit (the free plan has 1,000 a month) and is kept for 10 minutes, so reading a long page in parts costs one. Rendered HTML goes through the same conversion as plain pages, so structured-data events and paging work alike. When rendering fails, for example with no credits left, `fetch` returns what the plain request got and says why. The URLs of rendered pages are sent to Firecrawl; private addresses and URLs with credentials in them never are. The key is checked against Firecrawl's credit balance before it's saved, which costs nothing, and the dialog shows the credits left. `FIRECRAWL_API_URL` points at a self-hosted instance instead (private addresses are allowed there, since it runs on your own network).
+Pages `fetch` reads fine never go to Firecrawl. A rendered page costs a credit (the free plan has 1,000 a month) and is kept for 10 minutes, so reading a long page in parts costs one. Rendered HTML goes through the same conversion as plain pages, so structured-data events and paging work alike. When rendering fails, for example with no credits left, `fetch` returns what the plain request got and says why. The URLs of rendered pages are sent to Firecrawl; private addresses and URLs with credentials in them never are. The key is checked against Firecrawl's credit balance before it's saved, which costs nothing, and the dialog and the admin's sidebar show the credits left. `FIRECRAWL_API_URL` points at a self-hosted instance instead (private addresses are allowed there, since it runs on your own network).
 
 ### Browser
 

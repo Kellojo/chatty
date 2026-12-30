@@ -1,6 +1,7 @@
 import { clean, type PageMeta } from '../mcp/servers/webfetch.js';
 import { readBodyLimited } from '../net/readBody.js';
 import { linkLocalGuardedAgent } from '../net/safeFetch.js';
+import { braveQuota, recordSearchStatus } from './status.js';
 
 export type ProviderId = 'searxng' | 'brave' | 'perplexity';
 /** `news` limits results to news articles; not every provider has it. */
@@ -303,6 +304,18 @@ async function braveGet(
 	}
 	if (!res.ok) {
 		const { code, detail } = await braveErrorDetail(res);
+		if (res.status === 402 || code === 'QUOTA_LIMITED') {
+			// 402 is either an empty prepaid balance or the monthly limit the admin set at Brave.
+			const spent =
+				code === 'QUOTA_LIMITED' || code === 'USAGE_LIMIT_EXCEEDED' ? 'monthly limit' : 'credits';
+			recordSearchStatus('brave', apiKey, { spent, quota: braveQuota(res.headers) });
+			throw new WebSearchError(
+				spent === 'credits'
+					? 'Brave Search credits are used up'
+					: 'Brave Search monthly limit reached',
+				'brave'
+			);
+		}
 		if (res.status === 401 || res.status === 403 || /TOKEN|AUTH/i.test(code)) {
 			throw new WebSearchError('Brave Search rejected the API key', 'brave', true);
 		}
@@ -312,6 +325,7 @@ async function braveGet(
 			'brave'
 		);
 	}
+	recordSearchStatus('brave', apiKey, { quota: braveQuota(res.headers) });
 	try {
 		return obj(await readJson(res));
 	} catch {
@@ -633,14 +647,19 @@ export const PERPLEXITY_ENDPOINT = 'https://api.perplexity.ai/search';
 /** Perplexity's limit for web results. */
 const PERPLEXITY_MAX_RESULTS = 20;
 
-async function perplexityErrorDetail(res: Response): Promise<string> {
+async function perplexityErrorDetail(res: Response): Promise<{ type: string; detail: string }> {
 	try {
 		const body = obj(await readJson(res));
-		const detail = body.detail ?? obj(body.error).message;
-		if (Array.isArray(detail)) return detail.map((d) => str(obj(d).msg) ?? '').join('; ');
-		return str(detail) ?? '';
+		const error = obj(body.error);
+		const detail = body.detail ?? error.message;
+		return {
+			type: str(error.type) ?? '',
+			detail: Array.isArray(detail)
+				? detail.map((d) => str(obj(d).msg) ?? '').join('; ')
+				: (str(detail) ?? '')
+		};
 	} catch {
-		return '';
+		return { type: '', detail: '' };
 	}
 }
 
@@ -679,7 +698,12 @@ async function perplexityRequest(
 		throw new WebSearchError(`Perplexity is unreachable (${networkMessage(e)})`, 'perplexity');
 	}
 	if (!res.ok) {
-		const detail = await perplexityErrorDetail(res);
+		const { type, detail } = await perplexityErrorDetail(res);
+		// Without credits it answers 402, or 401 like for a bad key but with this type.
+		if (res.status === 402 || type === 'insufficient_quota') {
+			recordSearchStatus('perplexity', apiKey, { spent: 'credits' });
+			throw new WebSearchError('Perplexity credits are used up', 'perplexity');
+		}
 		if (res.status === 401 || res.status === 403) {
 			throw new WebSearchError('Perplexity rejected the API key', 'perplexity', true);
 		}
@@ -689,6 +713,7 @@ async function perplexityRequest(
 			'perplexity'
 		);
 	}
+	recordSearchStatus('perplexity', apiKey);
 	let data: Json;
 	try {
 		data = obj(await readJson(res));

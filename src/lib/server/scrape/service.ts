@@ -68,18 +68,39 @@ export function getRenderInfo(db: Db): RenderInfo {
 	};
 }
 
-/** Credits left this billing period; null when not configured, self-hosted or unreachable. */
-export async function loadCredits(db: Db, fetchImpl: FetchImpl = fetch): Promise<Credits | null> {
+/** How long a balance is reused: the sidebar asks for it after every burst of requests. */
+const CREDITS_CACHE_MS = 60_000;
+let creditsCache: { key: string; at: number; promise: Promise<Credits | null> } | null = null;
+
+/**
+ * Credits left this billing period; null when not configured, self-hosted or unreachable.
+ * Shared for a minute, also by callers that arrive while the request is still out. Failures
+ * aren't kept, so the next call asks again.
+ */
+export function loadCredits(
+	db: Db,
+	fetchImpl: FetchImpl = fetch,
+	now = Date.now()
+): Promise<Credits | null> {
 	const key = getFirecrawlKey(db);
-	if (!key || config.FIRECRAWL_API_URL) return null;
-	try {
-		return await creditUsage(baseUrl(), key, { signal: AbortSignal.timeout(5000) }, fetchImpl);
-	} catch (e) {
+	if (!key || config.FIRECRAWL_API_URL) return Promise.resolve(null);
+	if (creditsCache?.key === key && now - creditsCache.at < CREDITS_CACHE_MS) {
+		return creditsCache.promise;
+	}
+	const promise = creditUsage(
+		baseUrl(),
+		key,
+		{ signal: AbortSignal.timeout(5000) },
+		fetchImpl
+	).catch((e: unknown) => {
+		if (creditsCache?.promise === promise) creditsCache = null;
 		log.warn('Loading Firecrawl credits failed:', {
 			error: e instanceof Error ? e.message : String(e)
 		});
 		return null;
-	}
+	});
+	creditsCache = { key, at: now, promise };
+	return promise;
 }
 
 /** Saves the key, encrypted, once Firecrawl accepts it (a credit check, which costs nothing). */

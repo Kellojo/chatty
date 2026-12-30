@@ -572,7 +572,7 @@ describe('Sidebar usage limits', () => {
 	async function renderRail(
 		accounts: unknown[],
 		remaining: number,
-		{ role = 'admin', height = 820, dark = true } = {}
+		{ role = 'admin', height = 820, dark = true, services = [] as unknown[] } = {}
 	) {
 		const fetched: string[] = [];
 		vi.stubGlobal(
@@ -583,7 +583,8 @@ describe('Sidebar usage limits', () => {
 				if (url === '/api/coding-environments/limits') return Response.json({ accounts });
 				if (url === '/api/providers/balances')
 					return Response.json({
-						budgets: [{ providerId: 'or', name: 'OpenRouter', scope: 'account', remaining }]
+						budgets: [{ providerId: 'or', name: 'OpenRouter', scope: 'account', remaining }],
+						services
 					});
 				return new Response('{}', { status: 404 });
 			})
@@ -637,6 +638,67 @@ describe('Sidebar usage limits', () => {
 			await shoot(`hover-${dark ? 'dark' : 'light'}`);
 		});
 	}
+
+	it("shows a service's credits next to the balance, with a card on hover", async () => {
+		const { screen, labels } = await renderRail([claude], 4.99, {
+			services: [
+				{
+					service: 'firecrawl',
+					name: 'Firecrawl',
+					unit: 'credit',
+					remaining: 873,
+					plan: 1000,
+					periodEnd: '2027-01-01T00:00:00Z'
+				}
+			]
+		});
+		await expect
+			.poll(labels)
+			.toEqual([
+				expect.stringMatching(/^Claude: 62% left/),
+				'OpenRouter: $4.99 left',
+				'Firecrawl: 873 credits left'
+			]);
+		const tile = screen.getByRole('link', { name: /^Firecrawl/ });
+		await expect.element(tile).toHaveAttribute('href', '/settings/services');
+		await tile.hover();
+		await expect.element(browserPage.getByText(/^Renews .*2027/)).toBeVisible();
+		await shoot('services');
+	});
+
+	it('groups several services in one tile, and warns when one is out of credits', async () => {
+		const { screen, labels } = await renderRail([claude], 4.99, {
+			services: [
+				{
+					service: 'firecrawl',
+					name: 'Firecrawl',
+					unit: 'credit',
+					remaining: 873,
+					plan: 1000,
+					periodEnd: '2027-01-01T00:00:00Z'
+				},
+				{
+					service: 'brave',
+					name: 'Brave',
+					unit: 'search',
+					remaining: 1240,
+					plan: 2000,
+					periodEnd: null
+				},
+				{ service: 'perplexity', name: 'Perplexity', spent: 'credits' }
+			]
+		});
+		await expect
+			.poll(labels)
+			.toEqual([
+				expect.stringMatching(/^Claude: 62% left/),
+				'Web services. Perplexity: Out of credits. Firecrawl: 873 credits left. Brave: 1,240 searches left',
+				'OpenRouter: $4.99 left'
+			]);
+		await screen.getByRole('link', { name: /^Web services/ }).hover();
+		await expect.element(browserPage.getByText('Out of credits')).toBeVisible();
+		await shoot('spent');
+	});
 
 	it('keeps tiles inside the rail and collapses them in a short window', async () => {
 		const low = account('codex', 'ada@example.com', [['Weekly', 82, 70 * HOUR]]);
