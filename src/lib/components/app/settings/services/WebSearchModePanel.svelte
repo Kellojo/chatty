@@ -42,6 +42,8 @@
 <!--
 	Both modes' texts are laid out in the same grid cell, the inactive one invisible, so the
 	panel keeps its height when switching modes or toggling Backup only: nothing below jumps.
+	Render these in a <div>: inside a <p> the browser moves them out of a server-rendered page,
+	which then fails to hydrate.
 -->
 {#snippet layer(mode: SearchMode, content: Snippet)}
 	<div
@@ -113,10 +115,10 @@
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
 			<span id="ws-mode-label" class="text-sm font-medium">How searches run</span>
-			<span class="grid text-sm text-muted-foreground">
+			<div class="grid text-sm text-muted-foreground">
 				{@render layer('combined', combinedSummary)}
 				{@render layer('fallback', fallbackSummary)}
-			</span>
+			</div>
 		</div>
 		<Tabs.Root class="max-sm:w-full" value={info.mode} onValueChange={setMode}>
 			<Tabs.List class="max-sm:w-full" aria-labelledby="ws-mode-label">
@@ -132,10 +134,10 @@
 			{@render layer('combined', combinedOrder)}
 			{@render layer('fallback', fallbackOrder)}
 		</div>
-		<p class="grid text-muted-foreground">
+		<div class="grid text-muted-foreground">
 			{@render layer('combined', combinedNote)}
 			{@render layer('fallback', fallbackNote)}
-		</p>
+		</div>
 		{#if info.perplexity.source}
 			<p class="text-muted-foreground">News searches skip Perplexity, which has no news search.</p>
 		{/if}
