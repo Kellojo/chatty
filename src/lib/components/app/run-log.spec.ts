@@ -38,7 +38,17 @@ describe('foldNotes', () => {
 		]);
 	});
 
-	it('leaves runs without notes, and notes without steps, as they are', () => {
+	it('folds a long run without notes, across the steps of a regular chat', () => {
+		const step = [{ type: 'step-start' }, thought(), tool('web_search')];
+		expect(types([...step, ...step, ...step, { type: 'step-start' }, text('Done.')])).toEqual([
+			'log',
+			'text'
+		]);
+		// Nothing to fold it above until the answer starts.
+		expect(types([...step, ...step, ...step])).toEqual(['activity']);
+	});
+
+	it('leaves short runs without notes, and notes without steps, as they are', () => {
 		expect(types([tool(), tool(), text('Done.')])).toEqual(['activity', 'text']);
 		expect(types([text('One.'), text('Two.')])).toEqual(['text', 'text']);
 	});

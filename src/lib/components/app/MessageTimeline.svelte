@@ -100,7 +100,7 @@
 		/** Centre on the window rather than the pane (the chat). Off where a header above
 		 *  the timeline stays centred on the pane, so the two line up. */
 		centerInViewport?: boolean;
-		/** Folds an agent's notes between its steps into one row above its answer. */
+		/** Folds a reply's steps and the notes between them into one row above its answer. */
 		foldCommentary?: boolean;
 		class?: string;
 	} = $props();
@@ -188,12 +188,17 @@
 				foldCommentary && message.role === 'assistant'
 					? foldNotes(message.parts)
 					: groupParts(message.parts)}
+			<!-- The reply's own time says nothing about each of several logs. -->
+			{@const replyMs =
+				blocks.filter((b) => b.type === 'log').length === 1
+					? (messageUsage(message)?.latencyMs ?? null)
+					: null}
 			{@const askIndex = message.parts.findIndex(isAskUserPart)}
 			{#snippet content(block: (typeof blocks)[number], blockIndex: number)}
 				{@const part = block.type === 'content' ? block.item.part : null}
 				{@const partIndex = block.type === 'content' ? block.item.index : -1}
 				{#if block.type === 'log'}
-					<RunLog items={block.items} active={messageActive} />
+					<RunLog items={block.items} active={messageActive} {replyMs} />
 				{:else if block.type === 'activity'}
 					<ActivityGroup
 						items={block.items as never}

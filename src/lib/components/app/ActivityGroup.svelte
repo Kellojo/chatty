@@ -16,6 +16,7 @@
 	import { viewedImages } from './viewed-images.js';
 	import LiveElapsed from './LiveElapsed.svelte';
 	import {
+		isShortRun,
 		previewActivity,
 		reasoningTiming,
 		summarizeActivity,
@@ -57,8 +58,7 @@
 	const imageSource = getToolImageSource();
 	const images = $derived(viewedImages(items, imageSource));
 	const expanded = $derived(userOpen ?? live);
-	/** Short runs read better as plain rows than behind a summary header. */
-	const inline = $derived(flat || (summary.steps <= 2 && items.length <= 3));
+	const inline = $derived(flat || isShortRun(items));
 	const { visible, hiddenCount, gapAt } = $derived(
 		previewActivity(items, live && !showAll && userOpen === null ? LIVE_TAIL : Infinity)
 	);

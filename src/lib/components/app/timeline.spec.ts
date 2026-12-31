@@ -31,6 +31,19 @@ describe('groupParts', () => {
 		expect(blocks[0].type === 'activity' && blocks[0].items.map((i) => i.index)).toEqual([0, 1, 2]);
 	});
 
+	it('keeps a run together across parts that show nothing', () => {
+		const blocks = groupParts([
+			{ type: 'step-start' },
+			tool('fetch'),
+			{ type: 'source-url' },
+			{ type: 'step-start' },
+			tool('fetch')
+		]);
+		expect(blocks.map((b) => b.type === 'activity' && b.items.map((i) => i.index))).toEqual([
+			[1, 4]
+		]);
+	});
+
 	it('keeps keys stable while a message streams', () => {
 		const first = groupParts([tool('a'), text('x')]).map((b) => b.key);
 		const later = groupParts([tool('a'), text('x'), tool('b')]).map((b) => b.key);

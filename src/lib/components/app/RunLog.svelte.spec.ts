@@ -47,6 +47,27 @@ describe('RunLog', () => {
 			.toBeInTheDocument();
 	});
 
+	it('shows how long a regular chat worked, from the reply as a whole', async () => {
+		const step = (id: string) => [{ type: 'step-start' }, command(id, `echo ${id}`)];
+		const parts = [...step('a'), ...step('b'), ...step('c'), { type: 'text', text: 'All done.' }];
+		const message = {
+			id: 'm1',
+			role: 'assistant',
+			parts,
+			metadata: { usage: { latencyMs: 34_000 } }
+		};
+		const screen = render(SubagentCardHarness, { messages: [message] as never, streaming: true });
+		await expect
+			.element(screen.getByRole('button', { name: /Working.*Ran 3 commands/ }))
+			.toBeInTheDocument();
+
+		await screen.rerender({ streaming: false });
+		const header = screen.getByRole('button', { name: /Worked for 34s.*Ran 3 commands/ });
+		await expect.element(screen.getByText('echo a')).not.toBeInTheDocument();
+		await header.click();
+		await expect.element(screen.getByText('echo a')).toBeInTheDocument();
+	});
+
 	it('is opened down to a subagent by a jump to it', async () => {
 		const screen = render(RunLog, { items });
 		expect(await jumpToSubagent(screen.container, 'c3', 'none')).toBe(true);

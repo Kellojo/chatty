@@ -1,6 +1,6 @@
 <script lang="ts">
-	// A run's commentary and steps in one row above its answer. Opened, it reads top to
-	// bottom: each of the agent's notes with the steps it led to right below.
+	// A reply's steps, and any notes between them, in one row above its answer. Opened, it
+	// reads top to bottom: each note with the steps it led to right below.
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -18,11 +18,14 @@
 
 	let {
 		items,
-		active = false
+		active = false,
+		replyMs = null
 	}: {
 		items: IndexedPart<PartLike>[];
 		/** The reply is still being written: the row counts up and what follows is the newest note. */
 		active?: boolean;
+		/** How long the whole reply took, for steps that don't record their own times. */
+		replyMs?: number | null;
 	} = $props();
 
 	let open = $state(false);
@@ -33,6 +36,7 @@
 	const entries = $derived(logEntries(items));
 	const images = $derived(viewedImages(activity, imageSource));
 	const timing = $derived(logTiming(items));
+	const durationMs = $derived(timing.durationMs ?? replyMs);
 
 	const callIds = $derived(
 		activity
@@ -40,8 +44,11 @@
 			.filter((id): id is string => typeof id === 'string')
 			.join(' ')
 	);
-	const updates = $derived(
-		`${entries.length} earlier ${entries.length === 1 ? 'update' : 'updates'}`
+	/** What a live run has behind it: its notes or, when it wrote none, its steps. */
+	const progress = $derived(
+		entries.some((e) => e.note)
+			? `${entries.length} earlier ${entries.length === 1 ? 'update' : 'updates'}`
+			: summary.title
 	);
 </script>
 
@@ -72,10 +79,10 @@
 				{/if}
 			</span>
 			<span class="min-w-0 truncate text-[13px] text-muted-foreground">
-				<span aria-hidden="true" class="mr-1.5">·</span>{updates}
+				<span aria-hidden="true" class="mr-1.5">·</span>{progress}
 			</span>
-		{:else if timing.durationMs !== null}
-			<span class="shrink-0 font-medium">Worked for {formatElapsed(timing.durationMs)}</span>
+		{:else if durationMs !== null}
+			<span class="shrink-0 font-medium">Worked for {formatElapsed(durationMs)}</span>
 			<span class="min-w-0 truncate text-xs text-muted-foreground">{summary.title}</span>
 		{:else}
 			<span class="min-w-0 truncate font-medium">{summary.title}</span>

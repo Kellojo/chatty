@@ -71,9 +71,15 @@ export function hasVisibleContent(parts: PartLike[]): boolean {
 	});
 }
 
+/** Parts that show nothing, so they don't interrupt a run (Chatty's own replies mark every step). */
+function isBookkeeping(part: PartLike): boolean {
+	return part.type === 'step-start' || part.type.startsWith('source-');
+}
+
 export function groupParts<P extends PartLike>(parts: P[]): TimelineBlock<P>[] {
 	const blocks: TimelineBlock<P>[] = [];
 	parts.forEach((part, index) => {
+		if (isBookkeeping(part)) return;
 		const item = { part, index };
 		const last = blocks[blocks.length - 1];
 		if (!isActivity(part)) {
@@ -85,6 +91,11 @@ export function groupParts<P extends PartLike>(parts: P[]): TimelineBlock<P>[] {
 		}
 	});
 	return blocks;
+}
+
+/** Few enough steps to read better as plain rows than behind a summary. */
+export function isShortRun(items: IndexedPart[]): boolean {
+	return items.length <= 3 && items.filter(({ part }) => part.type !== 'reasoning').length <= 2;
 }
 
 const PHRASES: Partial<Record<ToolKind, [string, string]>> = {

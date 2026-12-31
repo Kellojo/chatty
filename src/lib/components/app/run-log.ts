@@ -1,10 +1,11 @@
-// Folding a run's running commentary: agents write a short note between nearly
-// every pair of steps, which buries the answer. The notes and steps before a
+// Folding a reply's work: a long run of steps, often with a short note between
+// nearly every pair of them, buries the answer. The notes and steps before a
 // reply's last text become one log row; anything longer stays a normal message.
 
 import { messageText } from '$lib/chat-history.js';
 import {
 	groupParts,
+	isShortRun,
 	isToolPart,
 	reasoningTiming,
 	type IndexedPart,
@@ -35,15 +36,10 @@ function isNote(part: PartLike): boolean {
 	return text.length <= NOTE_MAX_CHARS && !STRUCTURED.test(text);
 }
 
-/** Parts that show nothing, so they don't interrupt a run. */
-function isBookkeeping(part: PartLike): boolean {
-	return part.type === 'step-start' || part.type.startsWith('source-');
-}
-
 /**
- * A reply's blocks with its commentary folded away. The last text always stays:
- * it's the answer or, while the reply is written, the newest note. A stretch
- * without notes, or with notes but no steps, is left as it is.
+ * A reply's blocks with its work folded away. The last text always stays: it's
+ * the answer or, while the reply is written, the newest note. A few steps
+ * without notes, or notes without steps, are left as they are.
  */
 export function foldNotes<P extends PartLike>(parts: P[]): RunBlock<P>[] {
 	const blocks = groupParts(parts);
@@ -56,12 +52,8 @@ export function foldNotes<P extends PartLike>(parts: P[]): RunBlock<P>[] {
 	const flush = () => {
 		const items = run.flatMap((b) => (b.type === 'activity' ? b.items : [b.item]));
 		const notes = items.some(({ part }) => part.type === 'text' && textOf(part) !== '');
-		if (notes && items.some(({ part }) => isToolPart(part))) {
-			out.push({
-				type: 'log',
-				key: `l${items[0].index}`,
-				items: items.filter(({ part }) => !isBookkeeping(part))
-			});
+		if ((notes || !isShortRun(items)) && items.some(({ part }) => isToolPart(part))) {
+			out.push({ type: 'log', key: `l${items[0].index}`, items });
 		} else {
 			out.push(...run);
 		}
@@ -69,9 +61,7 @@ export function foldNotes<P extends PartLike>(parts: P[]): RunBlock<P>[] {
 	};
 
 	blocks.forEach((block, i) => {
-		const foldable =
-			i < last &&
-			(block.type === 'activity' || isNote(block.item.part) || isBookkeeping(block.item.part));
+		const foldable = i < last && (block.type === 'activity' || isNote(block.item.part));
 		if (foldable) {
 			run.push(block);
 		} else {
