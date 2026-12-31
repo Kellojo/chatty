@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../index.js';
+import { detachBoardAttachments } from './attachments.js';
 import type { MessageMetadata } from '$lib/types.js';
 import { recordWidgetUsage } from './widget-usage.js';
 
@@ -774,7 +775,8 @@ export type DeleteBranchResult =
  * (unlike `deleteMessage`, nothing is reattached). The only version of a
  * message can't be deleted. When the active path ran through it, the newest
  * remaining sibling's newest leaf becomes active. Summaries anchored on a
- * deleted message go with it; attachment rows cascade, and the stored paths no
+ * deleted message go with it; attachment rows cascade (except those of images
+ * also on the canvas, which are kept), and the stored paths no
  * other row uses are returned so the caller can remove their files.
  */
 export function deleteBranch(
@@ -830,6 +832,7 @@ export function deleteBranch(
 		const pathsOf = db.prepare('SELECT path FROM attachments WHERE message_id = ?');
 		const remove = db.prepare('DELETE FROM messages WHERE id = ?');
 		for (const id of subtree) {
+			detachBoardAttachments(db, id);
 			for (const row of pathsOf.all(id) as { path: string }[]) attachmentPaths.add(row.path);
 			dropSummaries.run(conversationId, id);
 			remove.run(id);

@@ -313,7 +313,7 @@ All state lives in the mounted volumes:
 | `/memory`     | Memory bundles (markdown files); the search index in the database is rebuilt from them on boot | **Yes**  |
 | `/skills`     | User and shared skills                                                                         | **Yes**  |
 | `/documents`  | Uploaded documents                                                                             | **Yes**  |
-| `/workspaces` | Agent sandbox directories, garbage-collected after `WORKSPACE_GC_DAYS`                         | Optional |
+| `/workspaces` | Chat attachments and canvas images, plus agent sandboxes (removed after `WORKSPACE_GC_DAYS`)   | **Yes**  |
 
 Provider keys, MCP tokens and OAuth tokens are encrypted with `APP_SECRET`. If `APP_SECRET` is not set, Chatty generates one and stores it in `/data/.secret`. **Keep the secret with your backups**: a database restored with a different secret loses every stored provider key and token, and they have to be re-entered. Whoever has both can read all of them, so encrypt the backup or keep the secret in a separate place, such as a password manager.
 
@@ -323,7 +323,7 @@ The simplest consistent backup is to stop the container, copy the volumes, and s
 
 ```sh
 docker compose stop app
-tar czf chatty-backup-$(date +%F).tar.gz data memory skills documents
+tar czf chatty-backup-$(date +%F).tar.gz data memory skills documents workspaces
 docker compose start app
 ```
 
@@ -333,7 +333,7 @@ To back up without downtime, take an online snapshot of the database (copying th
 docker exec chatty node -e "require('better-sqlite3')('/data/ai-chat.db').backup('/data/backup.db').then(() => console.log('ok'))"
 ```
 
-Then archive `data/backup.db`, `data/.secret` (if used), `memory`, `skills` and `documents`.
+Then archive `data/backup.db`, `data/.secret` (if used), `memory`, `skills`, `documents` and `workspaces`.
 
 ### Restoring
 

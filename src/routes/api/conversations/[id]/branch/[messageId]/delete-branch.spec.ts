@@ -12,6 +12,8 @@ process.env.WORKSPACES_VOLUME = workspaces;
 const { closeDb, getDb } = await import('$lib/server/db/index.js');
 const { createConversation } = await import('$lib/server/db/repo/conversations.js');
 const { createMessage, getMessage, listMessages } = await import('$lib/server/db/repo/messages.js');
+const { ensureBoard } = await import('$lib/server/boards/repo.js');
+const { applyOps } = await import('$lib/server/boards/service.js');
 const { createAttachment, linkAttachmentsToMessage, getAttachment } =
 	await import('$lib/server/db/repo/attachments.js');
 const { createSummary, latestSummary } =
@@ -177,6 +179,31 @@ describe('DELETE /api/conversations/[id]/branch/[messageId]', () => {
 		expect((await del(u1, s.conversationId, s.user)).status).toBe(200);
 		expect(getAttachment(db, attachment.id)).toBeUndefined();
 		await expect(fs.stat(path.join(workspaces, stored))).rejects.toThrow();
+	});
+
+	it('keeps an attachment of a deleted message that is on the canvas', async () => {
+		const s = seed();
+		const db = getDb();
+		const stored = `${s.conversationId}/attachments/pic.png`;
+		await fs.mkdir(path.join(workspaces, s.conversationId, 'attachments'), { recursive: true });
+		await fs.writeFile(path.join(workspaces, stored), 'png');
+		const attachment = createAttachment(db, {
+			kind: 'image',
+			path: stored,
+			mime: 'image/png',
+			sha256: 'x'
+		});
+		linkAttachmentsToMessage(db, s.followUp, [attachment.id]);
+		applyOps(
+			db,
+			'u1',
+			ensureBoard(db, s.conversationId).id,
+			[{ op: 'add', id: 'i1', type: 'image', x: 0, y: 0, props: { attachmentId: attachment.id } }],
+			{ kind: 'user' }
+		);
+		expect((await del(u1, s.conversationId, s.user)).status).toBe(200);
+		expect(getAttachment(db, attachment.id)?.message_id).toBeNull();
+		expect((await fs.stat(path.join(workspaces, stored))).isFile()).toBe(true);
 	});
 
 	it('publishes conversation.branch_changed to the owner', async () => {

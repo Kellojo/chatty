@@ -11,6 +11,8 @@ process.env.WORKSPACES_VOLUME = root;
 const { closeDb, getDb } = await import('./db/index.js');
 const { createConversation } = await import('./db/repo/conversations.js');
 const { createMessage } = await import('./db/repo/messages.js');
+const { ensureBoard } = await import('./boards/repo.js');
+const { applyOps } = await import('./boards/service.js');
 const { createAttachment, getAttachment, linkAttachmentsToMessage } =
 	await import('./db/repo/attachments.js');
 const { cleanupOrphanAttachments, expireAgentQuestions, pruneAgentRunChats, runAutoSettle } =
@@ -108,6 +110,27 @@ describe('cleanupOrphanAttachments', () => {
 		db.prepare('DELETE FROM messages WHERE id = ?').run(message.id);
 		expect((await cleanupOrphanAttachments(db, { now: NOW })).orphanFiles).toBe(1);
 		expect(await exists(file)).toBe(false);
+	});
+
+	it('keeps images on a canvas, also after their item is removed', async () => {
+		const db = getDb();
+		const conv = createConversation(db, 'u1').id;
+		const board = ensureBoard(db, conv);
+		const file = await writeFile(conv, 'canvas.png', 3 * DAY);
+		const row = attach(conv, 'canvas.png');
+		applyOps(
+			db,
+			'u1',
+			board.id,
+			[{ op: 'add', id: 'i1', type: 'image', x: 0, y: 0, props: { attachmentId: row.id } }],
+			{ kind: 'user' }
+		);
+		const kept = { unlinkedRows: 0, orphanFiles: 0 };
+		expect(await cleanupOrphanAttachments(db, { now: NOW })).toEqual(kept);
+		applyOps(db, 'u1', board.id, [{ op: 'delete', id: 'i1' }], { kind: 'user' });
+		expect(await cleanupOrphanAttachments(db, { now: NOW })).toEqual(kept);
+		expect(getAttachment(db, row.id)).toBeDefined();
+		expect(await exists(file)).toBe(true);
 	});
 
 	it('keeps unlinked images of agent-run conversations', async () => {
