@@ -206,6 +206,30 @@ describe('DELETE /api/conversations/[id]/branch/[messageId]', () => {
 		expect((await fs.stat(path.join(workspaces, stored))).isFile()).toBe(true);
 	});
 
+	it('keeps an attachment that a remaining version of the message still uses', async () => {
+		const s = seed();
+		const db = getDb();
+		const stored = `${s.conversationId}/attachments/pic.png`;
+		await fs.mkdir(path.join(workspaces, s.conversationId, 'attachments'), { recursive: true });
+		await fs.writeFile(path.join(workspaces, stored), 'png');
+		const attachment = createAttachment(db, {
+			kind: 'image',
+			path: stored,
+			mime: 'image/png',
+			sha256: 'x'
+		});
+		linkAttachmentsToMessage(db, s.user, [attachment.id]);
+		// Editing a message sends its kept attachments again by URL.
+		const url = `/api/conversations/${s.conversationId}/attachments/${attachment.id}`;
+		db.prepare('UPDATE messages SET parts = ? WHERE id = ?').run(
+			JSON.stringify([{ type: 'file', mediaType: 'image/png', url }]),
+			s.edit
+		);
+		expect((await del(u1, s.conversationId, s.user)).status).toBe(200);
+		expect(getAttachment(db, attachment.id)?.message_id).toBe(s.edit);
+		expect((await fs.stat(path.join(workspaces, stored))).isFile()).toBe(true);
+	});
+
 	it('publishes conversation.branch_changed to the owner', async () => {
 		const s = seed();
 		const events: unknown[] = [];

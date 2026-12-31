@@ -143,7 +143,14 @@ export async function ensureAgentWorkspace(agentId: string, runId: string): Prom
 // Recursive deletes go through fs/promises: rmSync on a large tree (an
 // agent's node_modules) can block the event loop for seconds.
 
-export async function gcAgentWorkspaces(olderThanDays: number): Promise<string[]> {
+/**
+ * Removes agent workspaces idle for `olderThanDays`, except those named in `keep`. A directory's
+ * mtime only changes with its direct entries, so work in subfolders doesn't show in it.
+ */
+export async function gcAgentWorkspaces(
+	olderThanDays: number,
+	keep: ReadonlySet<string> = new Set()
+): Promise<string[]> {
 	const cutoff = Date.now() - olderThanDays * 24 * 60 * 60 * 1000;
 	const removed: string[] = [];
 	let entries: Dirent[];
@@ -154,6 +161,7 @@ export async function gcAgentWorkspaces(olderThanDays: number): Promise<string[]
 	}
 	for (const entry of entries) {
 		if (!entry.isDirectory() || !entry.name.startsWith('agent-')) continue;
+		if (keep.has(entry.name)) continue;
 		const dir = safeJoin(entry.name);
 		try {
 			if ((await fsp.stat(dir)).mtimeMs >= cutoff) continue;

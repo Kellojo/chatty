@@ -11,12 +11,19 @@ process.env.WORKSPACES_VOLUME = root;
 const { closeDb, getDb } = await import('./db/index.js');
 const { createConversation } = await import('./db/repo/conversations.js');
 const { createMessage } = await import('./db/repo/messages.js');
+const { enqueueMessage } = await import('./db/repo/queued-messages.js');
+const { agentWorkspace } = await import('./workspaces.js');
 const { ensureBoard } = await import('./boards/repo.js');
 const { applyOps } = await import('./boards/service.js');
 const { createAttachment, getAttachment, linkAttachmentsToMessage } =
 	await import('./db/repo/attachments.js');
-const { cleanupOrphanAttachments, expireAgentQuestions, pruneAgentRunChats, runAutoSettle } =
-	await import('./jobs.js');
+const {
+	cleanupOrphanAttachments,
+	expireAgentQuestions,
+	gcIdleAgentWorkspaces,
+	pruneAgentRunChats,
+	runAutoSettle
+} = await import('./jobs.js');
 const { createAgent } = await import('./db/repo/agents.js');
 const { createAgentRun, finishAgentRun, getAgentRun } = await import('./db/repo/agent-runs.js');
 const { getConversation, settleConversation } = await import('./db/repo/conversations.js');
@@ -133,6 +140,21 @@ describe('cleanupOrphanAttachments', () => {
 		expect(await exists(file)).toBe(true);
 	});
 
+	it('keeps attachments of messages waiting in the queue', async () => {
+		const db = getDb();
+		const conv = createConversation(db, 'u1').id;
+		const file = await writeFile(conv, 'queued.png', 3 * DAY);
+		const row = attach(conv, 'queued.png');
+		const url = `/api/conversations/${conv}/attachments/${row.id}`;
+		enqueueMessage(db, conv, {
+			text: 'look',
+			files: [{ type: 'file', mediaType: 'image/png', filename: 'queued.png', url }]
+		});
+		expect((await cleanupOrphanAttachments(db, { now: NOW })).unlinkedRows).toBe(0);
+		expect(getAttachment(db, row.id)).toBeDefined();
+		expect(await exists(file)).toBe(true);
+	});
+
 	it('keeps unlinked images of agent-run conversations', async () => {
 		const db = getDb();
 		const conv = createConversation(db, 'u1').id;
@@ -168,6 +190,22 @@ describe('agent run chats', () => {
 		finishAgentRun(db, run.id, status);
 		return { db, conversation, run };
 	}
+
+	it('keeps the workspace of a run whose chat is still used, and removes idle ones', async () => {
+		const { db, conversation, run } = dispatchedRun('success');
+		const dir = agentWorkspace(run.agent_id, run.id);
+		await fsp.mkdir(dir, { recursive: true });
+		const old = new Date(NOW - 40 * DAY);
+		await fsp.utimes(dir, old, old);
+		expect(await gcIdleAgentWorkspaces(db, 30)).toEqual([]);
+		expect(await exists(dir)).toBe(true);
+		db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(
+			NOW - 40 * DAY,
+			conversation.id
+		);
+		expect(await gcIdleAgentWorkspaces(db, 30)).toEqual([path.basename(dir)]);
+		expect(await exists(dir)).toBe(false);
+	});
 
 	it('dismisses questions left unanswered past the TTL', () => {
 		const { db, run } = dispatchedRun('awaiting_input');

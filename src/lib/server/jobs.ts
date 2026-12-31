@@ -28,6 +28,7 @@ import { createLogger } from './logger.js';
 import { requestLegacyPreferencesCleanups } from './memory/legacyPreferences.js';
 import { queueThreadStatePush } from './t3/thread-state.js';
 import {
+	agentWorkspaceName,
 	attachmentFileMtime,
 	gcAgentWorkspaces,
 	gcOrphanConversationWorkspaces,
@@ -155,6 +156,17 @@ export function pruneAgentRunChats(
 	return pruned;
 }
 
+/** Removes agent workspaces idle for `days`, sparing runs whose chat was used since. */
+export async function gcIdleAgentWorkspaces(db: Db, days: number): Promise<string[]> {
+	const active = db
+		.prepare(
+			`SELECT r.agent_id, r.id FROM agent_runs r JOIN conversations c ON c.id = r.conversation_id
+			 WHERE c.deleted_at IS NULL AND c.updated_at >= ?`
+		)
+		.all(Date.now() - days * DAY_MS) as { agent_id: string; id: string }[];
+	return gcAgentWorkspaces(days, new Set(active.map((r) => agentWorkspaceName(r.agent_id, r.id))));
+}
+
 export async function runDailyJobs(db: Db = getDb()): Promise<void> {
 	// First and self-contained (it never throws): the steps below aren't guarded.
 	await requestLegacyPreferencesCleanups(db);
@@ -174,7 +186,7 @@ export async function runDailyJobs(db: Db = getDb()): Promise<void> {
 	const stalePush = deleteStalePushSubscriptions(db);
 	if (stalePush > 0) log.info(`Removed ${stalePush} push subscription(s) of ended sessions`);
 
-	const agentRemoved = await gcAgentWorkspaces(config.WORKSPACE_GC_DAYS);
+	const agentRemoved = await gcIdleAgentWorkspaces(db, config.WORKSPACE_GC_DAYS);
 	for (const name of agentRemoved) {
 		log.info(`Removed stale agent workspace ${name} (idle > ${config.WORKSPACE_GC_DAYS}d)`);
 	}

@@ -18,6 +18,11 @@ const BOARD_ATTACHMENT_IDS = `
 	SELECT CASE WHEN json_valid(props) THEN json_extract(props, '$.attachmentId') END AS id
 	FROM board_items WHERE type = 'image'`;
 
+/** Whether an unlinked attachment is used by neither a canvas nor a message waiting in the queue. */
+const NOT_REFERENCED = `
+	NOT EXISTS (SELECT 1 FROM (${BOARD_ATTACHMENT_IDS}) b WHERE b.id = attachments.id)
+	AND NOT EXISTS (SELECT 1 FROM queued_messages q WHERE instr(q.parts, attachments.id) > 0)`;
+
 export function createAttachment(
 	db: Db,
 	input: { kind: string; path: string; mime: string; sha256: string }
@@ -65,6 +70,30 @@ export function detachBoardAttachments(db: Db, messageId: string): void {
 	).run(messageId);
 }
 
+/**
+ * Moves attachments of messages about to be deleted to a remaining message that shows them too:
+ * an edited message sends its kept attachments again by URL, but they stay linked to the original.
+ */
+export function relinkSharedAttachments(
+	db: Db,
+	conversationId: string,
+	deletedIds: readonly string[]
+): void {
+	const deleted = new Set(deletedIds);
+	const attachmentsOf = db.prepare('SELECT id FROM attachments WHERE message_id = ?');
+	const usersOf = db.prepare(
+		'SELECT id FROM messages WHERE conversation_id = ? AND instr(parts, ?) > 0'
+	);
+	const relink = db.prepare('UPDATE attachments SET message_id = ? WHERE id = ?');
+	for (const messageId of deletedIds) {
+		for (const { id } of attachmentsOf.all(messageId) as { id: string }[]) {
+			const users = usersOf.all(conversationId, id) as { id: string }[];
+			const remaining = users.find((m) => !deleted.has(m.id));
+			if (remaining) relink.run(remaining.id, id);
+		}
+	}
+}
+
 export function listAttachmentsByConversation(db: Db, conversationId: string): AttachmentRow[] {
 	return db
 		.prepare(
@@ -86,15 +115,15 @@ export function listAttachmentPaths(db: Db): Set<string> {
 
 /**
  * Attachments never linked to a message (uploads that were never sent) in chat
- * conversations, or whose conversation is gone. Images on a canvas are left out,
- * and so are agent-run conversations: images their tools generate are referenced
- * by id but never linked.
+ * conversations, or whose conversation is gone. Those on a canvas or in a queued
+ * message are left out, and so are agent-run conversations: images their tools
+ * generate are referenced by id but never linked.
  */
 export function listUnlinkedChatAttachments(db: Db): AttachmentRow[] {
 	const rows = db
 		.prepare(
 			`SELECT * FROM attachments WHERE message_id IS NULL
-			 AND NOT EXISTS (SELECT 1 FROM (${BOARD_ATTACHMENT_IDS}) b WHERE b.id = attachments.id)`
+			 AND ${NOT_REFERENCED}`
 		)
 		.all() as AttachmentRow[];
 	const kindOf = db.prepare('SELECT kind FROM conversations WHERE id = ?');
@@ -105,13 +134,13 @@ export function listUnlinkedChatAttachments(db: Db): AttachmentRow[] {
 	});
 }
 
-/** Deletes an attachment only while it is still unused (it may have been sent or placed meanwhile). */
+/** Deletes an attachment only while it is still unused (it may have been sent, queued or placed meanwhile). */
 export function deleteUnlinkedAttachment(db: Db, id: string): boolean {
 	return (
 		db
 			.prepare(
 				`DELETE FROM attachments WHERE id = ? AND message_id IS NULL
-				 AND NOT EXISTS (SELECT 1 FROM (${BOARD_ATTACHMENT_IDS}) b WHERE b.id = attachments.id)`
+				 AND ${NOT_REFERENCED}`
 			)
 			.run(id).changes > 0
 	);
