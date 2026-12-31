@@ -5,7 +5,8 @@
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
 	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 	import ImageViewer from '$lib/components/app/ImageViewer.svelte';
-	import { autoImageUrl } from '$lib/components/ai/markdown/image-url.js';
+	import { autoImageUrl, proxiedImageUrl } from '$lib/components/ai/markdown/image-url.js';
+	import { requestImage } from '$lib/components/ai/markdown/request-image.js';
 	import { getToolResultsContext } from '$lib/openui/tool-results.js';
 	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import type { OpenUIComponentProps } from '../../context.js';
@@ -57,14 +58,16 @@
 			? autoImageUrl(source.src, toolResults?.scope, trustedHosts?.hosts)
 			: null
 	);
+	/** The user clicked, and the proxy may load the image now. */
 	let requested = $state(false);
 	/** The proxy refused or failed: the placeholder shows instead. */
 	let proxyFailed = $state(false);
 	let failed = $state(false);
-	/** What the <img> shows: inline data, a workspace file, the clicked-for remote URL, or the proxy. */
+	/** What the <img> shows: inline data, a workspace file, or a remote image through the proxy. */
 	const displaySrc = $derived.by(() => {
 		if (!source || failed) return null;
-		if (source.kind !== 'remote' || requested) return source.src;
+		if (source.kind !== 'remote') return source.src;
+		if (requested) return proxiedImageUrl(source.src);
 		return proxied && !proxyFailed ? proxied : null;
 	});
 	/** The src that finished loading: until the current one does, a spinner shows. */
@@ -110,10 +113,14 @@
 	const viewerName = $derived(
 		source?.kind === 'workspace' ? source.path.split('/').pop() : alt || undefined
 	);
+	async function load(src: string) {
+		if (await requestImage(src)) requested = true;
+		else failed = true;
+	}
 	/** Trusts the host for good; when that can't be saved, this image still loads once. */
-	async function alwaysLoad(host: string) {
+	async function alwaysLoad({ src, host }: { src: string; host: string }) {
 		proxyFailed = false;
-		if (!(await trustedHosts?.set(host, true))) requested = true;
+		if (!(await trustedHosts?.set(host, true))) await load(src);
 	}
 	function onerror(event: Event) {
 		// A late error of an <img> that is already gone says nothing about what shows now.
@@ -179,14 +186,14 @@
 				type="button"
 				class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium wrap-anywhere text-primary-foreground shadow-xs transition-colors group-hover:bg-primary/90 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
 				aria-label={loadLabel}
-				onclick={() => (requested = true)}
+				onclick={() => load(source.src)}
 				><DownloadIcon class="size-3.5 shrink-0" aria-hidden="true" />Load from {source.host}</button
 			>
 			{#if trustedHosts}
 				<button
 					type="button"
 					class="relative z-10 cursor-pointer rounded-sm text-xs wrap-anywhere underline-offset-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-					onclick={() => alwaysLoad(source.host)}>Always load from this site</button
+					onclick={() => alwaysLoad(source)}>Always load from this site</button
 				>
 			{/if}
 		</div>

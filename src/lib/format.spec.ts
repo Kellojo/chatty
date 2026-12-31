@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	formatBytes,
+	formatUptime,
 	formatCost,
 	formatCount,
 	formatElapsed,
@@ -91,5 +92,15 @@ describe('formatBytes', () => {
 		expect(formatBytes(512)).toBe('512 B');
 		expect(formatBytes(48 * 1024 + 100)).toBe('48 KB');
 		expect(formatBytes(3.2 * 1024 * 1024)).toBe('3.2 MB');
+		expect(formatBytes(1.5 * 1024 ** 3)).toBe('1.5 GB');
+	});
+});
+
+describe('formatUptime', () => {
+	it('shows the two largest units', () => {
+		expect(formatUptime(20_000)).toBe('<1m');
+		expect(formatUptime(12 * 60_000)).toBe('12m');
+		expect(formatUptime(303 * 60_000)).toBe('5h 3m');
+		expect(formatUptime((12 * 24 + 4) * 3_600_000)).toBe('12d 4h');
 	});
 });

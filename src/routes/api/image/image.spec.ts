@@ -8,7 +8,7 @@ const { getDb } = await import('$lib/server/db/index.js');
 const { rememberToolImages } = await import('$lib/server/db/repo/tool-images.js');
 const { setUserSetting } = await import('$lib/server/db/repo/user-settings.js');
 const { MAX_REMOTE_IMAGE_BYTES } = await import('$lib/server/net/remote-image.js');
-const { GET } = await import('./+server.js');
+const { GET, POST } = await import('./+server.js');
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const SVG = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>';
@@ -93,6 +93,27 @@ describe('GET /api/image', () => {
 		await expectNotFound(await call('javascript:alert(1)'));
 		await expectNotFound(await call(''));
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('serves an image after the user clicked to load it', async () => {
+		const target = 'https://clicked.example/a.png?size=2';
+		const post = (body: unknown, locals: object = { user: { id: 'u1' } }) =>
+			Promise.resolve(
+				POST({
+					locals,
+					request: new Request('http://localhost/api/image', {
+						method: 'POST',
+						body: JSON.stringify(body)
+					})
+				} as never)
+			);
+		stubFetch(() => new Response(PNG));
+		await expect(post({ url: target }, {})).rejects.toMatchObject({ status: 401 });
+		await expect(post({ url: 'javascript:alert(1)' })).rejects.toMatchObject({ status: 400 });
+		await expectNotFound(await call(target));
+		expect((await post({ url: target })).status).toBe(204);
+		expect((await call(target)).status).toBe(200);
+		await expectNotFound(await call(target, { user: { id: 'u2' } }));
 	});
 
 	it('refuses SVG and non-image bodies whatever their declared type', async () => {

@@ -2,9 +2,15 @@
 	import { resolve } from '$app/paths';
 	import AgentEditor from '$lib/components/app/AgentEditor.svelte';
 	import PageHeader from '$lib/components/app/PageHeader.svelte';
+	import { pickerModelGroups, syncModelCatalog } from '$lib/state/model-catalog.svelte.js';
+	import { streamed } from '$lib/state/streamed.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const groups = $derived(pickerModelGroups(data.modelCatalog));
+	$effect.pre(() => syncModelCatalog(data.modelCatalog));
+	const tools = streamed(() => data.tools);
 </script>
 
 <svelte:head><title>New agent · Chatty</title></svelte:head>
@@ -19,9 +25,9 @@
 			/>
 			<AgentEditor
 				agent={null}
-				groups={data.groups}
+				{groups}
 				mappings={data.mappings}
-				tools={data.tools}
+				tools={tools.current}
 				codingEnvironments={data.codingEnvironments}
 				timeFormat={data.timeFormat}
 				timeZone={data.timeZone}

@@ -60,7 +60,7 @@ export const COMPONENT_SUMMARIES: Record<string, string> = {
 	Email: 'An email drafted for you to send, or messages from your inbox.',
 	Todos: 'Your reminders and tasks.',
 	Mealplan: 'Meals planned across days.',
-	File: 'A file to download from the workspace.',
+	File: 'A file from the workspace, with a preview of documents.',
 	// Play
 	Timer: 'A countdown with start, pause and reset.',
 	Flashcard: 'A card that flips to show the answer.',

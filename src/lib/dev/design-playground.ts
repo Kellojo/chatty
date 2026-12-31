@@ -645,7 +645,55 @@ export const BUILTIN_TOOL_EXAMPLES: Record<string, ReturnType<typeof mcp>[]> = {
 		mcp('convert_units', { from: '2h 45min', to: 'min' }, '165'),
 		mcp('list_units', { category: 'length' }, ['m', 'km', 'cm', 'mm', 'mile', 'yard', 'ft', 'in'])
 	],
-	weather: [mcp('get_weather', { location: 'Lisbon', days: 5 }, WEATHER)]
+	weather: [mcp('get_weather', { location: 'Lisbon', days: 5 }, WEATHER)],
+	paperless: [
+		mcp(
+			'paperless_search',
+			{ query: 'internet notice period' },
+			{
+				total: 1,
+				more: false,
+				documents: [
+					{
+						id: 42,
+						title: 'Internet contract',
+						date: '2025-03-01',
+						correspondent: 'Example Telecom',
+						type: 'Contract',
+						tags: ['Home'],
+						url: 'https://paperless.example.com/documents/42',
+						excerpt: 'The notice period is one month'
+					}
+				]
+			}
+		),
+		mcp(
+			'paperless_read',
+			{ id: 42 },
+			{
+				id: 42,
+				title: 'Internet contract',
+				date: '2025-03-01',
+				correspondent: 'Example Telecom',
+				type: 'Contract',
+				tags: ['Home'],
+				url: 'https://paperless.example.com/documents/42',
+				text: 'The notice period is one month to the end of the month.'
+			}
+		),
+		mcp('paperless_file', { id: 42 }, { name: 'Internet contract.pdf', path: 'paperless:42' }),
+		mcp(
+			'paperless_labels',
+			{ kind: 'document_types' },
+			{
+				total: 2,
+				items: [
+					{ name: 'Contract', documents: 12 },
+					{ name: 'Invoice', documents: 87 }
+				]
+			}
+		)
+	]
 };
 
 // Image tools appear in `attachments()` with realistic surroundings; list them

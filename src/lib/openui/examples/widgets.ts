@@ -467,5 +467,11 @@ warm = Email([{draft: true, to: ["Petra Lang <p.lang@example.com>"], subject: "T
 		group: 'Widgets',
 		program: `root = Col([Text("I put the budget in a spreadsheet:"), File("lisbon-budget.csv", "exports/lisbon-budget.csv")])`,
 		note: 'Downloads from the conversation’s workspace: in the gallery there is no such file.'
+	},
+	{
+		name: 'File (several)',
+		group: 'Widgets',
+		program: `root = Col([Text("The trip papers:"), File("itinerary.md", "itinerary.md"), File("lisbon-budget.csv", "exports/lisbon-budget.csv"), File("boarding-pass.pdf", "downloads/boarding-pass.pdf")])`,
+		note: 'Files that follow each other sit side by side.'
 	}
 ];

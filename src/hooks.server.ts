@@ -1,5 +1,7 @@
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { compressHandle } from '$lib/server/compress.js';
+import { avatarCspHandle } from '$lib/server/avatarCsp.js';
+import { bodyLimitHandle } from '$lib/server/bodyLimit.js';
 import { csrfHandle } from '$lib/server/csrf.js';
 import { building, dev } from '$app/env';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
@@ -111,4 +113,11 @@ const sessionHandle: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
-export const handle: Handle = sequence(compressHandle, csrfHandle, authRoutes, sessionHandle);
+export const handle: Handle = sequence(
+	compressHandle,
+	csrfHandle,
+	bodyLimitHandle,
+	authRoutes,
+	sessionHandle,
+	avatarCspHandle
+);

@@ -5,7 +5,7 @@ import { getConversation } from '$lib/server/db/repo/conversations.js';
 import { getConversationAttachment } from '$lib/server/db/repo/attachments.js';
 import { fileResponse } from '$lib/server/http/fileResponse.js';
 import { requestedWidth, shrinkImage } from '$lib/server/image-resize.js';
-import { untrustedFileHeaders } from '$lib/server/http/untrustedFile.js';
+import { untrustedFileHeaders, untrustedFileType } from '$lib/server/http/untrustedFile.js';
 import { resolveAttachment } from '$lib/server/workspaces.js';
 import type { RequestHandler } from './$types';
 
@@ -38,7 +38,7 @@ export const GET: RequestHandler = async ({ locals, params, request, url }) => {
 	}
 	return fileResponse(filePath, request, {
 		...untrustedFileHeaders(row.mime),
-		'content-type': row.mime,
+		'content-type': untrustedFileType(row.mime),
 		'cache-control': cacheControl
 	}).catch(() => error(404, { message: 'Attachment missing on disk' }));
 };

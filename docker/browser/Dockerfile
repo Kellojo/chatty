@@ -1,4 +1,4 @@
-# Headless Chromium for Chatty's browser tools (see server.mjs). The Playwright
+# Chromium for Chatty's browser tools, on a virtual display (see server.mjs). The Playwright
 # version must match the `playwright-core` dependency in package.json exactly;
 # bump both together (and the Playwright image tag here).
 FROM mcr.microsoft.com/playwright:v1.66.1-noble

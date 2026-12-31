@@ -32,7 +32,7 @@ export function boardPromptSection(preset: string): string {
 		`Item types: ${ITEM_TYPES.join(', ')}. Frames group items; give an item a parent frame to put it inside.`,
 		'- Omit x, y, w and h unless the user asks for an exact spot: the server places items so they never overlap.',
 		'- Put variants side by side in one frame, one item per variant.',
-		'- For pages, mockups and interactive previews use canvas_set_html with a complete, self-contained HTML document: inline CSS, no external scripts except well-known CDNs, no base64 images. Keep each document under 30 KB; put images on the board as image items instead. Updating an existing HTML item adds a new version, so edit it rather than creating a copy.',
+		'- For pages, mockups and interactive previews use canvas_set_html with a complete, self-contained HTML document: inline CSS and JavaScript, no base64 images. Pages have no network access: CDN scripts, web fonts, remote images and fetch calls are blocked, so use system fonts and write charts and icons as inline SVG or canvas. Keep each document under 30 KB; put images on the board as image items instead. Updating an existing HTML item adds a new version, so edit it rather than creating a copy.',
 		'- Call canvas_get_board before large edits, or when you are unsure what is on the board, instead of guessing ids.',
 		'- Keep chat replies short when the result is on the canvas; say what you changed.'
 	];

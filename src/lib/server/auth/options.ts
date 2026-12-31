@@ -62,6 +62,8 @@ export function authOptions(): BetterAuthOptions {
 			enabled: config.ENABLE_PASSWORD_LOGIN && !config.OIDC_ONLY,
 			disableSignUp: !config.ENABLE_SIGNUP || config.OIDC_ONLY
 		},
+		// The identity provider's tokens (older plain ones are replaced at the next sign-in).
+		account: { encryptOAuthTokens: true },
 		user: {
 			additionalFields: {
 				role: { type: 'string', defaultValue: 'user', input: false }

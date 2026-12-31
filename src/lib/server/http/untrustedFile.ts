@@ -17,6 +17,14 @@ export function untrustedFileHeaders(mime: string): Record<string, string> {
 	return headers;
 }
 
+/**
+ * The type to serve an untrusted file as. Scripts become plain text: served as JavaScript
+ * from this origin, a file the model wrote would satisfy the app's `script-src 'self'`.
+ */
+export function untrustedFileType(mime: string): string {
+	return /^[^;]*(?:java|ecma|live|j)script/i.test(mime) ? 'text/plain; charset=utf-8' : mime;
+}
+
 /** RFC 6266 Content-Disposition with a header-safe filename. */
 export function contentDisposition(type: 'inline' | 'attachment', filename: string): string {
 	const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, '_');

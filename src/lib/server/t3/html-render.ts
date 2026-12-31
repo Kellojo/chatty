@@ -31,33 +31,69 @@ const MAX_PAGE_BYTES = 10 * 1024 * 1024;
  * The page runs in a sandbox without `allow-same-origin`, so it gets an opaque
  * origin even though Chatty serves it: it can't read Chatty's cookies, storage
  * or DOM, and its requests to Chatty are cross-site (SameSite cookies aren't
- * sent). Scripts may load from anywhere, as on T3, so pages can use CDNs.
- * Only Chatty may frame it; it can't navigate the top window or open popups.
- * Network access isn't limited: with no Chatty credentials to reach, a page
- * calling other hosts is no different from opening it in a browser.
+ * sent). Only Chatty may frame it; it can't navigate the top window or open popups.
+ *
+ * It has no network access either, so everything it uses has to be inline: the model that
+ * wrote it may have read private data and been told, by a web page or an email, to send
+ * that out. A page can still navigate itself; what frames it stops that (the app's
+ * `frame-src`, or FRAME_CSP below). WebRTC is the one way left that no browser lets a
+ * policy close yet.
  */
-export const HTML_RENDER_CSP =
-	"sandbox allow-scripts allow-forms allow-downloads; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+export const HTML_RENDER_CSP = [
+	'sandbox allow-scripts allow-forms allow-downloads',
+	"default-src 'none'",
+	"script-src 'unsafe-inline' 'unsafe-eval' data: blob:",
+	"style-src 'unsafe-inline' data: blob:",
+	'img-src data: blob:',
+	'font-src data: blob:',
+	'media-src data: blob:',
+	'connect-src data: blob:',
+	'worker-src data: blob:',
+	"frame-ancestors 'self'",
+	"base-uri 'none'",
+	"form-action 'none'"
+].join('; ');
 
 const SANDBOXED_HTML_HEADERS = {
 	'content-type': 'text/html; charset=utf-8',
 	'content-security-policy': HTML_RENDER_CSP,
 	'x-content-type-options': 'nosniff',
 	'referrer-policy': 'no-referrer',
-	'cache-control': 'private, no-store'
+	'cache-control': 'private, no-store',
+	// Browsers would otherwise look up the hosts a page links to.
+	'x-dns-prefetch-control': 'off'
 };
 
-/** An agent's HTML, served under HTML_RENDER_CSP (framed by Chatty or opened in its own tab). */
-export function sandboxedHtmlResponse(html: string, status = 200): Response {
-	return new Response(html, { status, headers: SANDBOXED_HTML_HEADERS });
-}
+/** The page opened in its own tab: the same page in a frame that can't leave Chatty. */
+const FRAME_CSP =
+	"default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+const FRAME_DOCUMENT =
+	'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Page</title>' +
+	'<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style>' +
+	'<iframe title="Page" sandbox="allow-scripts allow-forms allow-downloads" src="?SEARCH"></iframe>';
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Whether the browser opens this address as a page of its own rather than in a frame. */
+const isOwnTab = (request: Request) => request.headers.get('sec-fetch-dest') === 'document';
+
+/** An agent's HTML, served under HTML_RENDER_CSP (framed by Chatty or opened in its own tab). */
+export function sandboxedHtmlResponse(request: Request, html: string): Response {
+	const headers = { ...SANDBOXED_HTML_HEADERS, vary: 'sec-fetch-dest' };
+	if (!isOwnTab(request)) return new Response(html, { headers });
+	const { search } = new URL(request.url);
+	return new Response(
+		FRAME_DOCUMENT.replace('?SEARCH', () => escapeHtml(search || '?')),
+		{
+			headers: { ...headers, 'content-security-policy': FRAME_CSP }
+		}
+	);
+}
 
 /** An error shown in place of the page (Chatty's own error page may not be framed). */
 export function sandboxedHtmlError(status: number, message: string): Response {
 	const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;padding:16px;font:13px system-ui,sans-serif;color:#888">${escapeHtml(message)}</body>`;
-	return sandboxedHtmlResponse(html, status);
+	return new Response(html, { status, headers: SANDBOXED_HTML_HEADERS });
 }
 
 export interface HtmlRenderPage {

@@ -85,6 +85,14 @@ describe('GET /api/agent-runs/[id]', () => {
 		expect((await call(admin, run.id)).status).toBe(200);
 	});
 
+	it('hides what a private run said from an admin, but not from its owner', async () => {
+		const { run, ids } = seedRun();
+		getDb().prepare('UPDATE conversations SET private = 1 WHERE id = ?').run(run.conversation_id);
+		expect((await call(admin, run.id)).body.messages).toEqual([]);
+		expect((await call(admin, run.id, `?from=${ids[0]}`)).body.messages).toEqual([]);
+		expect((await call(u1, run.id)).body.messages).toHaveLength(3);
+	});
+
 	it('returns the full transcript without a cursor', async () => {
 		const { run, ids } = seedRun();
 		const res = await call(u1, run.id);

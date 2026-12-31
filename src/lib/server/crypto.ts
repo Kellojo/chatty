@@ -35,7 +35,8 @@ export function decryptSecret(blob: string): string {
 	const parts = blob.split('.');
 	if (parts.length !== 3) throw new Error('Malformed encrypted secret');
 	const [iv, tag, ciphertext] = parts.map((p) => Buffer.from(p, 'base64'));
-	const decipher = createDecipheriv('aes-256-gcm', getKey(), iv);
+	// GCM accepts shorter tags, which are far easier to forge; ours are always 16 bytes.
+	const decipher = createDecipheriv('aes-256-gcm', getKey(), iv, { authTagLength: 16 });
 	decipher.setAuthTag(tag);
 	return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }

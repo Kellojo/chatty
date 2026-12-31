@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { ElementNode } from '@openuidev/lang-core';
 import TestHost from './test-host.svelte';
@@ -172,8 +172,23 @@ describe('OpenUI HtmlView', () => {
 
 describe('OpenUI Image', () => {
 	const remote = `${location.origin}/pwa-192x192.png?openui-image`;
+	const proxy = (src: string) => `/api/image?url=${encodeURIComponent(src)}`;
 
-	it('fetches a remote image only after a click on its placeholder', async () => {
+	/** Answers the request a click sends (the test server has no image proxy); returns the URLs asked for. */
+	function answerImageRequests(status: number): unknown[] {
+		const asked: unknown[] = [];
+		vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+			expect([String(input), init?.method]).toEqual(['/api/image', 'POST']);
+			asked.push(JSON.parse(String(init?.body)).url);
+			return new Response(null, { status });
+		});
+		return asked;
+	}
+	afterEach(() => vi.restoreAllMocks());
+
+	it('loads a remote image through the proxy, only after a click on its placeholder', async () => {
+		const asked = answerImageRequests(204);
+		const seen = watchImageSources();
 		const screen = render(TestHost, {
 			component: Image,
 			node: el('Image', { src: remote, alt: 'App icon' })
@@ -184,15 +199,21 @@ describe('OpenUI Image', () => {
 		await expect.element(load).toBeInTheDocument();
 		expect(screen.container.querySelector('img')).toBeNull();
 		await new Promise((r) => setTimeout(r, 100));
-		expect(fetched('openui-image')).toBe(false);
+		expect(asked).toEqual([]);
 
 		await load.click();
-		const img = screen.getByRole('img', { name: 'App icon' });
-		await expect.element(img).toBeInTheDocument();
-		const image = img.element() as HTMLImageElement;
-		expect(image.referrerPolicy).toBe('no-referrer');
-		await expect.poll(() => image.naturalWidth).toBeGreaterThan(0);
-		expect(fetched('openui-image')).toBe(true);
+		await expect.poll(() => [...seen]).toEqual([proxy(remote)]);
+		expect(asked).toEqual([remote]);
+	});
+
+	it('says so when the server refuses a clicked image', async () => {
+		answerImageRequests(400);
+		const screen = render(TestHost, {
+			component: Image,
+			node: el('Image', { src: remote, alt: 'App icon' })
+		});
+		await screen.getByRole('button', { name: /Load image App icon/ }).click();
+		await expect.element(screen.getByText('Image not available: App icon')).toBeInTheDocument();
 	});
 
 	it('shows a workspace file from the chat’s workspace route, without a click', async () => {
@@ -241,17 +262,18 @@ describe('OpenUI Image', () => {
 		await expect.poll(() => seen.has(proxied)).toBe(true);
 		expect(seen.has(src)).toBe(false);
 		// When the proxy refuses (a URL it has no record of), the click-to-load placeholder is
-		// back, and a click loads the image directly as before.
+		// back, and a click asks the proxy again.
 		// (The test server has no proxy; fail the request now if it hasn't failed yet.)
 		if (img()?.getAttribute('src') === proxied) img()!.dispatchEvent(new Event('error'));
 		const load = screen.getByRole('button', {
 			name: `Load image Auto icon from ${location.hostname}`
 		});
 		await expect.element(load).toBeInTheDocument();
+		const asked = answerImageRequests(204);
+		seen.clear();
 		await load.click();
-		const direct = screen.getByRole('img', { name: 'Auto icon' });
-		await expect.element(direct).toHaveAttribute('src', src);
-		await expect.poll(() => (direct.element() as HTMLImageElement).naturalWidth).toBeGreaterThan(0);
+		await expect.poll(() => [...seen]).toEqual([proxied]);
+		expect(asked).toEqual([src]);
 	});
 
 	it('stays click-to-load when the URL is not in the reply’s tool results', async () => {
@@ -302,11 +324,12 @@ describe('OpenUI Image', () => {
 	});
 
 	it('shows a bitmap smaller than its frame at its own size instead of stretching it', async () => {
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = 192;
 		const screen = render(TestHost, {
 			component: Image,
-			node: el('Image', { src: remote, alt: 'Small icon' })
+			node: el('Image', { src: canvas.toDataURL('image/png'), alt: 'Small icon' })
 		});
-		await screen.getByRole('button', { name: /Load image Small icon/ }).click();
 		const img = screen.getByRole('img', { name: 'Small icon' });
 		await expect.poll(() => (img.element() as HTMLImageElement).naturalWidth).toBe(192);
 		const figure = screen.container.querySelector('[data-openui-image]') as HTMLElement;

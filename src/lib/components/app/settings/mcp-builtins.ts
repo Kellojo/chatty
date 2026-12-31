@@ -7,6 +7,7 @@ import CalculatorIcon from '@lucide/svelte/icons/calculator';
 import ClockIcon from '@lucide/svelte/icons/clock';
 import CloudSunIcon from '@lucide/svelte/icons/cloud-sun';
 import CodeXmlIcon from '@lucide/svelte/icons/code-xml';
+import FileTextIcon from '@lucide/svelte/icons/file-text';
 import FolderIcon from '@lucide/svelte/icons/folder';
 import GlobeIcon from '@lucide/svelte/icons/globe';
 import ImageIcon from '@lucide/svelte/icons/image';
@@ -31,7 +32,8 @@ export const BUILTIN_PURPOSE: Record<string, string> = {
 	image: 'Generate and edit images',
 	speech: 'Transcribe uploaded audio files',
 	math: 'Exact arithmetic, statistics and unit conversion',
-	weather: 'Current weather and forecasts'
+	weather: 'Current weather and forecasts',
+	paperless: 'Search and read your Paperless documents, once connected under Connected apps'
 };
 
 /** Icon for each bundled MCP server (others use a generic one). */
@@ -50,5 +52,6 @@ export const BUILTIN_ICON: Record<string, Component<{ class?: string }>> = {
 	image: ImageIcon,
 	speech: AudioLinesIcon,
 	math: CalculatorIcon,
-	weather: CloudSunIcon
+	weather: CloudSunIcon,
+	paperless: FileTextIcon
 };

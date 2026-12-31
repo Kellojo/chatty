@@ -18,6 +18,7 @@
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import { MODEL_ROLE_LABEL } from '$lib/model-roles.js';
+	import { streamed } from '$lib/state/streamed.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -140,7 +141,8 @@
 	let voiceBusy = $state(false);
 
 	/** The voices the Text to speech model offers, or null to type a name instead. */
-	const voiceList = $derived(data.ttsVoices);
+	const voices = streamed(() => data.ttsVoices);
+	const voiceList = $derived(voices.pending ? null : (voices.current ?? null));
 	/** What an empty setting reads with, as the server picks it (see pickVoice). */
 	const modelDefaultVoice = $derived(
 		voiceList
@@ -286,11 +288,13 @@
 					<SettingsRow
 						label="Voice"
 						for="tts-voice"
-						description={voiceList
-							? unavailableVoice
-								? `This model doesn't offer “${unavailableVoice}”, so it reads with ${modelDefaultVoice}.`
-								: `${voiceList.voices.length} voices available for this model.`
-							: `Type a voice name, e.g. nova (OpenAI) or af_heart (Kokoro). Empty uses ${data.fallbackVoice}.`}
+						description={voices.pending
+							? 'Loading the voices of this model…'
+							: voiceList
+								? unavailableVoice
+									? `This model doesn't offer “${unavailableVoice}”, so it reads with ${modelDefaultVoice}.`
+									: `${voiceList.voices.length} voices available for this model.`
+								: `Type a voice name, e.g. nova (OpenAI) or af_heart (Kokoro). Empty uses ${data.fallbackVoice}.`}
 						stack
 						class="ml-1 border-t-0 border-l-2 pt-0 pl-4"
 					>
@@ -332,7 +336,7 @@
 									maxlength={100}
 									autocomplete="off"
 									spellcheck={false}
-									readonly={voiceBusy}
+									readonly={voiceBusy || voices.pending}
 									onblur={() => saveVoice()}
 									onkeydown={(e) => {
 										if (e.key === 'Enter') {

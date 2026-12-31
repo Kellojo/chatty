@@ -93,6 +93,7 @@ const SERVER_LABELS: Record<string, string> = {
 	wait: 'Wait',
 	math: 'Math',
 	weather: 'Weather',
+	paperless: 'Paperless',
 	browser: 'Browser',
 	board: 'Canvas'
 };
@@ -173,6 +174,20 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	transcribe_audio: { label: 'Transcribe audio', server: 'speech', kind: 'audio' },
 	wait: { label: 'Wait', server: 'datetime', kind: 'wait', detail: 'seconds' },
 	get_weather: { label: 'Get weather', server: 'weather', kind: 'weather', detail: 'location' },
+	paperless_search: {
+		label: 'Search Paperless',
+		server: 'paperless',
+		kind: 'search',
+		detail: 'query'
+	},
+	paperless_read: { label: 'Read document', server: 'paperless', kind: 'read', detail: 'id' },
+	paperless_file: { label: 'Get document', server: 'paperless', kind: 'read', detail: 'id' },
+	paperless_labels: {
+		label: 'List Paperless labels',
+		server: 'paperless',
+		kind: 'read',
+		detail: 'kind'
+	},
 	browser_open: { label: 'Open page', server: 'browser', kind: 'browser', detail: 'url' },
 	browser_snapshot: { label: 'Read page', server: 'browser', kind: 'browser', detail: 'ref' },
 	browser_find: { label: 'Find on page', server: 'browser', kind: 'browser', detail: 'text' },

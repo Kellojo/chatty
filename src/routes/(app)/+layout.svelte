@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { afterNavigate, goto, preloadData } from '$app/navigation';
+	import { afterNavigate, goto, preloadCode, preloadData } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { launch } from '$lib/launch-transition.js';
 	import { resolve } from '$app/paths';
@@ -45,6 +45,19 @@
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
+
+	/** The sidebar's pages and the ones they lead to: their code loads ahead of time. */
+	const NEXT_PAGES = [
+		'/(app)/agents',
+		'/(app)/agents/[id]',
+		'/(app)/agents/new',
+		'/(app)/skills',
+		'/(app)/skills/[name]',
+		'/(app)/skills/new',
+		'/(app)/memory',
+		'/(app)/usage',
+		'/(app)/settings/account'
+	] as const;
 
 	const isDesktop = new MediaQuery('(min-width: 768px)');
 
@@ -466,6 +479,9 @@
 		preloadHaptics();
 		// So the first chat opened from here shows at once.
 		whenIdle(() => void loadMarkdownEngine().catch(() => undefined));
+		whenIdle(() => {
+			for (const id of NEXT_PAGES) void preloadCode(id).catch(() => undefined);
+		});
 		document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
 		const stopEvents = startServerEvents();
 		const stopQueueSync = startMessageQueueSync();

@@ -7,6 +7,7 @@ import adapter from '@sveltejs/adapter-node';
 import { withPwa } from '@vite-pwa/sveltekit';
 // Cleared on sign-out and account change (src/lib/offline-cache.ts).
 import { USER_DATA_CACHES } from './src/lib/offline-cache.js';
+import { OSM_TILE_ORIGIN } from './src/lib/map-tiles.js';
 import { precacheTransform } from './scripts/pwa-precache.js';
 import { chunkGroups } from './scripts/client-chunks.js';
 import { withImportScripts } from './scripts/pwa-import-scripts.js';
@@ -86,7 +87,10 @@ export default defineConfig(({ mode }) => {
 							// it is ignored by browsers when a nonce/hash is present, so we
 							// keep style-src nonce-free on purpose.
 							'style-src': ['self', 'unsafe-inline'],
-							'img-src': ['self', 'data:', 'blob:', 'https:'],
+							// No other sites: an image URL in a reply could carry chat data out. Remote
+							// images go through /api/image; the user's own avatar is added per request
+							// (src/lib/server/avatarCsp.ts).
+							'img-src': ['self', 'data:', 'blob:', OSM_TILE_ORIGIN],
 							'font-src': ['self', 'data:'],
 							// Read-aloud plays synthesized speech from blob: URLs and unlocks its
 							// audio elements (for Safari) with a silent data: WAV.

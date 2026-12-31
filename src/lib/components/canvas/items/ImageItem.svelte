@@ -4,6 +4,7 @@
 	import type { ImageWidth } from '$lib/boards/image-widths.js';
 	import type { BoardItem } from '$lib/boards/items.js';
 	import { normalizeImageUrl } from '$lib/components/ai/markdown/image-url.js';
+	import { requestImage } from '$lib/components/ai/markdown/request-image.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { imageSrc } from '../create.js';
@@ -29,14 +30,14 @@
 	const name = $derived(String(item.props.title || item.props.alt || 'Image'));
 	const alt = $derived(String(item.props.alt || item.props.title || 'Image'));
 
-	/** The user asked for this image: it loads straight from its host, once. */
+	/** The user asked for this image, and the proxy may load it now. */
 	let requested = $state(false);
 	/** The proxy (or the attachment) didn't load. */
 	let failed = $state(false);
-	/** The direct load the user asked for didn't work either. */
+	/** The load the user asked for didn't work either. */
 	let requestFailed = $state(false);
 	const displaySrc = $derived.by(() => {
-		if (requested) return requestFailed ? null : remote;
+		if (requested) return requestFailed ? null : src;
 		return failed ? null : src;
 	});
 
@@ -52,9 +53,17 @@
 		failed = false;
 	});
 
+	async function load() {
+		const url = remote;
+		if (!url) return;
+		const ok = await requestImage(url);
+		if (remote !== url) return;
+		requested = true;
+		requestFailed = !ok;
+	}
 	/** Trusts the host for good; when that can't be saved, this image still loads once. */
 	async function trustHost(h: string) {
-		if (!(await trustedHosts?.set(h, true))) requested = true;
+		if (!(await trustedHosts?.set(h, true))) await load();
 	}
 	function onerror() {
 		if (requested) requestFailed = true;
@@ -84,11 +93,8 @@
 					>{trusted ? `Couldn't load from ${host}` : `Blocked: ${host}`}</span
 				>
 				<div class="flex flex-wrap justify-center gap-1.5" data-canvas-ignore>
-					<Button
-						size="sm"
-						variant="secondary"
-						aria-label="Load {name} from {host}"
-						onclick={() => (requested = true)}>Load</Button
+					<Button size="sm" variant="secondary" aria-label="Load {name} from {host}" onclick={load}
+						>Load</Button
 					>
 					{#if trustedHosts && !trusted}
 						<Button

@@ -28,7 +28,7 @@ const MAX_IMAGES_BYTES = 24 * 1024 * 1024;
 /** Remote images fetched at once, and how long after the first a new batch may still start. */
 const REMOTE_BATCH = 6;
 const REMOTE_IMAGES_MS = 15_000;
-/** How long to wait for a page's network to go quiet (CDNs, fonts) before shooting. */
+/** How long to wait for a page's network to go quiet (blob: and data: loads) before shooting. */
 const SETTLE_MS = 3000;
 
 /** How a picture is taken: for the model to look at, or for the user to keep. */

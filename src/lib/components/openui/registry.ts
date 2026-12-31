@@ -34,6 +34,7 @@ import Email from './components/email.svelte';
 import Todos from './components/todos.svelte';
 import Mealplan from './components/mealplan.svelte';
 import File from './components/file.svelte';
+import Files from './components/files.svelte';
 import { drawingMediaRenderers } from './components/drawing-media/index.js';
 import { inputsPlayRenderers } from './components/inputs-play/index.js';
 import { layoutTextRenderers } from './components/layout-text/index.js';
@@ -81,6 +82,8 @@ export const OPENUI_COMPONENTS: Record<string, OpenUIComponent> = {
 	Todos,
 	Mealplan,
 	File,
+	// Not in the library: made by the renderer from Files that follow each other.
+	Files,
 	...layoutTextRenderers,
 	...inputsPlayRenderers,
 	...drawingMediaRenderers

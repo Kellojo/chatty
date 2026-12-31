@@ -308,7 +308,7 @@ const Mealplan = def(
 );
 const File = def(
 	'File',
-	'workspace file to download (relative path)',
+	'workspace file (relative path): document preview, download',
 	z.object({ name: z.string(), path: z.string() })
 );
 
@@ -365,7 +365,8 @@ const GATED: Record<string, (toolNames: ReadonlySet<string>) => boolean> = {
 	Links: (names) => some(names, 'web_search', 'fetch'),
 	Mealplan: (names) => [...names].some((n) => /meal|recipe/i.test(n)),
 	Todos: (names) => [...names].some((n) => /remind|to_?do|task/i.test(n) && !/coding/i.test(n)),
-	File: (names) => names.has('fs_write') || names.has('code_exec')
+	// The browser saves downloads into the workspace; paperless_file returns a path that works too.
+	File: (names) => some(names, 'fs_write', 'code_exec', 'browser_open', 'paperless_file')
 };
 
 /**

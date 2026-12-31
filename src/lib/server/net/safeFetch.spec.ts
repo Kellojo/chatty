@@ -119,6 +119,25 @@ describe('safeFetch', () => {
 		]);
 	});
 
+	it('drops custom key headers at another origin, but not at the same one', async () => {
+		const seen: Array<Record<string, string>> = [];
+		const next: Record<string, string> = {
+			'https://public.example/a': '/b',
+			'https://public.example/b': 'https://other.example/c'
+		};
+		globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			seen.push(Object.fromEntries(new Headers(init?.headers)));
+			const location = next[String(input)];
+			return location
+				? new Response(null, { status: 302, headers: { location } })
+				: new Response('ok');
+		}) as typeof fetch;
+
+		const all = { 'x-api-key': 'k', accept: 'text/html' };
+		await safeFetch('https://public.example/a', { headers: all });
+		expect(seen).toEqual([all, all, { accept: 'text/html' }]);
+	});
+
 	it.each([
 		[303, 'POST', 'GET', null],
 		[301, 'POST', 'GET', null],

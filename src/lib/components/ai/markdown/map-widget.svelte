@@ -11,6 +11,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import WidgetCard from './widget-card.svelte';
 	import { cn } from '$lib/utils.js';
+	import { OSM_TILE_ORIGIN } from '$lib/map-tiles.js';
 	import { getPrivateChat } from '$lib/private-context.js';
 	// Google's official attribution asset, unmodified (its terms forbid changing it).
 	import googleMapsLogo from '$lib/assets/google-maps-logo.svg';
@@ -405,7 +406,7 @@
 			m.on('moveend zoomend', () => scheduleAttribution(m));
 		} else {
 			leaf
-				.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+				.tileLayer(`${OSM_TILE_ORIGIN.replace('*', '{s}')}/{z}/{x}/{y}.png`, {
 					maxZoom: 19,
 					attribution:
 						'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

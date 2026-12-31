@@ -401,7 +401,7 @@ export function createBoardServer(ctx: CallerContext): McpServer {
 					? 'Give path, a complete self-contained page in your workspace (up to 512 KB; Chatty reads it ' +
 						"from your machine, so it doesn't use your context), or send it as html (under 30 KB). "
 					: 'Send a complete, self-contained document under 30 KB. ') +
-				'Inline CSS, no base64 images. summary labels the version ' +
+				'Inline CSS and scripts, no base64 images; pages have no network access (no CDNs, web fonts or remote images). summary labels the version ' +
 				'("tighter header"). Earlier versions stay available to the user.',
 			inputSchema: {
 				...target,

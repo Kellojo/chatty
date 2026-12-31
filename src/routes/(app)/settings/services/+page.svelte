@@ -31,6 +31,7 @@
 		clockTime,
 		createClock
 	} from '$lib/components/app/settings/artificial-analysis.svelte.js';
+	import { streamed } from '$lib/state/streamed.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -67,11 +68,17 @@
 	const presidioDialog = dialogOpen('presidio');
 
 	const ws = $derived(data.webSearch);
+	const credits = streamed(() => data.firecrawlCredits);
 	const firecrawl = $derived(data.render.firecrawl);
-	const firecrawlCredits = $derived(data.render.credits);
+	const firecrawlCredits = $derived(credits.current ?? null);
 	const firecrawlConnected = $derived(!!firecrawl.source || !!firecrawl.selfHosted);
 	const googleMaps = $derived(data.maps.google);
-	const presidio = $derived(data.presidio);
+	const presidioCheck = streamed(() => data.presidioChecked);
+	const presidio = $derived(
+		presidioCheck.pending ? data.presidio : (presidioCheck.current ?? data.presidio)
+	);
+	/** Set up, but it hasn't said yet what it detects. */
+	const presidioChecking = $derived(presidioCheck.pending && !presidio.languages);
 	/** Modes, Default and Backup only mean something with more than one provider. */
 	const wsSeveral = $derived(connectedProviders(ws).length > 1);
 
@@ -242,12 +249,14 @@
 			{#snippet badges()}
 				{#if presidio.source && presidio.languages}
 					{@render connectedBadge()}
-				{:else if presidio.source}
+				{:else if presidio.source && !presidioChecking}
 					{@render problemBadge('Not reachable')}
 				{/if}
 			{/snippet}
 			{#snippet meta()}
-				{#if presidio.source && !presidio.languages}
+				{#if presidio.source && presidioChecking}
+					Checking <span class="font-mono">{presidio.url}</span>…
+				{:else if presidio.source && !presidio.languages}
 					No answer from <span class="font-mono">{presidio.url}</span>
 				{:else if presidio.url}
 					Private data check · <span class="font-mono">{presidio.url}</span>

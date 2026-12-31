@@ -136,6 +136,17 @@ describe('GET /api/chat/[id]/workspace-files/[...path]', () => {
 		expect(res.headers?.get('content-type')).toBe('video/mp4');
 	});
 
+	it('shows PDFs in the page, and offers other binary files as downloads', async () => {
+		const conversation = createConversation(getDb(), 'u1');
+		const dir = conversationWorkspace(conversation.id);
+		write(dir, 'invoice.pdf', '%PDF-');
+		write(dir, 'letter.docx', 'zip');
+		const disposition = async (name: string) =>
+			(await call(u1, conversation.id, name)).headers?.get('content-disposition');
+		expect(await disposition('invoice.pdf')).toMatch(/^inline/);
+		expect(await disposition('letter.docx')).toMatch(/^attachment/);
+	});
+
 	it('returns 404 for an agent-run conversation without a run', async () => {
 		const conversation = createConversation(getDb(), 'u1', { kind: 'agent-run' });
 		expect((await call(u1, conversation.id, 'a.txt')).status).toBe(404);

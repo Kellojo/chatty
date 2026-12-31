@@ -15,7 +15,7 @@ import type { RequestHandler } from './$types';
  * viewer's preview frame or in its own tab. Sandboxed, see HTML_RENDER_CSP.
  * `?scheme=light|dark` picks the background for pages that don't set one.
  */
-export const GET: RequestHandler = async ({ locals, params, url }) => {
+export const GET: RequestHandler = async ({ locals, params, request, url }) => {
 	const user = requireUser(locals);
 	const path = url.searchParams.get('path');
 	if (!path || path.length > 1024) return sandboxedHtmlError(400, 'Missing path');
@@ -26,7 +26,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 		if (!file.exists) return sandboxedHtmlError(404, 'This file no longer exists');
 		if (file.binary) return sandboxedHtmlError(422, "This file isn't text, so it can't be shown");
 		const html = withDefaultColorScheme(file.contents, scheme);
-		return sandboxedHtmlResponse(file.truncated ? withTruncatedNotice(html) : html);
+		return sandboxedHtmlResponse(request, file.truncated ? withTruncatedNotice(html) : html);
 	} catch (e) {
 		if (e instanceof CodingTaskError) return sandboxedHtmlError(e.status, e.message);
 		throw e;

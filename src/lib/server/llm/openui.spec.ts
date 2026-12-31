@@ -120,6 +120,8 @@ describe('openuiPrompt', () => {
 	it('lists File when the model can write workspace files', () => {
 		expect(components(openuiPrompt(['fs_write']))).toContain('File');
 		expect(components(openuiPrompt(['code_exec']))).toContain('File');
+		expect(components(openuiPrompt(['browser_open']))).toContain('File');
+		expect(components(openuiPrompt(['paperless_file']))).toContain('File');
 		expect(components(openuiPrompt(['fs_read']))).not.toContain('File');
 	});
 

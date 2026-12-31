@@ -732,6 +732,137 @@ export function toFtsQuery(query: string): string | null {
 	return terms.map((term) => `"${term}"*`).join(' AND ');
 }
 
+/** The messages (by rowid) an FTS query hits, in every conversation. */
+function messageHits(db: Db, ftsQuery: string): Set<number> {
+	return new Set(
+		db
+			.prepare('SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?')
+			.pluck()
+			.all(ftsQuery) as number[]
+	);
+}
+
+/** A message's place in its conversation: `[rowid, id, parent_id, role]`. */
+type MessageNode = [rowid: number, id: string, parentId: string | null, role: string];
+
+/** Exported for query-plan tests: must stay a covering index read (messages are large). */
+export const MESSAGE_NODES_SQL =
+	'SELECT rowid, id, parent_id, role FROM messages WHERE conversation_id = ?';
+
+/** Reads one conversation's messages as nodes. */
+function messageNodes(db: Db): (conversationId: string) => MessageNode[] {
+	const statement = db.prepare(MESSAGE_NODES_SQL).raw();
+	return (conversationId) => statement.all(conversationId) as MessageNode[];
+}
+
+/**
+ * Whether a hit lies on the version the conversation shows: the path from its leaf up
+ * to the root. Without a leaf pointer any of its messages counts.
+ */
+function hitsShownVersion(nodes: MessageNode[], leaf: string | null, hits: Set<number>): boolean {
+	if (!nodes.some(([rowid]) => hits.has(rowid))) return false;
+	if (leaf === null) return true;
+	const byId = new Map(nodes.map((node) => [node[1], node]));
+	let id: string | null = leaf;
+	while (id !== null) {
+		const node = byId.get(id);
+		if (!node) return false;
+		if (hits.has(node[0])) return true;
+		// Each message is visited once, so a broken parent loop can't hang the search.
+		byId.delete(id);
+		id = node[2];
+	}
+	return false;
+}
+
+/** What matching needs to know of a conversation; the full rows are read for the results only. */
+interface SearchCandidate {
+	id: string;
+	title: string;
+	project_title: string | null;
+	pinned: number;
+	activity: number;
+	leaf: string | null;
+	/** 1: its title or project contains one of the searched texts. */
+	titled: number;
+}
+
+/** Up to this many hits, looking up their conversations beats checking every conversation. */
+const FEW_HITS = 1000;
+
+/**
+ * The user's conversations that match, in list order: a title or project containing
+ * one of `texts`, or a message of the shown version hit by `ftsQuery`. Lazy, so a
+ * caller that wants one page stops there: for common words, that is most of the work.
+ */
+function* matchingConversations(
+	db: Db,
+	userId: string,
+	texts: string[],
+	ftsQuery: string | null,
+	scope: PrivateScope
+): Generator<SearchCandidate> {
+	const titled = texts
+		.map(() => `c.title LIKE ? ESCAPE '!' OR COALESCE(cc.project_title, '') LIKE ? ESCAPE '!'`)
+		.join(' OR ');
+	const candidates = db
+		.prepare(
+			`SELECT c.id, c.title, cc.project_title, c.pinned, c.active_leaf_id AS leaf,
+			   MAX(c.updated_at, COALESCE(c.woke_at, 0)) AS activity, (${titled}) AS titled
+			 FROM conversations c
+			 LEFT JOIN coding_conversations cc ON cc.conversation_id = c.id
+			 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
+			   ${privateClause(scope)}
+			 ORDER BY c.pinned DESC, activity DESC`
+		)
+		.all(
+			...texts.flatMap((text) => {
+				const like = `%${escapeLike(text)}%`;
+				return [like, like];
+			}),
+			userId
+		) as SearchCandidate[];
+	const hits = ftsQuery ? messageHits(db, ftsQuery) : new Set<number>();
+	const hitConversations =
+		hits.size > FEW_HITS
+			? null
+			: new Set(
+					db
+						.prepare(
+							`SELECT DISTINCT conversation_id FROM messages
+							 WHERE rowid IN (SELECT value FROM json_each(?))`
+						)
+						.pluck()
+						.all(JSON.stringify([...hits])) as string[]
+				);
+	const nodesOf = messageNodes(db);
+	for (const candidate of candidates) {
+		if (
+			candidate.titled === 1 ||
+			((!hitConversations || hitConversations.has(candidate.id)) &&
+				hitsShownVersion(nodesOf(candidate.id), candidate.leaf, hits))
+		) {
+			yield candidate;
+		}
+	}
+}
+
+/**
+ * The full rows of search results, in the order of `ids`. No run columns, so results
+ * show without the agent run's "needs you" state.
+ */
+function searchResultRows(db: Db, ids: string[]): ConversationRow[] {
+	if (ids.length === 0) return [];
+	const rows = db
+		.prepare(
+			`SELECT c.*, ${CODING_SUMMARY_COLUMNS}, ${HAS_BOARD_COLUMN} ${SIDEBAR_FROM}
+			 WHERE c.id IN (SELECT value FROM json_each(?))`
+		)
+		.all(JSON.stringify(ids)) as ConversationRow[];
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
 export function searchConversations(
 	db: Db,
 	userId: string,
@@ -745,15 +876,23 @@ export function searchConversations(
 		Math.max(1, Math.floor(options.limit ?? SEARCH_PAGE_SIZE))
 	);
 	const offset = Math.max(0, Math.floor(options.offset ?? 0));
-	const like = `%${escapeLike(trimmed)}%`;
-	const ftsQuery = toFtsQuery(trimmed);
-	const params: unknown[] = ftsQuery
-		? [ftsQuery, userId, userId, like, like]
-		: [userId, like, like];
-	params.push(limit, offset);
-	return db
-		.prepare(searchConversationsSql(ftsQuery !== null, options.scope))
-		.all(...params) as ConversationRow[];
+	const ids: string[] = [];
+	let skipped = 0;
+	for (const { id } of matchingConversations(
+		db,
+		userId,
+		[trimmed],
+		toFtsQuery(trimmed),
+		options.scope ?? 'all'
+	)) {
+		if (skipped < offset) {
+			skipped++;
+			continue;
+		}
+		ids.push(id);
+		if (ids.length === limit) break;
+	}
+	return searchResultRows(db, ids);
 }
 
 const SNIPPET_OPEN = '\u0001';
@@ -776,31 +915,24 @@ export function searchMatches(
 	const ftsQuery = toFtsQuery(query.trim());
 	const result = new Map<string, SearchMatch>();
 	if (!ftsQuery || conversationIds.length === 0) return result;
-	const marks = conversationIds.map(() => '?').join(', ');
-	// Reads only the listed chats' messages: a common word matches far more than that.
-	const counts = db
+	const hits = messageHits(db, ftsQuery);
+	if (hits.size === 0) return result;
+	const nodesOf = messageNodes(db);
+	// One message at a time: with a list of rowids FTS5 is slower for common words.
+	const snippetOf = db
 		.prepare(
-			`SELECT m.conversation_id AS id, count(*) AS n, max(m.rowid) AS last
-			 FROM messages m
-			 WHERE m.conversation_id IN (${marks}) AND m.role != 'system'
-			   AND +m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)
-			 GROUP BY m.conversation_id`
+			`SELECT snippet(messages_fts, 1, char(1), char(2), '…', ${SNIPPET_TOKENS})
+			 FROM messages_fts WHERE messages_fts MATCH ? AND rowid = ?`
 		)
-		.all(...conversationIds, ftsQuery) as { id: string; n: number; last: number }[];
-	if (counts.length === 0) return result;
-	const snippets = db
-		.prepare(
-			`SELECT f.rowid AS rowid, m.role AS role,
-			   snippet(messages_fts, 1, char(1), char(2), '…', ${SNIPPET_TOKENS}) AS text
-			 FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
-			 WHERE messages_fts MATCH ? AND f.rowid IN (${counts.map(() => '?').join(', ')})`
-		)
-		.all(ftsQuery, ...counts.map((c) => c.last)) as { rowid: number; role: string; text: string }[];
-	const byRowid = new Map(snippets.map((s) => [s.rowid, s]));
-	for (const { id, n, last } of counts) {
-		const snippet = byRowid.get(last);
-		if (!snippet) continue;
-		result.set(id, { role: snippet.role, count: n, snippet: parseSnippet(snippet.text) });
+		.pluck();
+	for (const id of conversationIds) {
+		const matched = nodesOf(id).filter(([rowid, , , role]) => role !== 'system' && hits.has(rowid));
+		if (matched.length === 0) continue;
+		const latest = matched.reduce((a, b) => (b[0] > a[0] ? b : a));
+		// A plain number binds as a float, which FTS5 doesn't take for a rowid.
+		const text = snippetOf.get(ftsQuery, BigInt(latest[0])) as string | undefined;
+		if (text === undefined) continue;
+		result.set(id, { role: latest[3], count: matched.length, snippet: parseSnippet(text) });
 	}
 	return result;
 }
@@ -818,8 +950,6 @@ function parseSnippet(text: string): HighlightSegment[] {
 	return segments;
 }
 
-/** How many matching conversations relevance ranking considers before it sorts. */
-const RANKED_CANDIDATES = 1000;
 const MAX_RANKED_TERMS = 12;
 
 function searchTerms(query: string): string[] {
@@ -834,36 +964,6 @@ function foldWord(word: string): string {
 /** Whether a title word stands for a query term: a prefix either way, ignoring short stubs. */
 function titleWordMatches(word: string, term: string): boolean {
 	return word.startsWith(term) || (word.length >= 4 && term.startsWith(word));
-}
-
-/** The conversations a ranked search considers, before scoring. */
-function rankedCandidates(
-	db: Db,
-	userId: string,
-	query: string,
-	terms: string[],
-	scope: PrivateScope
-): Map<string, ConversationRow> {
-	const ftsAny = terms.map((t) => `"${t}"*`).join(' OR ');
-	const like = `%${escapeLike(query.trim())}%`;
-	const byId = new Map<string, ConversationRow>();
-	const add = (rows: ConversationRow[]) => {
-		for (const row of rows) if (!byId.has(row.id)) byId.set(row.id, row);
-	};
-	add(
-		db
-			.prepare(searchConversationsSql(true, scope))
-			.all(ftsAny, userId, userId, like, like, RANKED_CANDIDATES, 0) as ConversationRow[]
-	);
-	for (const term of terms) {
-		const termLike = `%${escapeLike(term)}%`;
-		add(
-			db
-				.prepare(searchConversationsSql(false, scope))
-				.all(userId, termLike, termLike, RANKED_CANDIDATES, 0) as ConversationRow[]
-		);
-	}
-	return byId;
 }
 
 /**
@@ -898,83 +998,47 @@ export function searchConversationsRanked(
 		Math.max(1, Math.floor(options.limit ?? SEARCH_PAGE_SIZE))
 	);
 
-	const byId = rankedCandidates(db, userId, query, terms, scope);
-	if (byId.size === 0) return [];
+	const candidates = [
+		...matchingConversations(
+			db,
+			userId,
+			[query.trim(), ...terms],
+			terms.map((term) => `"${term}"*`).join(' OR '),
+			scope
+		)
+	];
+	if (candidates.length === 0) return [];
 
 	const total = Math.max(1, countConversations(db));
+	// One pass over a covering index: looking up each hit would read the messages themselves.
+	const conversationOf = new Map(
+		db.prepare('SELECT rowid, conversation_id FROM messages').raw().all() as [number, string][]
+	);
 	const inMessages = terms.map((term) => {
-		const ids = db
-			.prepare('SELECT DISTINCT conversation_id AS id FROM messages_fts WHERE messages_fts MATCH ?')
-			.all(`"${term}"*`) as { id: string }[];
-		return new Set(ids.map((r) => r.id));
+		const ids = new Set<string>();
+		for (const rowid of messageHits(db, `"${term}"*`)) {
+			const id = conversationOf.get(rowid);
+			if (id) ids.add(id);
+		}
+		return ids;
 	});
 	const idf = inMessages.map((ids) => Math.log(1 + total / (1 + ids.size)));
 
-	const scored = [...byId.values()].map((row) => {
-		const titleWords = searchTerms(`${row.title ?? ''} ${row.coding_project_title ?? ''}`);
+	const scored = candidates.map((candidate) => {
+		const titleWords = searchTerms(`${candidate.title} ${candidate.project_title ?? ''}`);
 		let score = 0;
 		terms.forEach((term, i) => {
 			const inTitle = titleWords.some((w) => titleWordMatches(w, term));
-			if (inTitle || inMessages[i].has(row.id)) score += idf[i];
+			if (inTitle || inMessages[i].has(candidate.id)) score += idf[i];
 			if (inTitle) score += idf[i] / 2;
 		});
-		return { row, score, activity: Math.max(row.updated_at, row.woke_at ?? 0) };
+		return { ...candidate, score };
 	});
-	scored.sort(
-		(a, b) => b.score - a.score || b.row.pinned - a.row.pinned || b.activity - a.activity
+	scored.sort((a, b) => b.score - a.score || b.pinned - a.pinned || b.activity - a.activity);
+	return searchResultRows(
+		db,
+		scored.slice(0, limit).map((s) => s.id)
 	);
-	return scored.slice(0, limit).map((s) => s.row);
-}
-
-/**
- * The search statement. Message text counts only on the version a conversation
- * shows: FTS runs once (an uncorrelated lookup, one index probe per term), then
- * only the conversations it hit have their active path walked (from
- * `active_leaf_id` up `parent_id`), and a hit must lie on it. A conversation
- * without a leaf pointer keeps matching any of its messages.
- *
- * Parameters: with FTS `[ftsQuery, userId, userId, like, like, limit, offset]`,
- * without `[userId, like, like, limit, offset]`. Exported for query-plan tests.
- */
-export function searchConversationsSql(withFts: boolean, scope: PrivateScope = 'all'): string {
-	const cte = withFts
-		? `WITH RECURSIVE
-			 hits(id, conversation_id) AS MATERIALIZED (
-			   SELECT m.id, m.conversation_id FROM messages_fts f CROSS JOIN messages m ON m.rowid = f.rowid
-			   WHERE messages_fts MATCH ?
-			 ),
-			 hit_conversations(id, leaf) AS MATERIALIZED (
-			   SELECT hc.id, hc.active_leaf_id FROM conversations hc
-			   WHERE hc.id IN (SELECT conversation_id FROM hits) AND hc.user_id = ?
-			 ),
-			 path(conversation_id, id) AS (
-			   SELECT id, leaf FROM hit_conversations WHERE leaf IS NOT NULL
-			   UNION
-			   SELECT p.conversation_id, m.parent_id FROM path p CROSS JOIN messages m ON m.id = p.id
-			   WHERE m.parent_id IS NOT NULL AND +m.conversation_id = p.conversation_id
-			 ),
-			 matched(conversation_id) AS MATERIALIZED (
-			   SELECT h.conversation_id FROM hits h CROSS JOIN path p
-			   WHERE p.conversation_id = h.conversation_id AND p.id = h.id
-			   UNION
-			   SELECT h.conversation_id FROM hits h CROSS JOIN hit_conversations hc
-			   WHERE hc.id = h.conversation_id AND hc.leaf IS NULL
-			 )
-			 `
-		: '';
-	const ftsClause = withFts ? 'OR c.id IN (SELECT conversation_id FROM matched)' : '';
-	// No run columns: they are correlated lookups, and search must stay one FTS
-	// pass. Results then show without the agent run's "needs you" state.
-	// has_board as a join (boards.conversation_id is unique): a correlated EXISTS would run per row.
-	return `${cte}SELECT c.*, ${CODING_SUMMARY_COLUMNS}, bd.id IS NOT NULL AS has_board
-		 FROM conversations c
-		 LEFT JOIN coding_conversations cc ON cc.conversation_id = c.id
-		 LEFT JOIN boards bd ON bd.conversation_id = c.id
-		 WHERE c.user_id = ? AND c.kind = 'chat' AND c.deleted_at IS NULL
-		   AND (c.title LIKE ? ESCAPE '!' OR cc.project_title LIKE ? ESCAPE '!' ${ftsClause})
-		   ${privateClause(scope)}
-		 ORDER BY c.pinned DESC, ${ACTIVITY_ORDER}
-		 LIMIT ? OFFSET ?`;
 }
 
 export function countConversations(db: Db): number {

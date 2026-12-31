@@ -13,7 +13,7 @@ export interface ImageAccess {
 
 /**
  * Whether Chatty may load a remote image for this user without a click: one of their tools
- * returned that exact URL, or they trust its host. Null when it may not. Model output can carry
+ * returned that exact URL, they clicked to load it before, or they trust its host. Null when it may not. Model output can carry
  * chat data in a URL, so anything else must never be contacted (see image-url.ts).
  */
 export function remoteImageAccess(db: Db, userId: string, src: unknown): ImageAccess | null {

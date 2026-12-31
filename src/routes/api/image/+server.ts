@@ -1,5 +1,7 @@
 import { error } from '@sveltejs/kit';
+import { normalizeImageUrl } from '$lib/components/ai/markdown/image-url.js';
 import { getDb } from '$lib/server/db/index.js';
+import { rememberToolImages } from '$lib/server/db/repo/tool-images.js';
 import { requestedWidth, shrinkImage } from '$lib/server/image-resize.js';
 import { untrustedFileHeaders } from '$lib/server/http/untrustedFile.js';
 import { fetchAllowedImage } from '$lib/server/net/image-access.js';
@@ -20,6 +22,8 @@ import type { RequestHandler } from './$types';
  * call: only that host's operator could read what the URL carries, and a
  * redirect off the host is refused so it can't pass the URL on elsewhere.
  *
+ * An image the user clicked to load is recorded first (POST below).
+ *
  * `?w=` asks for a smaller copy.
  */
 export const GET: RequestHandler = async ({ url, locals }) => {
@@ -36,6 +40,19 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			...untrustedFileHeaders(type)
 		}
 	});
+};
+
+/**
+ * Records an image the user clicked to load, so GET serves it. Nothing the model writes can
+ * send this: an image or link only makes GET requests, and other pages fail the origin check.
+ */
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.user) error(401, { message: 'Unauthorized' });
+	const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
+	const url = normalizeImageUrl(body?.url);
+	if (!url) error(400, { message: 'Not an image URL' });
+	rememberToolImages(getDb(), locals.user.id, [url]);
+	return new Response(null, { status: 204 });
 };
 
 function notFound(): Response {

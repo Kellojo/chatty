@@ -6,6 +6,7 @@ import { getAgentRun, toPublic as runToPublic } from '$lib/server/db/repo/agent-
 import { getCodingConversation } from '$lib/server/db/repo/coding-conversations.js';
 import { listMessages, toPublic as messageToPublic } from '$lib/server/db/repo/messages.js';
 import { getTimeFormat } from '$lib/server/db/repo/user-settings.js';
+import { isAgentRunPrivate } from '$lib/server/privacy/policy.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {
@@ -26,10 +27,15 @@ export const load: PageServerLoad = ({ locals, params }) => {
 			redirect(303, `/chat/${run.conversation_id}`);
 		}
 	}
+	// An admin sees that another user's private run happened, never what it read or said.
+	const hidden = run.user_id !== user.id && isAgentRunPrivate(db, run.id);
 	return {
 		agent: agentToPublic(agent),
 		run: runToPublic(run),
-		messages: run.conversation_id ? listMessages(db, run.conversation_id).map(messageToPublic) : [],
+		messages:
+			run.conversation_id && !hidden
+				? listMessages(db, run.conversation_id).map(messageToPublic)
+				: [],
 		timeFormat: getTimeFormat(db, user.id),
 		/** Coding agent runs live in a coding task conversation of their own. */
 		isCodingTask: run.conversation_id ? !!getCodingConversation(db, run.conversation_id) : false

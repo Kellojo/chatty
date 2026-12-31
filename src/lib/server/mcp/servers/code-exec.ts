@@ -7,6 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { CODE_EXEC_TOOL } from '$lib/code-exec-tool.js';
 import type { CallerContext } from '../types.js';
+import { createLogger } from '../../logger.js';
 import { resolveInsideRealSync } from '../../safePath.js';
 import {
 	currentSandboxHost,
@@ -25,7 +26,7 @@ import { err, text } from './shared.js';
 
 const MAX_OUTPUT = 64 * 1024; // 64KB
 const MAX_TIMEOUT = 30000; // 30 seconds
-const MAX_MEMORY = 512; // 512MB
+const MAX_MEMORY = 256; // 256MB (the process can grow to a few times this)
 const DEFAULT_TIMEOUT = 5000; // 5 seconds
 const DEFAULT_MEMORY = 128; // 128MB
 const MIN_TIMEOUT = 100; // 100ms
@@ -37,6 +38,10 @@ const MAX_WALL_TIMEOUT = 120000; // 2 minutes
 const MAX_CONCURRENT = 4;
 /** Largest file readFile/writeFile move between host and sandbox. */
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
+/** Most one run may write in all, so a loop can't fill the disk the database is on. */
+const MAX_WRITTEN_BYTES = 50 * 1024 * 1024; // 50MB
+
+const log = createLogger('mcp:code-exec');
 
 /** Formats the script's result inside the isolate, so any value comes out as a string. */
 const FORMAT_RESULT = `(() => {
@@ -188,7 +193,16 @@ export function createCodeExecServer(ctx: CallerContext): McpServer {
 			acquired = true;
 			if (scope.aborted) return err(`Execution stopped: ${scope.reason}`);
 
-			const created = new ivm.Isolate({ memoryLimit: memoryMb });
+			const created = new ivm.Isolate({
+				memoryLimit: memoryMb,
+				// Some allocations (a growing Map) blow past the limit in a way V8 can't unwind.
+				// Without this handler that aborts the whole server. The run never settles then,
+				// so the scope has to end it.
+				onCatastrophicError: (message) => {
+					log.error('Sandbox ran out of memory', { user: ctx.userId, message });
+					scope.abort('out of memory');
+				}
+			});
 			isolate = created;
 			// Stopping the run ends the script wherever it is, a busy loop included.
 			scope.onAbort(() => {
@@ -216,15 +230,21 @@ export function createCodeExecServer(ctx: CallerContext): McpServer {
 				})
 			);
 
+			let writtenBytes = 0;
 			await jail.set(
 				'writeFile',
 				new ivm.Callback((relPath: string, content: string) => {
 					const abs = resolveInsideRealSync(workspaceDir, relPath);
 					if (!abs) throw new Error('path escapes workspace root');
 					if (typeof content !== 'string') throw new Error('content must be a string');
-					if (Buffer.byteLength(content, 'utf-8') > MAX_FILE_BYTES) {
+					const bytes = Buffer.byteLength(content, 'utf-8');
+					if (bytes > MAX_FILE_BYTES) {
 						throw new Error(`content too large (max ${MAX_FILE_BYTES / 1024 / 1024}MB)`);
 					}
+					if (writtenBytes + bytes > MAX_WRITTEN_BYTES) {
+						throw new Error(`a run can write ${MAX_WRITTEN_BYTES / 1024 / 1024}MB in all`);
+					}
+					writtenBytes += bytes;
 					// Same rule as readFile: never write through a symlink, even one
 					// that points inside the workspace.
 					if (fs.lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()) {
@@ -269,7 +289,11 @@ export function createCodeExecServer(ctx: CallerContext): McpServer {
 				// promise to the isolate.
 				await jail.set(
 					'__callTool',
-					new ivm.Reference((name: string, argsJson: string) => {
+					new ivm.Reference((name: unknown, argsJson: unknown) => {
+						// A script can call this directly; an array would slip past the blocked tools.
+						if (typeof name !== 'string' || typeof argsJson !== 'string') {
+							throw new Error('callTool takes a tool name and its arguments');
+						}
 						const pending = runHost.call(name, JSON.parse(argsJson));
 						// The isolate gets the rejection; don't also report it as unhandled here.
 						pending.catch(() => undefined);

@@ -17,6 +17,7 @@ import { createMathServer } from './math.js';
 import { createWeatherServer } from './weather.js';
 import { createBrowserServer } from './browser.js';
 import { createBoardServer } from './board.js';
+import { createPaperlessServer } from './paperless.js';
 
 export type BuiltinServerFactory = (ctx: CallerContext) => McpServer;
 
@@ -37,5 +38,6 @@ export const BUILTIN_SERVERS: Record<string, BuiltinServerFactory> = {
 	math: createMathServer,
 	weather: createWeatherServer,
 	browser: createBrowserServer,
-	board: createBoardServer
+	board: createBoardServer,
+	paperless: createPaperlessServer
 };

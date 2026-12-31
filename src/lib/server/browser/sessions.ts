@@ -21,6 +21,7 @@ import type {
 } from '$lib/coding-preview.js';
 import { config } from '../config.js';
 import { createLogger } from '../logger.js';
+import { trackDownloads, type PendingDownload } from './downloads.js';
 import {
 	policyFromConfig,
 	proxyBindHost,
@@ -53,6 +54,8 @@ export function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise
 	]).finally(() => clearTimeout(timer));
 }
 const VIEWPORT = { width: 1280, height: 800 };
+/** The browser's virtual display (docker/browser/server.mjs): its window fits on it, as on a desk. */
+const SCREEN = { width: 1920, height: 1080 };
 const MAX_TABS = 8;
 const MAX_VIEWERS_PER_USER = 4;
 const FRAME_QUALITY = 80;
@@ -140,7 +143,8 @@ async function ensureBrowser(): Promise<Browser> {
 
 // ---------------------------------------------------------------------------
 // One-off render pages (canvas screenshots): a fresh context per call, closed after it, apart
-// from the chats' sessions and their caps. Traffic still goes through the egress proxy.
+// from the chats' sessions and their caps. They have no network access: pages the model wrote must
+// not send anything out, so whatever they show is inline.
 
 /** Runs `fn` on a new page in its own context, closed afterwards. */
 export async function withRenderPage<T>(
@@ -159,6 +163,7 @@ export async function withRenderPage<T>(
 		colorScheme: opts.colorScheme,
 		deviceScaleFactor: opts.deviceScaleFactor ?? 1,
 		proxy: { server: proxyServer(), bypass: '<-loopback>' },
+		offline: true,
 		acceptDownloads: false,
 		serviceWorkers: 'block'
 	});
@@ -227,6 +232,8 @@ export interface BrowserSession {
 	screencasts: Map<string, Screencast>;
 	/** Pending screencast changes per tab, run in order. */
 	screencastQueue: Map<string, Promise<void>>;
+	/** Files the pages downloaded, until a tool call saves them. */
+	downloads: PendingDownload[];
 	/** Serializes model tool calls: two turns clicking in one tab race each other. */
 	queue: Promise<unknown>;
 	closed: boolean;
@@ -305,9 +312,10 @@ async function openSession(key: string, userId: string): Promise<BrowserSession>
 	await makeRoom(userId);
 	const context = await b.newContext({
 		viewport: VIEWPORT,
+		screen: SCREEN,
+		timezoneId: config.TZ,
 		proxy: { server: proxyServer(), bypass: '<-loopback>' },
-		acceptDownloads: false,
-		serviceWorkers: 'block'
+		acceptDownloads: true
 	});
 	context.setDefaultTimeout(ACTION_TIMEOUT_MS);
 	context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
@@ -323,6 +331,7 @@ async function openSession(key: string, userId: string): Promise<BrowserSession>
 		viewers: new Map(),
 		screencasts: new Map(),
 		screencastQueue: new Map(),
+		downloads: [],
 		queue: Promise.resolve(),
 		closed: false
 	};
@@ -353,6 +362,7 @@ function addTab(session: BrowserSession, page: Page): Tab {
 		wentBack: false
 	};
 	session.tabs.set(tab.id, tab);
+	trackDownloads(page, session.downloads);
 	page.on('framenavigated', (frame) => {
 		if (frame !== page.mainFrame()) return;
 		tab.status = 'loading';
@@ -420,6 +430,11 @@ export async function navigate(tab: Tab, url: string): Promise<void> {
 		await tab.page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
 		tab.status = 'ready';
 	} catch (e) {
+		// The address was a file: the tab stays where it was and the file is collected.
+		if (e instanceof Error && e.message.includes('Download is starting')) {
+			tab.status = 'ready';
+			return;
+		}
 		tab.status = 'failed';
 		tab.error = e instanceof Error ? e.message.split('\n')[0] : String(e);
 		throw e;

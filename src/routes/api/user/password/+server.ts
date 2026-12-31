@@ -19,7 +19,9 @@ export const POST = async ({ locals, request }) => {
 			headers: request.headers,
 			body: {
 				newPassword: parsed.data.newPassword,
-				currentPassword: parsed.data.currentPassword
+				currentPassword: parsed.data.currentPassword,
+				// Signs out everyone else: a password is often changed because someone got in.
+				revokeOtherSessions: true
 			}
 		});
 	} catch (e) {

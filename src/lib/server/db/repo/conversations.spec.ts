@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type Db } from '../index.js';
 import {
+	MESSAGE_NODES_SQL,
 	autoSettleConversations,
 	countSettledConversations,
 	createConversation,
@@ -13,7 +14,6 @@ import {
 	markConversationRead,
 	searchConversations,
 	searchConversationsRanked,
-	searchConversationsSql,
 	searchMatches,
 	listSnoozedConversations,
 	settleConversation,
@@ -225,17 +225,31 @@ describe('conversations repo', () => {
 		).toEqual([ids[0]]);
 	});
 
-	it('searchConversations runs FTS once and walks the user index', () => {
-		const plan = db
-			.prepare(`EXPLAIN QUERY PLAN ${searchConversationsSql(true)}`)
-			.all('"a"*', 'u1', 'u1', '%a%', '%a%', 50, 0) as { detail: string }[];
-		const details = plan.map((p) => p.detail);
-		expect(details.some((d) => /SEARCH c USING INDEX/.test(d))).toBe(true);
-		expect(details.some((d) => /VIRTUAL TABLE INDEX/.test(d))).toBe(true);
-		expect(details.some((d) => /CORRELATED/.test(d))).toBe(false);
-		// No full scan of conversations or messages: only the FTS hits and the
-		// CTEs built from them are scanned.
-		expect(details.filter((d) => /^SCAN (c|hc|m)\b/.test(d))).toEqual([]);
+	it('searchConversations reads message trees from an index, not the messages', () => {
+		const plan = db.prepare(`EXPLAIN QUERY PLAN ${MESSAGE_NODES_SQL}`).all('c') as {
+			detail: string;
+		}[];
+		expect(plan.map((p) => p.detail)).toEqual([
+			'SEARCH messages USING COVERING INDEX idx_messages_search (conversation_id=?)'
+		]);
+	});
+
+	it('searchConversations finds the same chats for common and rare words', () => {
+		// Above FEW_HITS the hits' conversations aren't looked up first.
+		const old = createConversation(db, 'u1', { title: 'old' });
+		const say = (conversationId: string, text: string) =>
+			createMessage(db, { conversationId, role: 'user', parts: [{ type: 'text', text }] });
+		say(old.id, 'common rare');
+		db.prepare('UPDATE conversations SET updated_at = 1 WHERE id = ?').run(old.id);
+		const busy = createConversation(db, 'u1', { title: 'busy' });
+		db.transaction(() => {
+			for (let i = 0; i < 1100; i++) say(busy.id, 'common');
+		})();
+		const none = createConversation(db, 'u1', { title: 'none' });
+		say(none.id, 'nothing here');
+		expect(searchConversations(db, 'u1', 'common').map((c) => c.id)).toEqual([busy.id, old.id]);
+		expect(searchConversations(db, 'u1', 'rare').map((c) => c.id)).toEqual([old.id]);
+		expect(searchMatches(db, [busy.id, old.id], 'common').get(busy.id)?.count).toBe(1100);
 	});
 
 	it('searchConversations matches message text only on the shown version', () => {

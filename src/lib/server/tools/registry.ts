@@ -25,6 +25,7 @@ import type { CallerContext } from '../mcp/types.js';
 import { reportPrivate, seesPrivate } from '../mcp/servers/private-items.js';
 import { isWebSearchConfigured, placeProviders } from '../websearch/service.js';
 import { isBrowserConfigured } from '../browser/sessions.js';
+import { getPaperlessAccount } from '../db/repo/paperless.js';
 import { resolveAttachmentRefs } from './attachmentRefs.js';
 import { pickDeferredTools, SEARCH_TOOLS_NAME, type ToolCatalog } from './toolSearch.js';
 import { wrapMcpTools, type McpToolCallOutcome } from './wrap.js';
@@ -101,6 +102,7 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 		privateOnly: input.privateOnly,
 		signal: input.signal
 	};
+	const paperless = getPaperlessAccount(db, input.userId);
 	const rows = (input.servers ?? listEnabledMcpServers(db, input.userId)).filter(
 		(row) =>
 			// Another user's personal server is never offered, even when handed in.
@@ -117,6 +119,11 @@ export async function buildTools(input: BuildToolsInput): Promise<BuiltTools> {
 			(row.builtin !== 1 ||
 				row.name !== 'browser' ||
 				(isBrowserConfigured() && (input.listing === true || !!input.conversationId))) &&
+			// Everyone connects their own Paperless; its documents can be marked as private data.
+			(row.builtin !== 1 ||
+				row.name !== 'paperless' ||
+				(paperless !== null &&
+					(!paperless.private || input.listing === true || seesPrivate(ctx)))) &&
 			// The canvas tools only exist for a conversation that has a canvas (or name one, see
 			// canvasByConversation).
 			(row.builtin !== 1 ||

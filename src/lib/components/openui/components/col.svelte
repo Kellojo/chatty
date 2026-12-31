@@ -1,6 +1,7 @@
 <script lang="ts">
 	import RenderNode from '../render-node.svelte';
 	import type { OpenUIComponentProps } from '../context.js';
+	import { groupFiles } from './file-runs.js';
 	import { GAP, str } from './values.js';
 
 	let { props }: OpenUIComponentProps<{ children?: unknown; gap?: unknown }> = $props();
@@ -19,5 +20,5 @@
 			: '[&>[data-openui-text]+[data-openui-text]]:-mt-2'
 	]}
 >
-	<RenderNode value={props.children} />
+	<RenderNode value={groupFiles(props.children)} />
 </div>

@@ -8,8 +8,8 @@ export const TOOL_IMAGE_TTL_MS = 90 * 24 * 60 * 60_000;
 const hashOf = (normalized: string) => createHash('sha256').update(normalized).digest('hex');
 
 /**
- * Records (or refreshes) image URLs one of the user's tools returned, so
- * /api/image may serve them. Non-http(s) and over-long URLs are skipped.
+ * Records (or refreshes) image URLs one of the user's tools returned, or the
+ * user clicked to load, so /api/image may serve them. Non-http(s) and over-long URLs are skipped.
  * Returns how many were recorded.
  */
 export function rememberToolImages(

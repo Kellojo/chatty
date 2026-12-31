@@ -237,6 +237,19 @@ return out;`
 		expect(final.toolCalls).toHaveLength(1);
 	});
 
+	it('refuses a blocked tool named by an array through the raw bridge', async () => {
+		const execute = vi.fn(async () => mcpText('x'));
+		const catalog = await makeCatalog({ ask_user: { server: 'chatty', tool: fakeTool(execute) } });
+		const { final } = await runCode(catalog, {
+			code: `await __callTool.apply(undefined, [['ask_user'], '{}'], {
+	arguments: { copy: true },
+	result: { promise: true, copy: true }
+});`
+		});
+		expect(textOf(final)).toContain('callTool takes a tool name');
+		expect(execute).not.toHaveBeenCalled();
+	});
+
 	it('refuses blocked tools and unknown ones, and lists only callable tools', async () => {
 		const catalog = await makeCatalog({
 			ask_user: { server: 'chatty', tool: fakeTool(async () => mcpText('x')) },

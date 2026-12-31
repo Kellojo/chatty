@@ -81,6 +81,23 @@ describe('Markdown', () => {
 		expect(screen.container.textContent).toContain('Image blocked: leak');
 	});
 
+	// Browsers read `/\host` as `//host`; the library takes it for a path on this site.
+	it('treats a remote URL disguised as a path as remote', async () => {
+		const content = [
+			'![one](/\\\\path-leak.example/a.png?d=secret)',
+			'',
+			'![two](</\\path-leak.example/b.png?d=secret>)',
+			'',
+			'[Go](/\\\\path-leak.example/c)'
+		].join('\n');
+		const seen = watchImageSources();
+		const screen = render(Markdown, { content, streaming: false });
+		await expect.element(screen.getByText('Go')).toBeInTheDocument();
+		expect([...seen].filter((src) => src.includes('path-leak'))).toEqual([]);
+		// A plain anchor would leave without the "Open external link?" dialog.
+		expect(screen.container.querySelector('a[href*="path-leak"]')).toBeNull();
+	});
+
 	// An image a tool returned can't carry chat data: it loads through the image proxy.
 	it('loads images from the reply’s tool results through the proxy, and blocks the rest', async () => {
 		const photo = 'https://cdn.example/md-photo.png';

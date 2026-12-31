@@ -1,11 +1,16 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { error } from '@sveltejs/kit';
+import { fileMediaType } from '$lib/coding-file-links.js';
 import { requireUser } from '$lib/server/auth/guards.js';
 import { getDb } from '$lib/server/db/index.js';
 import { getConversation } from '$lib/server/db/repo/conversations.js';
 import { fileResponse } from '$lib/server/http/fileResponse.js';
-import { contentDisposition, untrustedFileHeaders } from '$lib/server/http/untrustedFile.js';
+import {
+	contentDisposition,
+	untrustedFileHeaders,
+	untrustedFileType
+} from '$lib/server/http/untrustedFile.js';
 import { resolveInsideReal } from '$lib/server/safePath.js';
 import { workspaceForConversation } from '$lib/server/workspaces.js';
 import type { RequestHandler } from './$types';
@@ -71,15 +76,17 @@ export const GET: RequestHandler = async ({ locals, params, request }) => {
 	}
 
 	const ext = path.extname(filePath).toLowerCase();
-	const mime = MIME_MAP[ext] ?? 'application/octet-stream';
+	const mime = MIME_MAP[ext] ?? fileMediaType(filePath) ?? 'application/octet-stream';
 	const disposition =
-		mime.startsWith('text/') || mime === 'application/json' ? 'inline' : 'attachment';
+		mime.startsWith('text/') || mime === 'application/json' || mime === 'application/pdf'
+			? 'inline'
+			: 'attachment';
 
 	// Agents rewrite workspace files, so browsers must revalidate (a cheap 304
 	// via ETag / Last-Modified) rather than cache them for a fixed time.
 	return fileResponse(abs, request, {
 		...untrustedFileHeaders(mime),
-		'content-type': mime,
+		'content-type': untrustedFileType(mime),
 		'content-disposition': contentDisposition(disposition, path.basename(filePath)),
 		'cache-control': 'private, no-cache'
 	}).catch(() => error(404, { message: 'File not found' }));

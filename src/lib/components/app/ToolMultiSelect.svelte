@@ -13,7 +13,8 @@
 		placeholder = 'Select tools',
 		id
 	}: {
-		tools: ToolInfo[];
+		/** Undefined while they're still loading. */
+		tools: ToolInfo[] | undefined;
 		value: string[];
 		disabled?: boolean;
 		placeholder?: string;
@@ -22,12 +23,12 @@
 
 	let query = $state('');
 
-	const known = $derived(new Set(tools.map((t) => t.name)));
+	const known = $derived(new Set(tools?.map((t) => t.name)));
 
 	const filteredGroups = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		const groups: { server: string; tools: ToolInfo[] }[] = [];
-		for (const tool of tools) {
+		for (const tool of tools ?? []) {
 			if (
 				q &&
 				!tool.name.toLowerCase().includes(q) &&
@@ -46,6 +47,7 @@
 	// Selected names that aren't provided by any currently available server
 	// (e.g. a disabled MCP server, or a skill imported from elsewhere).
 	const unknownSelected = $derived.by(() => {
+		if (!tools) return [];
 		const q = query.trim().toLowerCase();
 		return value.filter((n) => !known.has(n) && (!q || n.toLowerCase().includes(q)));
 	});
@@ -148,7 +150,9 @@
 				</Select.Group>
 			{/each}
 			{#if isEmpty}
-				<div class="px-3 py-6 text-center text-sm text-muted-foreground">No tools found.</div>
+				<div class="px-3 py-6 text-center text-sm text-muted-foreground">
+					{tools ? 'No tools found.' : 'Loading tools…'}
+				</div>
 			{/if}
 		</Select.Content>
 	</Select.Root>
@@ -156,7 +160,7 @@
 	{#if value.length > 0}
 		<div class="flex flex-wrap gap-1.5">
 			{#each value as name (name)}
-				<Badge variant={known.has(name) ? 'secondary' : 'outline'} class="font-mono">
+				<Badge variant={!tools || known.has(name) ? 'secondary' : 'outline'} class="font-mono">
 					{name}
 					{#if !disabled}
 						<button

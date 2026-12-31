@@ -57,11 +57,17 @@
 	 * Inside a Card the widget is a section of that card, not a card in a card:
 	 * its own frame goes and it runs to the card's edges (the Card's p-4), so
 	 * its header lines up with the Card's title and its hero bleeds like one.
+	 * Files side by side keep their frames, which tell them apart.
 	 */
-	:global([data-openui-card]) .widget-bridge:has(> :global([data-widget-card])) {
+	:global([data-openui-card])
+		.widget-bridge:not(:global([data-openui-files='several'] > * > *)):has(
+			> :global([data-widget-card])
+		) {
 		margin-inline: -1rem;
 	}
-	:global([data-openui-card]) .widget-bridge > :global([data-widget-card]) {
+	:global([data-openui-card])
+		.widget-bridge:not(:global([data-openui-files='several'] > * > *))
+		> :global([data-widget-card]) {
 		border-inline-width: 0;
 		border-bottom-width: 0;
 		border-radius: 0;

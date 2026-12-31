@@ -47,7 +47,7 @@
 		AgentEventName,
 		AgentTriggerType,
 		ModelMapping,
-		ModelsByProvider,
+		PickerModelGroup,
 		PrivateDataStatus,
 		ToolInfo
 	} from '$lib/types.js';
@@ -66,9 +66,10 @@
 		onreset
 	}: {
 		agent: Agent | null;
-		groups: ModelsByProvider[];
+		groups: PickerModelGroup[];
 		mappings?: ModelMapping[];
-		tools: ToolInfo[];
+		/** Undefined while they're still loading. */
+		tools: ToolInfo[] | undefined;
 		codingEnvironments?: CodingEnvironment[];
 		timeFormat?: TimeFormat;
 		/** IANA zone the scheduler runs in. */
@@ -269,7 +270,7 @@
 	// Coding agents ask inside their coding task, and personas don't run on their own.
 	const showCanAsk = $derived(!coding && form.triggerType !== 'persona');
 
-	const availableToolNames = $derived(new Set(tools.map((t) => t.name)));
+	const availableToolNames = $derived(new Set(tools?.map((t) => t.name)));
 	const allowedToolCount = $derived(form.allowlist.filter((n) => availableToolNames.has(n)).length);
 
 	async function save() {
@@ -771,7 +772,7 @@
 				label="Restrict tools"
 				for="restrict-tools"
 				description={form.restrictTools
-					? `${allowedToolCount} of ${tools.length} allowed. Tools added later stay off until you tick them.`
+					? `${tools ? `${allowedToolCount} of ${tools.length}` : form.allowlist.length} allowed. Tools added later stay off until you tick them.`
 					: 'The agent can use every tool, including ones from servers you add later.'}
 			>
 				<Switch
@@ -782,7 +783,11 @@
 				/>
 			</SettingsRow>
 			{#if form.restrictTools}
-				<ToolAllowlist {tools} bind:value={form.allowlist} disabled={readonly} />
+				{#if tools}
+					<ToolAllowlist {tools} bind:value={form.allowlist} disabled={readonly} />
+				{:else}
+					<p class="py-4 text-center text-sm text-muted-foreground" role="status">Loading tools…</p>
+				{/if}
 			{/if}
 		</SettingsSection>
 	{/if}

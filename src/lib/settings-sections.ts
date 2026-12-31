@@ -1,6 +1,7 @@
 // The settings pages, as the settings nav and the command palette list them.
 
 import type { Component } from 'svelte';
+import ActivityIcon from '@lucide/svelte/icons/activity';
 import BellIcon from '@lucide/svelte/icons/bell';
 import BlocksIcon from '@lucide/svelte/icons/blocks';
 import BoxesIcon from '@lucide/svelte/icons/boxes';
@@ -135,7 +136,14 @@ export const SETTINGS_SECTIONS = [
 		adminOnly: false,
 		group: 'Integrations'
 	},
-	{ href: '/settings/users', label: 'Users', icon: UsersIcon, adminOnly: true, group: 'Admin' }
+	{ href: '/settings/users', label: 'Users', icon: UsersIcon, adminOnly: true, group: 'Admin' },
+	{
+		href: '/settings/health',
+		label: 'Health',
+		icon: ActivityIcon,
+		adminOnly: true,
+		group: 'Admin'
+	}
 ] as const satisfies readonly SettingsSection[];
 
 /** The sections a user may open. */

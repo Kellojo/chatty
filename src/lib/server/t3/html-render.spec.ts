@@ -25,6 +25,7 @@ const {
 	fetchHtmlRenderPage,
 	injectHtmlRenderBootstrap,
 	sandboxedHtmlError,
+	sandboxedHtmlResponse,
 	withDefaultColorScheme,
 	withTruncatedNotice
 } = await import('./html-render.js');
@@ -152,6 +153,33 @@ describe('withTruncatedNotice', () => {
 		const out = withTruncatedNotice('<p>half a pa');
 		expect(out.startsWith('<p>half a pa')).toBe(true);
 		expect(out).toContain('role="status"');
+	});
+});
+
+describe('sandboxedHtmlResponse', () => {
+	const page = (dest?: string) =>
+		sandboxedHtmlResponse(
+			new Request('http://chatty.test/api/boards/b/items/i/html?v=2&x="', {
+				headers: dest ? { 'sec-fetch-dest': dest } : {}
+			}),
+			'<p>page</p>'
+		);
+
+	it.each(['iframe', undefined])('serves the page without network access (%s)', async (dest) => {
+		const res = page(dest);
+		const csp = res.headers.get('content-security-policy') ?? '';
+		expect(csp).toContain("default-src 'none'");
+		expect(csp).not.toMatch(/https?:|\*/);
+		expect(await res.text()).toBe('<p>page</p>');
+	});
+
+	it('frames a page opened in its own tab, so it cannot navigate away with data', async () => {
+		const res = page('document');
+		expect(res.headers.get('content-security-policy')).toContain("frame-src 'self'");
+		const html = await res.text();
+		expect(html).toContain('src="?v=2&#38;x=%22"');
+		expect(html).toContain('sandbox="allow-scripts allow-forms allow-downloads"');
+		expect(html).not.toContain('<p>page</p>');
 	});
 });
 

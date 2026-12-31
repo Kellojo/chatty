@@ -14,6 +14,7 @@
 	import { askUserInput, isAskUserPart } from '$lib/ask-user.js';
 	import Lazy from './Lazy.svelte';
 	import { readHtmlRender } from '$lib/html-render.js';
+	import { fileCards, unshownDocuments } from '$lib/paperless-file.js';
 	import {
 		isCodingTaskNoticeMessage,
 		isCodingTaskProposalPart,
@@ -297,6 +298,16 @@
 					{#each blocks as block, blockIndex (block.key)}
 						<Reveal active={messageActive}>{@render content(block, blockIndex)}</Reveal>
 					{/each}
+					<!-- Once the reply is done: until then it may still show them itself. -->
+					{@const documents = messageActive ? [] : unshownDocuments(message.parts)}
+					{#if conversationId && documents.length}
+						<Markdown
+							class="w-full max-w-none"
+							content={fileCards(documents)}
+							{conversationId}
+							streaming={false}
+						/>
+					{/if}
 				{:else}
 					{#each blocks as block, blockIndex (block.key)}
 						{@render content(block, blockIndex)}

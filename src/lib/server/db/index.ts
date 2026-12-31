@@ -17,6 +17,8 @@ export function openDatabase(filename: string): Db {
 	// With WAL, NORMAL stays consistent across crashes (a power loss may drop the
 	// last commits) and skips an fsync per write, which blocks the event loop.
 	db.pragma('synchronous = NORMAL');
+	// 64 MB of pages in memory (the default is 16), so lists and search rarely wait for the disk.
+	db.pragma('cache_size = -65536');
 	// Truncate the WAL back to 64 MB after checkpoints instead of keeping its peak size.
 	db.pragma('journal_size_limit = 67108864');
 	migrate(db);

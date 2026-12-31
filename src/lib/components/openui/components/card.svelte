@@ -2,6 +2,7 @@
 	import { isElementNode } from '@openuidev/lang-core';
 	import RenderNode from '../render-node.svelte';
 	import type { OpenUIComponentProps } from '../context.js';
+	import { groupFiles } from './file-runs.js';
 	import { arr, str } from './values.js';
 
 	let { props }: OpenUIComponentProps<{ children?: unknown; title?: unknown; subtitle?: unknown }> =
@@ -48,5 +49,5 @@
 				</p>{/if}
 		</header>
 	{/if}
-	<RenderNode value={props.children} />
+	<RenderNode value={groupFiles(props.children)} />
 </section>

@@ -2,11 +2,16 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import AgentEditor from '$lib/components/app/AgentEditor.svelte';
 	import AgentHeader from '$lib/components/app/AgentHeader.svelte';
+	import { pickerModelGroups, syncModelCatalog } from '$lib/state/model-catalog.svelte.js';
+	import { streamed } from '$lib/state/streamed.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
 	const builtin = $derived(data.agent.userId === null);
+	const groups = $derived(pickerModelGroups(data.modelCatalog));
+	$effect.pre(() => syncModelCatalog(data.modelCatalog));
+	const tools = streamed(() => data.tools);
 	// Bumped to discard edits: remounts the editor from the saved agent.
 	let resets = $state(0);
 </script>
@@ -30,9 +35,9 @@
 			{#key `${data.agent.id}:${resets}`}
 				<AgentEditor
 					agent={data.agent}
-					groups={data.groups}
+					{groups}
 					mappings={data.mappings}
-					tools={data.tools}
+					tools={tools.current}
 					codingEnvironments={data.codingEnvironments}
 					timeFormat={data.timeFormat}
 					timeZone={data.timeZone}

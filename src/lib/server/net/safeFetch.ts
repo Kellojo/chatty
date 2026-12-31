@@ -153,7 +153,17 @@ export const linkLocalGuardedAgent = new Agent({
 });
 
 const MAX_REDIRECTS = 5;
-const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
+/** All that a redirect to another origin keeps: any other header may be a key (`X-Api-Key`). */
+const CROSS_ORIGIN_HEADERS = new Set([
+	'accept',
+	'accept-language',
+	'user-agent',
+	'range',
+	'content-type',
+	'content-length',
+	'content-encoding',
+	'content-language'
+]);
 const BODY_HEADERS = ['content-type', 'content-length', 'content-encoding', 'content-language'];
 
 interface Policy {
@@ -231,8 +241,10 @@ async function guardedFetch(input: string, init: RequestInit, policy: Policy): P
 			body = undefined;
 			for (const h of BODY_HEADERS) headers.delete(h);
 		}
-		// Like browsers, don't forward credentials to a different origin.
-		if (next.origin !== url.origin) for (const h of CREDENTIAL_HEADERS) headers.delete(h);
+		// Don't forward credentials to a different origin.
+		if (next.origin !== url.origin) {
+			for (const h of [...headers.keys()]) if (!CROSS_ORIGIN_HEADERS.has(h)) headers.delete(h);
+		}
 		url = next;
 	}
 }

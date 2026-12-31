@@ -5,19 +5,21 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlugIcon from '@lucide/svelte/icons/plug';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
-	import EmptyState from '$lib/components/app/EmptyState.svelte';
+	import PaperlessDialog from '$lib/components/app/settings/connections/PaperlessDialog.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { McpConnectionInfo } from '$lib/types.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
+	let paperlessOpen = $state(false);
 	/** The server whose sign-in or sign-out is running. */
 	let busyId = $state<string | null>(null);
 	/** Servers whose favicon didn't load; they keep the plug icon. */
@@ -96,68 +98,87 @@
 </SettingsHeader>
 
 <SettingsSection flush>
-	{#if data.connections.length === 0}
-		<EmptyState
-			icon={PlugIcon}
-			title="Nothing to connect yet"
-			description="Add an MCP server with OAuth sign-in, and it shows up here."
-		>
-			<Button size="sm" href={resolve('settings/mcp')}>Manage MCP servers</Button>
-		</EmptyState>
-	{:else}
-		<ul class="divide-y divide-border/60" aria-label="Connected apps">
-			{#each data.connections as server (server.id)}
-				<SettingsListItem title={server.name}>
-					{#snippet leading()}
-						{#if missingIcons.has(server.id)}
-							<PlugIcon class="size-4" />
-						{:else}
-							<img
-								src={`/api/mcp-servers/${server.id}/icon`}
-								alt=""
-								class="size-4 rounded-[4px] object-contain"
-								loading="lazy"
-								decoding="async"
-								onerror={() => missingIcons.add(server.id)}
-								{@attach checkIcon(server.id)}
-							/>
-						{/if}
-					{/snippet}
-					{#snippet badges()}
-						{#if server.connected}
-							<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
-						{:else}
-							<span class="sr-only">Not connected</span>
-						{/if}
-					{/snippet}
-					{#snippet meta()}{host(server.url)}{/snippet}
-					{#snippet trailing()}
-						{#if server.connected}
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={busyId !== null}
-								aria-label="Disconnect {server.name}"
-								onclick={() => disconnect(server)}
-							>
-								{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
-								Disconnect
-							</Button>
-						{:else}
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={busyId !== null}
-								aria-label="Connect {server.name}"
-								onclick={() => connect(server)}
-							>
-								{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
-								Connect
-							</Button>
-						{/if}
-					{/snippet}
-				</SettingsListItem>
-			{/each}
-		</ul>
-	{/if}
+	<ul class="divide-y divide-border/60" aria-label="Connected apps">
+		<SettingsListItem title="Paperless">
+			{#snippet leading()}<FileTextIcon class="size-4" />{/snippet}
+			{#snippet badges()}
+				{#if data.paperless}
+					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+				{:else}
+					<span class="sr-only">Not connected</span>
+				{/if}
+			{/snippet}
+			{#snippet meta()}{data.paperless
+					? host(data.paperless.baseUrl)
+					: 'Search and read your documents'}{/snippet}
+			{#snippet trailing()}
+				<Button
+					variant="outline"
+					size="sm"
+					aria-label="{data.paperless ? 'Manage' : 'Connect'} Paperless"
+					onclick={() => (paperlessOpen = true)}
+				>
+					{data.paperless ? 'Manage' : 'Connect'}
+				</Button>
+			{/snippet}
+		</SettingsListItem>
+		{#each data.connections as server (server.id)}
+			<SettingsListItem title={server.name}>
+				{#snippet leading()}
+					{#if missingIcons.has(server.id)}
+						<PlugIcon class="size-4" />
+					{:else}
+						<img
+							src={`/api/mcp-servers/${server.id}/icon`}
+							alt=""
+							class="size-4 rounded-[4px] object-contain"
+							loading="lazy"
+							decoding="async"
+							onerror={() => missingIcons.add(server.id)}
+							{@attach checkIcon(server.id)}
+						/>
+					{/if}
+				{/snippet}
+				{#snippet badges()}
+					{#if server.connected}
+						<Badge variant="secondary" class="text-success-foreground">Connected</Badge>
+					{:else}
+						<span class="sr-only">Not connected</span>
+					{/if}
+				{/snippet}
+				{#snippet meta()}{host(server.url)}{/snippet}
+				{#snippet trailing()}
+					{#if server.connected}
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={busyId !== null}
+							aria-label="Disconnect {server.name}"
+							onclick={() => disconnect(server)}
+						>
+							{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
+							Disconnect
+						</Button>
+					{:else}
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={busyId !== null}
+							aria-label="Connect {server.name}"
+							onclick={() => connect(server)}
+						>
+							{#if busyId === server.id}<Loader2Icon class="size-4 animate-spin" />{/if}
+							Connect
+						</Button>
+					{/if}
+				{/snippet}
+			</SettingsListItem>
+		{/each}
+	</ul>
 </SettingsSection>
+
+<PaperlessDialog
+	bind:open={paperlessOpen}
+	account={data.paperless}
+	privateData={data.privateData}
+/>

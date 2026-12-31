@@ -22,10 +22,13 @@
 	import { formatDateTime, formatTimeAgo } from '$lib/datetime.js';
 	import { skillSourceLabel } from '$lib/skill-labels.js';
 	import { guardUnsavedChanges, isSaveShortcut, missingHint } from '$lib/form-guards.js';
+	import { streamed } from '$lib/state/streamed.svelte.js';
 	import { untrack } from 'svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const availableTools = streamed(() => data.tools);
 
 	let title = $state('');
 	let description = $state('');
@@ -292,7 +295,7 @@
 							<Label for="tools">Expected tools</Label>
 							<ToolMultiSelect
 								id="tools"
-								tools={data.tools}
+								tools={availableTools.current}
 								bind:value={tools}
 								disabled={!data.canEdit}
 							/>

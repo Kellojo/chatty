@@ -29,6 +29,8 @@ const HIDDEN_BY_DEFAULT = new Set([
 	'coding',
 	'chat-search',
 	'memory',
+	// Someone's documents only go to another app when they pick them.
+	'paperless',
 	// The canvas tools act on a conversation's board; a key gets them only when picked (§6.4).
 	'board'
 ]);

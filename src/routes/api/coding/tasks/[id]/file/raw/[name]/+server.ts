@@ -1,7 +1,11 @@
 import { error } from '@sveltejs/kit';
 import { requireUser } from '$lib/server/auth/guards.js';
 import { getDb } from '$lib/server/db/index.js';
-import { contentDisposition, untrustedFileHeaders } from '$lib/server/http/untrustedFile.js';
+import {
+	contentDisposition,
+	untrustedFileHeaders,
+	untrustedFileType
+} from '$lib/server/http/untrustedFile.js';
 import { fileMediaType, splitFilePath } from '$lib/coding-file-links.js';
 import { openCodingFile } from '$lib/server/t3/files.js';
 import { codingRoute } from '$lib/server/t3/http.js';
@@ -27,7 +31,7 @@ export const GET: RequestHandler = async ({ locals, params, url, request }) => {
 	const inline = mediaType !== null && !url.searchParams.has('download');
 	const headers = new Headers({
 		...untrustedFileHeaders(type),
-		'content-type': type,
+		'content-type': untrustedFileType(type),
 		'content-disposition': contentDisposition(inline ? 'inline' : 'attachment', name),
 		// The agent may overwrite the file at any time.
 		'cache-control': 'private, no-cache'

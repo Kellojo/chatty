@@ -117,7 +117,7 @@ jobs:
           cache-from: type=gha,scope=presidio
           cache-to: type=gha,mode=max,scope=presidio
 
-  # The headless Chromium for the browser tools (docker/browser), as
+  # The Chromium for the browser tools (docker/browser), as
   # ghcr.io/<owner>/<repo>-browser. Its Playwright version is pinned to the app's
   # playwright-core, so the two are released together.
   browser:

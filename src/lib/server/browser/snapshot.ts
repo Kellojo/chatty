@@ -179,7 +179,7 @@ export function isBotCheck(page: string): boolean {
 
 /**
  * Added to the page when it's a bot check. Getting past one is the user's job:
- * the model shouldn't try, and waiting doesn't help a headless browser.
+ * the model shouldn't try, and waiting doesn't help.
  */
 export const BOT_CHECK_NOTE =
 	'[This page is a bot check (CAPTCHA or security verification). Do not try to solve or get ' +

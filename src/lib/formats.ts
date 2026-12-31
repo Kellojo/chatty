@@ -167,9 +167,20 @@ export function formatListTime(at: number, now = Date.now()): string {
 	});
 }
 
-/** File size: 512 B, 48 KB, 3.2 MB. */
+/** File size: 512 B, 48 KB, 3.2 MB, 1.5 GB. */
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+	return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** How long something has been running: `<1m`, `12m`, `5h 3m`, `12d 4h`. */
+export function formatUptime(ms: number): string {
+	const minutes = Math.floor(Math.max(0, ms) / 60_000);
+	if (minutes < 1) return '<1m';
+	if (minutes < 60) return `${minutes}m`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return `${hours}h ${minutes % 60}m`;
+	return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }

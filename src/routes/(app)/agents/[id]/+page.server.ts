@@ -10,13 +10,14 @@ import {
 	listEnabledModelMappings,
 	toPublic as mappingToPublic
 } from '$lib/server/db/repo/model-mappings.js';
-import { listModelsGrouped } from '$lib/server/llm/registry.js';
+import { modelCatalogInfo } from '$lib/server/llm/model-catalog.js';
+import { orStream } from '$lib/server/streaming.js';
 import { listToolInfo } from '$lib/server/tools/registry.js';
 import { getTimeFormat } from '$lib/server/db/repo/user-settings.js';
 import { config } from '$lib/server/config.js';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, isDataRequest }) => {
 	const user = requireUser(locals);
 	const db = getDb();
 	const agent = getAgent(db, params.id);
@@ -25,9 +26,11 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	}
 	return {
 		agent: toPublicWithOverrides(agent, listAgentOverrides(db, user.id)),
-		groups: listModelsGrouped(),
+		// The models themselves only on a full page load; see model-catalog.
+		modelCatalog: modelCatalogInfo(isDataRequest),
 		mappings: listEnabledModelMappings(db).map(mappingToPublic),
-		tools: await listToolInfo(user.id),
+		// Streamed when an MCP server takes its time to connect.
+		tools: (await orStream(listToolInfo(user.id))).value,
 		codingEnvironments: listCodingEnvironments(db, user.id)
 			.filter((row) => row.enabled === 1)
 			.map(environmentToPublic),

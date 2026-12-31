@@ -882,22 +882,31 @@
 	// One request per keystroke; only the latest may set the results, so a slow
 	// earlier response can't replace them (and Enter can't open a stale match).
 	let searchSeq = 0;
+	let searchRequest: AbortController | undefined;
 	/** The query the shown results answer; while a newer one is loading, keys wait. */
 	let resultsQuery = $state('');
 	async function search() {
 		const seq = ++searchSeq;
+		// Frees the connection (browsers allow only a few) for the newest search.
+		searchRequest?.abort();
+		searchRequest = new AbortController();
 		const q = query.trim();
 		if (!q) {
 			searchResults = null;
 			activeResultId = null;
 			return;
 		}
-		const res = await fetch(`/api/conversations/search?q=${encodeURIComponent(q)}`);
-		if (!res.ok) return;
-		const data = (await res.json()) as {
-			conversations: Conversation[];
-			matches?: Record<string, SearchMatch>;
-		};
+		let data: { conversations: Conversation[]; matches?: Record<string, SearchMatch> };
+		try {
+			const res = await fetch(`/api/conversations/search?q=${encodeURIComponent(q)}`, {
+				signal: searchRequest.signal
+			});
+			if (!res.ok) return;
+			data = await res.json();
+		} catch {
+			// Replaced by a newer search, or offline: keep what's shown.
+			return;
+		}
 		if (seq !== searchSeq) return;
 		searchResults = data.conversations;
 		searchMatchesById = data.matches ?? {};
@@ -908,6 +917,7 @@
 
 	function clearSearch() {
 		searchSeq++;
+		searchRequest?.abort();
 		query = '';
 		searchResults = null;
 		searchMatchesById = {};

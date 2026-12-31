@@ -52,6 +52,7 @@ const FETCH_FILES: Record<string, string> = {
 	'lib/server/websearch/service.ts': 'web_search (a tool) and admin setup',
 	'lib/server/maps/google.ts': 'search_places (a tool), map tiles and photos, no chat content',
 	'lib/server/maps/service.ts': 'search_places (a tool), map tiles, photos and admin setup',
+	'lib/server/paperless/client.ts': 'reads the user’s own Paperless (a tool), no chat content',
 	'lib/server/scrape/firecrawl.ts': 'page rendering for fetch (a tool); credits, no content',
 	'lib/server/scrape/service.ts': 'page rendering for fetch (a tool) and admin setup',
 	'lib/server/skills/gitImport.ts': 'started by the user, no chat content',

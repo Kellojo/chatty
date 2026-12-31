@@ -7,13 +7,13 @@
 	import OpenUIFence from './openui-fence.svelte';
 	import { OPENUI_FENCES } from '$lib/openui/library.js';
 	import { createCachedCodePlugin, streamdownHighlighter } from './code-highlight.js';
-	import { ALLOWED_IMAGE_PREFIXES, autoImageUrl } from './image-url.js';
+	import { ALLOWED_IMAGE_PREFIXES, autoImageUrl, disguisedRemoteUrl } from './image-url.js';
 
 	// Import Shiki themes
 	import githubLightDefault from '@shikijs/themes/github-light-default';
 	import githubDarkDefault from '@shikijs/themes/github-dark-default';
 	import { math } from '@streamdown-svelte/math';
-	import { mermaid } from '@streamdown-svelte/mermaid';
+	import { LOCKED_MERMAID_CONFIG, safeMermaid } from './mermaid-safe.js';
 
 	// The options below are the same for every message, so they're built once
 	// instead of for each rendered message.
@@ -40,7 +40,7 @@
 			mode.current === 'dark' ? DARK_THEMES : LIGHT_THEMES
 		),
 		math,
-		mermaid,
+		mermaid: safeMermaid,
 		// Generative UI: the chat's widgets are OpenUI components (see components/openui).
 		renderers: OPENUI_FENCES.map((language) => ({ language, component: OpenUIFence }))
 	};
@@ -128,8 +128,13 @@
 	// Both modes name the app font: mermaid measures labels with it, and without one the light
 	// diagram fell back to monospace.
 	const MERMAID_FONT = "'Inter Variable', ui-sans-serif, system-ui, sans-serif";
-	const LIGHT_MERMAID = { theme: 'neutral', themeVariables: { fontFamily: MERMAID_FONT } } as const;
+	const LIGHT_MERMAID = {
+		...LOCKED_MERMAID_CONFIG,
+		theme: 'neutral',
+		themeVariables: { fontFamily: MERMAID_FONT }
+	} as const;
 	const DARK_MERMAID = {
+		...LOCKED_MERMAID_CONFIG,
 		// 'base' is the only theme that honours themeVariables in full.
 		theme: 'base',
 		themeVariables: {
@@ -236,6 +241,13 @@
 	// A sources line written as text instead of in a fence becomes its card.
 	const markdown = $derived(fenceStrayLinks(conversationId ? escapeLocalPaths(content) : content));
 	function urlTransform(url: string, key: string): string {
+		// Streamdown takes these for paths on this site: it would load the image unasked, and
+		// open the link without the "Open external link?" dialog.
+		const disguised = disguisedRemoteUrl(url);
+		if (disguised) {
+			if (key === 'src') return '';
+			url = disguised;
+		}
 		if (baseDir && conversationId && (key === 'src' || key === 'href')) {
 			url = resolveRelativeFilePath(baseDir, url) ?? url;
 		}
@@ -293,6 +305,7 @@
 		{plugins}
 		{components}
 		allowedImagePrefixes={ALLOWED_IMAGE_PREFIXES}
+		renderHtml={false}
 		linkSafety={{ enabled: true, renderModal: linkSafetyModal }}
 		{theme}
 	/>

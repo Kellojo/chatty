@@ -11,6 +11,7 @@ import {
 } from '$lib/server/db/repo/model-mappings.js';
 import { listProviders, toPublic as providerToPublic } from '$lib/server/db/repo/providers.js';
 import { FALLBACK_VOICE, getDefaultVoice } from '$lib/server/speech/synthesizer.js';
+import { orStream } from '$lib/server/streaming.js';
 import { roleVoices } from '$lib/server/speech/voices.js';
 import { isPrivateDataEnabled } from '$lib/server/privacy/feature.js';
 import { findRoleModel, type ModelRole } from '$lib/server/db/repo/models.js';
@@ -47,8 +48,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		mappings,
 		roles: listRoleDefaults(db),
 		ttsVoice: getDefaultVoice(db),
-		/** The Text to speech model's voices; null shows a free-text field instead. */
-		ttsVoices: await roleVoices(db),
+		/** The Text to speech model's voices; null shows a free-text field instead. Streamed when its server is slow. */
+		ttsVoices: (await orStream(roleVoices(db))).value,
 		fallbackVoice: FALLBACK_VOICE,
 		/** Roles set to a model that may not process private data (warned about when private data is on). */
 		untrustedRoles: isPrivateDataEnabled(db)

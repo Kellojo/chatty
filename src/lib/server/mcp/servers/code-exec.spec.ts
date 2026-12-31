@@ -181,6 +181,13 @@ describe('code-exec server', () => {
 		expect((res as { isError?: boolean }).isError).toBe(true);
 	});
 
+	it('caps what one run writes in all', async () => {
+		const res = await callCodeExec({
+			code: "const s = 'x'.repeat(5 * 1024 * 1024); let n = 0; try { for (; n < 20; n++) writeFile('same.txt', s); } catch (e) { `${n} ${e.message}` }"
+		});
+		expect(resultText(res)).toContain('Result: 10 a run can write 50MB in all');
+	});
+
 	it('handles undefined return value gracefully', async () => {
 		const res = await callCodeExec({ code: 'var x = 1;' });
 		const text = resultText(res);

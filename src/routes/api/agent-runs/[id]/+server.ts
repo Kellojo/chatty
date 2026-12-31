@@ -7,6 +7,7 @@ import {
 	listMessagesFrom,
 	toPublic as messageToPublic
 } from '$lib/server/db/repo/messages.js';
+import { isAgentRunPrivate } from '$lib/server/privacy/policy.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -22,7 +23,11 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
 	if (!run || (run.user_id !== user.id && (user as { role?: string }).role !== 'admin')) {
 		error(404, { message: 'Agent run not found' });
 	}
-	if (!run.conversation_id) return json({ run: toPublic(run), messages: [], from: null });
+	// An admin sees that another user's private run happened, never what it read or said.
+	const hidden = run.user_id !== user.id && isAgentRunPrivate(db, run.id);
+	if (!run.conversation_id || hidden) {
+		return json({ run: toPublic(run), messages: [], from: null });
+	}
 
 	const from = url.searchParams.get('from');
 	const tail = from ? listMessagesFrom(db, run.conversation_id, from) : undefined;

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { saveDownloads } from '../../browser/downloads.js';
 import {
 	activeTab,
 	BrowserUnavailableError,
@@ -52,6 +53,8 @@ const SCREENSHOT_MAX_HEIGHT = 8000;
 const MODEL_IMAGE_WIDTH = 1024;
 const MODEL_IMAGE_MAX_HEIGHT = 1600;
 const WAIT_MAX_SECONDS = 10;
+/** How long a call waits for a file that is still downloading. */
+const DOWNLOAD_WAIT_MS = 10_000;
 
 type Tab = Awaited<ReturnType<typeof activeTab>>;
 
@@ -105,6 +108,16 @@ async function pageResult(
 	};
 }
 
+/**
+ * Puts a note in front of a result's text. On its first line, which stays in the
+ * history when the page itself is dropped from it (see pruneBrowserSnapshots).
+ */
+function withNote(result: CallToolResult, note: string): CallToolResult {
+	const [first, ...rest] = result.content;
+	if (!note || first?.type !== 'text') return result;
+	return { ...result, content: [{ ...first, text: `${note} ${first.text}` }, ...rest] };
+}
+
 export function createBrowserServer(ctx: CallerContext): McpServer {
 	const server = new McpServer({ name: 'browser', version: '1.0.0' });
 
@@ -117,7 +130,13 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 		const key = ctx.conversationId;
 		if (signal.aborted) return err('cancelled');
 		try {
-			const work = withSession(key, ctx.userId, fn);
+			const work = withSession(key, ctx.userId, async (session) => {
+				const result = await fn(session);
+				return withNote(
+					result,
+					await saveDownloads(session.downloads, ctx.workspaceDir, DOWNLOAD_WAIT_MS)
+				);
+			});
 			return await abortable(work, signal);
 		} catch (e) {
 			if (e instanceof BrowserUnavailableError) return err(e.message);
@@ -141,7 +160,8 @@ export function createBrowserServer(ctx: CallerContext): McpServer {
 				'fetch instead when you only need to read a page. The user can watch the browser live ' +
 				'and take control of it: logins, 2FA and bot checks (CAPTCHA, Cloudflare) are theirs to ' +
 				'do. Ask them to press "Take control" in the browser preview, finish there and hand ' +
-				'control back; never ask for passwords in the chat.',
+				'control back; never ask for passwords in the chat. Files the page downloads, and PDFs ' +
+				"it opens, are saved to downloads/ in the chat's workspace.",
 			inputSchema: { url: z.string().min(1).max(4096).describe('http(s) URL') }
 		},
 		async ({ url }, extra) => {

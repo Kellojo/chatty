@@ -33,6 +33,19 @@ export const IMAGE_PROXY_PATH = '/api/image';
 /** Longest image URL the proxy records or serves. */
 export const MAX_IMAGE_URL_LENGTH = 2048;
 
+const SAME_SITE = 'https://same-site.invalid';
+
+/**
+ * Where a URL that looks like a path really leads, when that is another site: browsers read
+ * `/\evil.example` and `/<tab>/evil.example` as `//evil.example`. Null for anything else
+ * (real paths, and absolute URLs, which say where they go).
+ */
+export function disguisedRemoteUrl(url: string): string | null {
+	if (URL.canParse(url) || !URL.canParse(url, SAME_SITE)) return null;
+	const resolved = new URL(url, SAME_SITE);
+	return resolved.origin === SAME_SITE ? null : resolved.href;
+}
+
 /** `v` if it is an inline data:image URI, else null. */
 export function inlineImageUrl(v: unknown): string | null {
 	if (typeof v !== 'string') return null;

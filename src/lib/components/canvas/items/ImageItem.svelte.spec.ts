@@ -26,12 +26,23 @@ const sources = () => [...document.querySelectorAll('img')].map((i) => i.getAttr
 afterEach(() => vi.restoreAllMocks());
 
 describe('ImageItem', () => {
-	it('names the blocked host and loads one image directly on request', async () => {
+	it('names the blocked host and loads one image through the proxy on request', async () => {
+		const post = vi.spyOn(window, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+		const seen = new Set<string | null>();
+		const observer = new MutationObserver(() => sources().forEach((s) => seen.add(s)));
 		const screen = render(Harness, { items: [image('A1')], hosts: new TrustedImageHosts([]) });
 		await expect.element(screen.getByText('Blocked: cdn.invalid')).toBeInTheDocument();
+		observer.observe(document.body, { childList: true, subtree: true });
 		await screen.getByRole('button', { name: 'Load A1 from cdn.invalid' }).click();
-		// The direct load fails too (.invalid never resolves).
+		// The test server has no proxy, so the load fails.
 		await expect.element(screen.getByText('Image unavailable')).toBeInTheDocument();
+		observer.disconnect();
+		expect(post.mock.calls.map(([url, init]) => [url, init?.body])).toEqual([
+			['/api/image', JSON.stringify({ url: 'https://cdn.invalid/A1.png' })]
+		]);
+		expect([...seen]).toEqual([
+			`/api/image?url=${encodeURIComponent('https://cdn.invalid/A1.png')}`
+		]);
 	});
 
 	it('retries every image of a host through the proxy once trust is saved, not before', async () => {
