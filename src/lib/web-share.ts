@@ -1,12 +1,23 @@
 /**
- * Sends text to the OS share sheet via the Web Share API (the reverse of the share target in
- * `share-target.ts`). Call `canShare()` after mount so SSR and hydration markup agree.
+ * Sends Markdown to the OS share sheet via the Web Share API (the reverse of the share target in
+ * `share-target.ts`). The sheet takes only plain text and doesn't say which app was picked, so it
+ * goes out as text that suits messengers (`share/share-text.ts`).
+ * Call `canShare()` after mount so SSR and hydration markup agree.
  */
 import { toast } from 'svelte-sonner';
 
 /** Above this, some share targets choke on the text, so it goes out as a `.md` file instead. */
 export const MAX_SHARE_TEXT = 100_000;
 
+/** The converter brings a Markdown parser along, so it loads when first needed. */
+const loadConverter = () => import('./share/share-text.js');
+
+/** Loads the converter ahead of a click: Safari only allows copying right after one. */
+export function preloadShareText(): void {
+	void loadConverter().catch(() => undefined);
+}
+
+/** `text` is Markdown. */
 export type ShareTextInput = { title?: string; text: string };
 
 /** Whether this browser can open the share sheet. */
@@ -51,9 +62,24 @@ export async function shareText(input: ShareTextInput): Promise<void> {
 		}
 	});
 	try {
+		if (payload.text) {
+			const { markdownToShareText } = await loadConverter();
+			payload.text = markdownToShareText(payload.text) || payload.text;
+		}
 		await navigator.share(payload);
 	} catch (error) {
 		if (error instanceof DOMException && error.name === 'AbortError') return;
 		toast.error('Failed to share');
+	}
+}
+
+/** Copies Markdown as the text the share sheet would get, for pasting into a messenger. */
+export async function copyShareText(markdown: string): Promise<void> {
+	try {
+		const { markdownToShareText } = await loadConverter();
+		await navigator.clipboard.writeText(markdownToShareText(markdown));
+		toast.success('Copied to clipboard');
+	} catch {
+		toast.error('Failed to copy');
 	}
 }
