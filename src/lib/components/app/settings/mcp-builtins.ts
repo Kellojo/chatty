@@ -7,7 +7,6 @@ import CalculatorIcon from '@lucide/svelte/icons/calculator';
 import ClockIcon from '@lucide/svelte/icons/clock';
 import CloudSunIcon from '@lucide/svelte/icons/cloud-sun';
 import CodeXmlIcon from '@lucide/svelte/icons/code-xml';
-import FileTextIcon from '@lucide/svelte/icons/file-text';
 import FolderIcon from '@lucide/svelte/icons/folder';
 import GlobeIcon from '@lucide/svelte/icons/globe';
 import ImageIcon from '@lucide/svelte/icons/image';
@@ -15,6 +14,7 @@ import SearchIcon from '@lucide/svelte/icons/search';
 import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
 import SparklesIcon from '@lucide/svelte/icons/sparkles';
 import TerminalIcon from '@lucide/svelte/icons/terminal';
+import PaperlessIcon from '$lib/components/app/PaperlessIcon.svelte';
 
 /** One-line purpose for each bundled MCP server, shown under its name. */
 export const BUILTIN_PURPOSE: Record<string, string> = {
@@ -53,5 +53,5 @@ export const BUILTIN_ICON: Record<string, Component<{ class?: string }>> = {
 	speech: AudioLinesIcon,
 	math: CalculatorIcon,
 	weather: CloudSunIcon,
-	paperless: FileTextIcon
+	paperless: PaperlessIcon
 };

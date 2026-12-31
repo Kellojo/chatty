@@ -24,6 +24,7 @@ export type ToolKind =
 	| 'time'
 	| 'settings'
 	| 'weather'
+	| 'paperless'
 	| 'browser'
 	| 'wait'
 	| 'chat'
@@ -177,15 +178,15 @@ export const TOOL_META: Record<string, ToolMeta> = {
 	paperless_search: {
 		label: 'Search Paperless',
 		server: 'paperless',
-		kind: 'search',
+		kind: 'paperless',
 		detail: 'query'
 	},
-	paperless_read: { label: 'Read document', server: 'paperless', kind: 'read', detail: 'id' },
-	paperless_file: { label: 'Get document', server: 'paperless', kind: 'read', detail: 'id' },
+	paperless_read: { label: 'Read document', server: 'paperless', kind: 'paperless', detail: 'id' },
+	paperless_file: { label: 'Get document', server: 'paperless', kind: 'paperless', detail: 'id' },
 	paperless_labels: {
 		label: 'List Paperless labels',
 		server: 'paperless',
-		kind: 'read',
+		kind: 'paperless',
 		detail: 'kind'
 	},
 	browser_open: { label: 'Open page', server: 'browser', kind: 'browser', detail: 'url' },

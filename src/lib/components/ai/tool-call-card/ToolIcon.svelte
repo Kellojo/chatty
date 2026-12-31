@@ -25,6 +25,7 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
+	import PaperlessIcon from '$lib/components/app/PaperlessIcon.svelte';
 
 	let { kind, class: className }: { kind: ToolKind; class?: string } = $props();
 
@@ -45,6 +46,7 @@
 		time: ClockIcon,
 		settings: SettingsIcon,
 		weather: CloudSunIcon,
+		paperless: PaperlessIcon,
 		browser: AppWindowIcon,
 		wait: HourglassIcon,
 		chat: MessagesSquareIcon,

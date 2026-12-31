@@ -5,13 +5,13 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import Loader2Icon from '@lucide/svelte/icons/loader-2';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import PlugIcon from '@lucide/svelte/icons/plug';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import SettingsHeader from '$lib/components/app/settings/SettingsHeader.svelte';
 	import SettingsSection from '$lib/components/app/settings/SettingsSection.svelte';
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
+	import PaperlessIcon from '$lib/components/app/PaperlessIcon.svelte';
 	import PaperlessDialog from '$lib/components/app/settings/connections/PaperlessDialog.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { McpConnectionInfo } from '$lib/types.js';
@@ -100,7 +100,7 @@
 <SettingsSection flush>
 	<ul class="divide-y divide-border/60" aria-label="Connected apps">
 		<SettingsListItem title="Paperless">
-			{#snippet leading()}<FileTextIcon class="size-4" />{/snippet}
+			{#snippet leading()}<PaperlessIcon class="size-4" />{/snippet}
 			{#snippet badges()}
 				{#if data.paperless}
 					<Badge variant="secondary" class="text-success-foreground">Connected</Badge>

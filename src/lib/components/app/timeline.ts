@@ -105,6 +105,7 @@ const PHRASES: Partial<Record<ToolKind, [string, string]>> = {
 	read: ['read a file', 'read {n} files'],
 	search: ['searched once', 'searched {n} times'],
 	web: ['fetched a page', 'fetched {n} pages'],
+	paperless: ['used Paperless', 'used Paperless {n} times'],
 	browser: ['used the browser', 'used the browser {n} times'],
 	subagent: ['ran a subagent', 'ran {n} subagents'],
 	memory: ['used memory', 'used memory {n} times'],
@@ -119,6 +120,7 @@ const ORDER = [
 	'read',
 	'search',
 	'web',
+	'paperless',
 	'browser',
 	'memory',
 	'math'
