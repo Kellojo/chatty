@@ -4,9 +4,15 @@ import {
 	type CodingEnvironment,
 	type CodingModelChoice
 } from '$lib/coding-environments.js';
-import { CodingTaskState, encodeCodingModel, type CodingOptions } from './coding-task.svelte.js';
+import {
+	CodingTaskState,
+	encodeCodingModel,
+	LOCAL_CHECKOUT,
+	type CodingOptions
+} from './coding-task.svelte.js';
 
 const STORAGE_KEY = 'chatty.codingTask.last';
+const CHECKOUTS_KEY = 'chatty.codingTask.checkouts';
 
 const env = (id: string) => ({ id, name: id }) as CodingEnvironment;
 
@@ -61,6 +67,7 @@ const OPTIONS: Record<string, CodingOptions> = {
 
 beforeEach(() => {
 	localStorage.removeItem(STORAGE_KEY);
+	localStorage.removeItem(CHECKOUTS_KEY);
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (url: string) => {
@@ -75,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.unstubAllGlobals();
 	localStorage.removeItem(STORAGE_KEY);
+	localStorage.removeItem(CHECKOUTS_KEY);
 });
 
 const opusHigh: CodingModelChoice = {
@@ -163,5 +171,78 @@ describe('CodingTaskState default model', () => {
 		expect(onModelChange).toHaveBeenCalledExactlyOnceWith({ ...opusHigh, effort: null });
 		expect(task.projectId).toBe('p2');
 		expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toHaveProperty('modelChoice');
+	});
+});
+
+describe('CodingTaskState checkout', () => {
+	let branches: string[];
+
+	beforeEach(() => {
+		branches = ['main', 'dev'];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) =>
+				Response.json(
+					url.includes('/branches')
+						? {
+								isRepo: true,
+								branches: branches.map((name) => ({
+									name,
+									isDefault: name === 'main',
+									current: false
+								}))
+							}
+						: OPTIONS.a
+				)
+			)
+		);
+	});
+
+	it('remembers the pick of each project on each environment', async () => {
+		const task = new CodingTaskState([env('a'), env('b')]);
+		await task.selectEnvironment('a', { projectId: 'p1' });
+		task.setBranch(LOCAL_CHECKOUT);
+		await task.selectProject('p2');
+		expect(task.branchValue).toBe('main');
+		task.setBranch('dev');
+		await task.selectEnvironment('b', { projectId: 'p1' });
+		expect(task.branchValue).toBe('main');
+
+		// Also after a reload.
+		for (const state of [task, new CodingTaskState([env('a'), env('b')])]) {
+			await state.selectEnvironment('a', { projectId: 'p1' });
+			expect(state.branchValue).toBe(LOCAL_CHECKOUT);
+			await state.selectProject('p2');
+			expect(state.branchValue).toBe('dev');
+		}
+	});
+
+	it('uses the default branch once the picked one is gone', async () => {
+		const task = new CodingTaskState([env('a')]);
+		await task.selectEnvironment('a', { projectId: 'p1' });
+		task.setBranch('dev');
+		branches = ['main'];
+		const reloaded = new CodingTaskState([env('a')]);
+		await reloaded.selectEnvironment('a', { projectId: 'p1' });
+		expect(reloaded.branchValue).toBe('main');
+	});
+
+	it('keeps picks for a saved target out of the remembered ones', async () => {
+		const task = new CodingTaskState([env('a')], {
+			initial: {
+				environmentId: 'a',
+				projectId: 'p1',
+				projectTitle: 'p1',
+				providerInstanceId: 'claudeAgent',
+				model: 'opus',
+				autonomy: 'auto',
+				workspaceMode: 'worktree',
+				baseBranch: 'dev'
+			}
+		});
+		await task.selectEnvironment('a', { projectId: 'p1' });
+		expect(task.branchValue).toBe('dev');
+		task.setBranch(LOCAL_CHECKOUT);
+		expect(localStorage.getItem(CHECKOUTS_KEY)).toBeNull();
 	});
 });

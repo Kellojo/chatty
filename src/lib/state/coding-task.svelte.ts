@@ -63,6 +63,7 @@ interface Stored {
 }
 
 const STORAGE_KEY = 'chatty.codingTask.last';
+const CHECKOUTS_KEY = 'chatty.codingTask.checkouts';
 // `:` can't appear in git ref names, so this never collides with a branch.
 export const LOCAL_CHECKOUT = ':local';
 
@@ -122,6 +123,28 @@ function writeStored(next: Stored) {
 	}
 }
 
+/** The checkout picked for each project (see `projectKey`): a branch name or LOCAL_CHECKOUT. */
+type Checkouts = Record<string, string>;
+
+function readCheckouts(): Checkouts {
+	try {
+		const raw = localStorage.getItem(CHECKOUTS_KEY);
+		const parsed: unknown = raw ? JSON.parse(raw) : null;
+		return parsed && typeof parsed === 'object' ? (parsed as Checkouts) : {};
+	} catch {
+		return {};
+	}
+}
+
+/** Adds to what is saved now, so picks made in another tab are kept. */
+function saveCheckout(key: string, value: string) {
+	try {
+		localStorage.setItem(CHECKOUTS_KEY, JSON.stringify({ ...readCheckouts(), [key]: value }));
+	} catch {
+		// storage unavailable (private mode, quota) — the pick just isn't remembered
+	}
+}
+
 /** Per environment: its options and the branches of the projects picked there. */
 type SavedOptions = Record<
 	string,
@@ -151,7 +174,7 @@ function updateSavedOptions(
 	}
 }
 
-const branchesKey = (environmentId: string, projectId: string) => `${environmentId}\n${projectId}`;
+const projectKey = (environmentId: string, projectId: string) => `${environmentId}\n${projectId}`;
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
 	const data = (await res.json().catch(() => null)) as { message?: string } | null;
@@ -188,6 +211,8 @@ export class CodingTaskState {
 	branchesError = $state<string | null>(null);
 
 	private readonly stored: Stored;
+	/** Explicit checkout picks, so each project starts with its own. */
+	private readonly checkouts: Checkouts;
 	/** False when editing a saved target (e.g. a coding agent): selections stay out of localStorage. */
 	private readonly remember: boolean;
 	/** Falls back to the options last loaded when the environment is unreachable. */
@@ -236,6 +261,7 @@ export class CodingTaskState {
 						initial.workspaceMode === 'local' ? LOCAL_CHECKOUT : (initial.baseBranch ?? undefined)
 				}
 			: readStored();
+		this.checkouts = initial ? {} : readCheckouts();
 		if (isAutonomy(this.stored.autonomyChoice)) {
 			this.autonomy = this.stored.autonomyChoice;
 			this.autonomyChosen = true;
@@ -400,6 +426,9 @@ export class CodingTaskState {
 
 	setBranch(value: string): void {
 		this.branchValue = value;
+		const key = projectKey(this.environmentId, this.projectId);
+		this.checkouts[key] = value;
+		if (this.remember) saveCheckout(key, value);
 		this.persist();
 	}
 
@@ -468,7 +497,7 @@ export class CodingTaskState {
 				? { isRepo: false, branches: [] }
 				: this.offline
 					? readSavedOptions()[envId]?.branches[id]
-					: this.branchesCache.get(branchesKey(envId, id));
+					: this.branchesCache.get(projectKey(envId, id));
 		// Offline without saved branches: the project's default branch stands in.
 		if (!result && this.offline) {
 			this.applyDefaults();
@@ -508,7 +537,7 @@ export class CodingTaskState {
 		const envId = this.environmentId;
 		const id = this.projectId;
 		if (!envId || !id || id === NO_PROJECT_ID || this.branchesLoading || this.offline) return;
-		this.branchesCache.delete(branchesKey(envId, id));
+		this.branchesCache.delete(projectKey(envId, id));
 		if (this.branchesError || !this.branches) return this.selectProject(id);
 		const seq = ++this.branchesRefreshSeq;
 		let result: BranchesResult;
@@ -534,7 +563,7 @@ export class CodingTaskState {
 		const res = await fetch(`/api/coding/branches?${query}`);
 		if (!res.ok) throw new Error(await errorMessage(res, 'Could not load branches'));
 		const result = (await res.json()) as BranchesResult;
-		this.branchesCache.set(branchesKey(envId, projectId), result);
+		this.branchesCache.set(projectKey(envId, projectId), result);
 		const options = this.optionsCache.get(envId);
 		if (this.offlineDrafts && options) {
 			updateSavedOptions(envId, (entry) => ({
@@ -554,9 +583,12 @@ export class CodingTaskState {
 		if (!this.isRepo) return LOCAL_CHECKOUT;
 		const list = this.branchList;
 		const stored = this.stored;
-		if (stored.environmentId === this.environmentId && stored.projectId === forProject) {
-			if (stored.branch === LOCAL_CHECKOUT) return LOCAL_CHECKOUT;
-			if (stored.branch && list.some((b) => b.name === stored.branch)) return stored.branch;
+		const isLast = stored.environmentId === this.environmentId && stored.projectId === forProject;
+		const wanted =
+			this.checkouts[projectKey(this.environmentId, forProject)] ??
+			(isLast ? stored.branch : undefined);
+		if (wanted && (wanted === LOCAL_CHECKOUT || list.some((b) => b.name === wanted))) {
+			return wanted;
 		}
 		// Follow the environment's preference for new threads when it has one.
 		const workspaceMode =
