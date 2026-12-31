@@ -23,7 +23,7 @@ export function createStreamReplayResponse(conversationId: string): Response | n
 				controller.close();
 				return;
 			}
-			const { unsubscribe } = subscribeChunks(conversationId, (chunk) => {
+			const { unsubscribe, ended } = subscribeChunks(conversationId, (chunk) => {
 				try {
 					controller.enqueue(chunk);
 				} catch {
@@ -31,7 +31,7 @@ export function createStreamReplayResponse(conversationId: string): Response | n
 				}
 			});
 			const poll = setInterval(() => {
-				if (getStreamState(conversationId)?.done !== false) {
+				if (ended()) {
 					stopFollowing?.();
 					try {
 						controller.close();

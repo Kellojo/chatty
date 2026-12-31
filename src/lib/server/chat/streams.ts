@@ -92,14 +92,19 @@ export function appendChunk(
 	}
 }
 
+/**
+ * Follows the conversation's current stream. `ended` is about that stream only:
+ * the next reply (e.g. to a queued message) can register right after it.
+ */
 export function subscribeChunks(
 	conversationId: string,
 	listener: (chunk: UIMessageChunk) => void
-): { unsubscribe: () => void } {
+): { unsubscribe: () => void; ended: () => boolean } {
 	const stream = streams.get(conversationId);
-	if (!stream) return { unsubscribe: () => undefined };
+	if (!stream) return { unsubscribe: () => undefined, ended: () => true };
 	stream.listeners.add(listener);
 	return {
+		ended: () => stream.done || stream.overflowed || streams.get(conversationId) !== stream,
 		unsubscribe: () => {
 			stream.listeners.delete(listener);
 		}

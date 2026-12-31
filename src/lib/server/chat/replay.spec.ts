@@ -8,8 +8,9 @@ vi.mock('./streams.js', async () => {
 	return {
 		...actual,
 		subscribeChunks: (id: string, listener: (chunk: UIMessageChunk) => void) => {
-			const { unsubscribe } = actual.subscribeChunks(id, listener);
+			const { unsubscribe, ended } = actual.subscribeChunks(id, listener);
 			return {
+				ended,
 				unsubscribe: () => {
 					unsubscribed.count++;
 					unsubscribe();
@@ -61,6 +62,22 @@ describe('createStreamReplayResponse', () => {
 		markDone('c2');
 		const body = await res.text();
 		expect(body).toContain('"finish"');
+		expect(unsubscribed.count).toBe(1);
+	});
+
+	it('closes when the next reply starts right after this one', async () => {
+		const first = startStream('c3');
+		const res = createStreamReplayResponse('c3')!;
+		appendChunk('c3', { type: 'finish' }, first);
+		markDone('c3', first);
+		releaseStream('c3', first);
+		// A queued message goes out before the replay noticed the end.
+		const second = startStream('c3');
+		appendChunk('c3', { type: 'text-start', id: 'next' }, second);
+
+		const body = await res.text();
+		expect(body).toContain('"finish"');
+		expect(body).not.toContain('"next"');
 		expect(unsubscribed.count).toBe(1);
 	});
 });
