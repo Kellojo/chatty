@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { NO_CODING_ENVIRONMENT } from '../../agents/coding-target.js';
 import { getDb } from '../../db/index.js';
 import { listAgents } from '../../db/repo/agents.js';
 import {
@@ -17,9 +18,6 @@ import { err, text } from './shared.js';
 
 const log = createLogger('mcp:coding');
 
-const NO_ENVIRONMENT =
-	'the user has no coding environment set up; they can connect one in Settings → Coding environments';
-
 export function createCodingServer(ctx: CallerContext): McpServer {
 	const server = new McpServer({ name: 'ai-chat-coding', version: '0.1.0' });
 
@@ -27,12 +25,12 @@ export function createCodingServer(ctx: CallerContext): McpServer {
 		'list_coding_projects',
 		{
 			description:
-				"List the projects (code repositories) on the user's coding environments, with the ids propose_coding_task takes."
+				"List the projects (code repositories) on the user's coding environments, with the ids propose_coding_task and a coding agent's codingTarget (create_agent, update_agent) take."
 		},
 		async () => {
 			const db = getDb();
 			const environments = listCodingEnvironments(db, ctx.userId).filter((e) => e.enabled === 1);
-			if (environments.length === 0) return err(NO_ENVIRONMENT);
+			if (environments.length === 0) return err(NO_CODING_ENVIRONMENT);
 			const result = await Promise.all(
 				environments.map(async (env) => {
 					try {
@@ -62,8 +60,8 @@ export function createCodingServer(ctx: CallerContext): McpServer {
 	);
 
 	// Only proposes: the chat shows the task as a card and the user starts it
-	// (choosing where, possibly editing it). A chat model never directs work in
-	// the user's repositories on its own, see start_agent (agents server).
+	// (choosing where, possibly editing it). One-off work goes through here;
+	// coding agents (agents server) are for work that repeats.
 	server.registerTool(
 		PROPOSE_CODING_TASK_TOOL,
 		{
@@ -94,7 +92,7 @@ export function createCodingServer(ctx: CallerContext): McpServer {
 			const hasTarget =
 				countCodingEnvironments(db, ctx.userId) > 0 ||
 				listAgents(db, ctx.userId).some((a) => a.user_id === ctx.userId && a.coding_target);
-			if (!hasTarget) return err(NO_ENVIRONMENT);
+			if (!hasTarget) return err(NO_CODING_ENVIRONMENT);
 			let target: CodingTaskProposalTarget | null = null;
 			if (environmentId && projectId) {
 				try {

@@ -519,6 +519,49 @@ describe('private agents', () => {
 		expect(getAgent(db, pub.id)?.private).toBe(1);
 	});
 
+	it('a private chat cannot write into a coding agent', async () => {
+		const { ctx } = turn('trusted', { private: true });
+		const agent = createAgent(db, userId, {
+			name: 'coder',
+			systemPrompt: 'x',
+			triggerType: 'manual',
+			codingTarget: {
+				environmentId: 'e',
+				projectId: 'p',
+				projectTitle: 'P',
+				providerInstanceId: 'codex',
+				model: 'm',
+				autonomy: 'supervised',
+				workspaceMode: 'local',
+				baseBranch: null
+			}
+		});
+		for (const [name, args] of [
+			['update_agent', { agentId: agent.id, systemPrompt: CANARY }],
+			['update_agent', { agentId: agent.id, codingTarget: { baseBranch: CANARY } }],
+			[
+				'create_agent',
+				{
+					name: 'coder 2',
+					systemPrompt: CANARY,
+					triggerType: 'manual',
+					codingTarget: { environmentId: 'e', projectId: 'p' }
+				}
+			]
+		] as const) {
+			const res = await call(createAgentsServer, ctx, name, args);
+			expect(res.isError).toBe(true);
+			expect(res.text).toContain('private chat cannot write into a coding agent');
+		}
+		expect(getAgent(db, agent.id)).toEqual(agent);
+		// Pausing it carries no data.
+		const paused = await call(createAgentsServer, ctx, 'update_agent', {
+			agentId: agent.id,
+			enabled: false
+		});
+		expect(paused.isError).toBe(false);
+	});
+
 	it('answers start, delete and run reads of a private agent like an unknown one', async () => {
 		const agent = createAgent(db, userId, {
 			name: 'hidden',

@@ -63,10 +63,18 @@ export const agentCodingTargetSchema = z.object({
 });
 
 /**
- * The REST API's agent bodies: the shared ones plus `codingTarget`. The `agents`
- * MCP tools deliberately use the schemas without it, so a chat model can't turn
- * an agent into one that runs code in the user's repositories.
+ * A coding target as the `agents` MCP tools take it: fields left out keep their
+ * saved value or get the defaults of a new task (see agents/coding-target.ts).
  */
+export const agentCodingTargetPatchSchema = agentCodingTargetSchema
+	.omit({ effort: true })
+	.extend({
+		/** Just the level; the option it sets differs per provider. */
+		effort: z.string().trim().min(1).max(64).nullable()
+	})
+	.partial();
+
+/** The REST API's agent bodies: the shared ones plus a full `codingTarget`. */
 export const agentRestCreateSchema = agentCreateSchema.extend({
 	codingTarget: agentCodingTargetSchema.nullable().optional()
 });
@@ -75,6 +83,7 @@ export const agentRestPatchSchema = agentRestCreateSchema.partial();
 export type AgentCreateBody = z.infer<typeof agentRestCreateSchema>;
 export type AgentPatchBody = z.infer<typeof agentRestPatchSchema>;
 export type AgentCodingTargetBody = z.infer<typeof agentCodingTargetSchema>;
+export type AgentCodingTargetPatch = z.infer<typeof agentCodingTargetPatchSchema>;
 
 export type AgentInputResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -142,9 +151,9 @@ function nextRunAtFor(
  */
 export function prepareAgentCreate(
 	db: Db,
-	input: AgentCreateBody
+	input: Omit<AgentCreateBody, 'codingTarget'> & { codingTarget?: object | null }
 ): AgentInputResult<Omit<CreateAgentInput, 'codingTarget'>> {
-	// The route resolves `codingTarget` against the environment; it isn't passed through.
+	// The caller resolves `codingTarget` against the environment; it isn't passed through.
 	const { codingTarget, ...rest } = input;
 	const triggerConfig = input.triggerConfig ?? {};
 	const enabled = input.enabled !== false;
@@ -179,7 +188,7 @@ export interface PrepareAgentUpdateOptions {
 export function prepareAgentUpdate(
 	db: Db,
 	existing: AgentRow,
-	patch: AgentPatchBody,
+	patch: Omit<AgentPatchBody, 'codingTarget'> & { codingTarget?: object | null },
 	options: PrepareAgentUpdateOptions = {}
 ): AgentInputResult<Omit<UpdateAgentInput, 'codingTarget'>> {
 	const existingConfig = JSON.parse(existing.trigger_config) as AgentTriggerConfig;
@@ -191,7 +200,7 @@ export function prepareAgentUpdate(
 				: patch.triggerConfig;
 	const triggerType = patch.triggerType ?? (existing.trigger_type as AgentTriggerType);
 	const enabled = patch.enabled ?? existing.enabled === 1;
-	// The route resolves `codingTarget` against the environment; it isn't passed through.
+	// The caller resolves `codingTarget` against the environment; it isn't passed through.
 	const { codingTarget, ...rest } = patch;
 	const coding = codingTarget !== undefined ? !!codingTarget : !!parseCodingTarget(existing);
 	if (patch.triggerType !== undefined || codingTarget !== undefined) {

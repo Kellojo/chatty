@@ -6,6 +6,8 @@ process.env.APP_SECRET = 'test-secret-test-secret';
 
 const startAgentRun = vi.fn();
 vi.doMock('../../agents/runner.js', () => ({ startAgentRun }));
+const completeAgentCodingTarget = vi.fn();
+vi.doMock('../../agents/coding-target.js', () => ({ completeAgentCodingTarget }));
 
 const { createAgentsServer } = await import('./agents.js');
 const { getDb } = await import('../../db/index.js');
@@ -236,6 +238,109 @@ describe('create_agent', () => {
 	});
 });
 
+describe('coding agents', () => {
+	const target = {
+		environmentId: 'e',
+		projectId: 'p',
+		projectTitle: 'P',
+		providerInstanceId: 'codex',
+		model: 'm',
+		autonomy: 'supervised',
+		workspaceMode: 'local',
+		baseBranch: null
+	} as const;
+	const ids = { environmentId: 'e', projectId: 'p' };
+	const input = { name: 'coder', systemPrompt: 'update deps', triggerType: 'manual' } as const;
+	const seed = () => createAgent(getDb(), 'u1', { ...input, codingTarget: target }).id;
+	const savedTarget = (id: string) => {
+		const row = getDb().prepare('SELECT coding_target FROM agents WHERE id = ?').get(id) as {
+			coding_target: string | null;
+		};
+		return row.coding_target ? JSON.parse(row.coding_target) : null;
+	};
+
+	beforeEach(() => {
+		completeAgentCodingTarget.mockReset().mockResolvedValue(target);
+	});
+
+	it('creates, reads and lists one', async () => {
+		const res = await callTool('create_agent', { ...input, codingTarget: ids });
+		expect(isErr(res)).toBe(false);
+		const { id, codingTarget } = JSON.parse(resultText(res));
+		expect(codingTarget).toEqual(target);
+		expect(completeAgentCodingTarget).toHaveBeenCalledWith('u1', ids, null, expect.anything());
+		const got = JSON.parse(resultText(await callTool('get_agent', { agentId: id })));
+		expect(got.codingTarget).toEqual(target);
+		const listed = JSON.parse(resultText(await callTool('list_agents', {})));
+		expect(listed.find((a: { id: string }) => a.id === id)).toMatchObject({
+			coding: true,
+			codingProject: 'P'
+		});
+	});
+
+	it('creates nothing when the target is wrong', async () => {
+		completeAgentCodingTarget.mockRejectedValue(new Error('Unknown projectId. Available: P (p)'));
+		const count = () => getDb().prepare('SELECT COUNT(*) AS n FROM agents').get();
+		const before = count();
+		const res = await callTool('create_agent', { ...input, codingTarget: ids });
+		expect(isErr(res)).toBe(true);
+		expect(resultText(res)).toContain('Available: P (p)');
+		expect(count()).toEqual(before);
+	});
+
+	it('cannot be a persona or private', async () => {
+		for (const extra of [{ triggerType: 'persona' }, { private: true }]) {
+			const res = await callTool('create_agent', { ...input, ...extra, codingTarget: ids });
+			expect(isErr(res)).toBe(true);
+		}
+		expect(completeAgentCodingTarget).not.toHaveBeenCalled();
+	});
+
+	it('changes the task without touching the target', async () => {
+		const agentId = seed();
+		const res = await callTool('update_agent', { agentId, systemPrompt: 'other work' });
+		expect(isErr(res)).toBe(false);
+		expect(JSON.parse(resultText(res))).toMatchObject({
+			systemPrompt: 'other work',
+			codingTarget: target
+		});
+		expect(completeAgentCodingTarget).not.toHaveBeenCalled();
+	});
+
+	it('changes, sets and removes the target', async () => {
+		const agentId = seed();
+		const changed = { ...target, autonomy: 'auto' };
+		completeAgentCodingTarget.mockResolvedValue(changed);
+		await callTool('update_agent', { agentId, codingTarget: { autonomy: 'auto' } });
+		expect(completeAgentCodingTarget).toHaveBeenCalledWith(
+			'u1',
+			{ autonomy: 'auto' },
+			target,
+			expect.anything()
+		);
+		expect(savedTarget(agentId)).toEqual(changed);
+		await callTool('update_agent', { agentId, codingTarget: null });
+		expect(savedTarget(agentId)).toBeNull();
+		await callTool('update_agent', { agentId, codingTarget: ids });
+		expect(savedTarget(agentId)).toEqual(changed);
+	});
+
+	it('cannot be written by an unattended agent run', async () => {
+		const agentId = seed();
+		const runCtx = { ...ctx, agentRunId: 'run-1' };
+		for (const [name, args] of [
+			['create_agent', { ...input, codingTarget: ids }],
+			['update_agent', { agentId, systemPrompt: 'other work' }],
+			['update_agent', { agentId: ownId, codingTarget: ids }]
+		] as const) {
+			const res = await callTool(name, args, runCtx);
+			expect(isErr(res)).toBe(true);
+			expect(resultText(res)).toContain('in a chat with the user');
+		}
+		expect(completeAgentCodingTarget).not.toHaveBeenCalled();
+	});
+});
+
 describe('update_agent', () => {
 	it('patches name and systemPrompt', async () => {
 		const res = await callTool('update_agent', {
@@ -253,38 +358,6 @@ describe('update_agent', () => {
 		const res = await callTool('update_agent', { agentId: builtinId, name: 'hacked' });
 		expect(isErr(res)).toBe(true);
 		expect(resultText(res)).toContain('built-in agents cannot be modified');
-	});
-
-	it('rejects changing coding agents', async () => {
-		const codingId = createAgent(getDb(), 'u1', {
-			name: 'coder',
-			systemPrompt: 'update deps',
-			triggerType: 'manual',
-			codingTarget: {
-				environmentId: 'e',
-				projectId: 'p',
-				projectTitle: 'P',
-				providerInstanceId: 'codex',
-				model: 'm',
-				autonomy: 'supervised',
-				workspaceMode: 'local',
-				baseBranch: null
-			}
-		}).id;
-		const res = await callTool('update_agent', { agentId: codingId, systemPrompt: 'other work' });
-		expect(isErr(res)).toBe(true);
-		expect(resultText(res)).toContain('coding agents can only be changed by the user');
-	});
-
-	it('cannot turn an agent into a coding agent', async () => {
-		await callTool('update_agent', {
-			agentId: ownId,
-			codingTarget: { environmentId: 'e', projectId: 'p' }
-		});
-		const row = getDb().prepare('SELECT coding_target FROM agents WHERE id = ?').get(ownId) as {
-			coding_target: string | null;
-		};
-		expect(row.coding_target).toBeNull();
 	});
 
 	it("rejects another user's agent", async () => {

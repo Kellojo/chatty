@@ -7,10 +7,11 @@ tools:
   - update_agent
   - list_agents
   - start_agent
+  - list_coding_projects
   - now
 enabled: true
 source: bundled
-version: '1.0.0'
+version: '1.1.0'
 author: ai-chat
 ---
 
@@ -46,6 +47,10 @@ Events: `chat.created`, `chat.message_completed`, `memory.changed`, `skill.creat
 - **`canAsk`**: leave the default (`any`) so each run shows up as a chat the user can read and reply to. Use `approvals` when it should only stop before risky actions such as deleting or sending. Use `never` only for silent housekeeping: those runs are hidden from the chat list.
 - Leave `providerId`/`modelId`, `toolAllowlist` and `maxSteps` unset unless the user asks. Set `skillNames` when an existing skill fits the task (e.g. `research-topic`).
 
+### Work in a repository
+
+When the user wants recurring work done **in one of their code projects** ("every Monday, update the dependencies of …"), make it a coding agent: call `list_coding_projects`, then pass its `environmentId` and `projectId` as `codingTarget`. The `systemPrompt` is then the task the coding agent gets on each run, so write it as direct instructions. Leave the model, autonomy and workspace at their defaults unless the user asks, and tell them which ones it got. Use `full-access` only if they ask for it. For a one-off change, use `propose_coding_task` instead.
+
 ## 5. Test it
 
 Unless it is a persona, run it once: `start_agent` with `wait: true`. Check the `result`:
@@ -53,7 +58,7 @@ Unless it is a persona, run it once: `start_agent` with `wait: true`. Check the 
 - It did the job → tell the user it works.
 - It failed or did the wrong thing → fix the prompt with `update_agent` and run it again. Two attempts at most, then report what is going wrong.
 
-Skip the test only when a run would do something the user would not want right now (e.g. send a message). In that case, say that it is untested.
+Skip the test only when a run would do something the user would not want right now (e.g. send a message, or change code: ask before starting a coding agent). In that case, say that it is untested.
 
 ## 6. Confirm
 

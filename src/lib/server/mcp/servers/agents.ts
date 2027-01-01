@@ -1,11 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import type { AgentCodingTarget } from '$lib/coding-environments.js';
 import {
+	agentCodingTargetPatchSchema,
 	agentCreateSchema,
 	agentPatchSchema,
 	prepareAgentCreate,
-	prepareAgentUpdate
+	prepareAgentUpdate,
+	type AgentCodingTargetPatch
 } from '../../agentInput.js';
+import { completeAgentCodingTarget } from '../../agents/coding-target.js';
 import { runsAsChats } from '../../agents/run-lifecycle.js';
 import { describeRunResult, RUN_WAIT_MAX_MS, waitForRunToSettle } from '../../agents/run-result.js';
 import { startAgentRun } from '../../agents/runner.js';
@@ -17,6 +21,7 @@ import {
 	getAgent,
 	listAgentOverrides,
 	listAgents,
+	parseCodingTarget,
 	toPublic,
 	toPublicWithOverrides,
 	updateAgent,
@@ -50,6 +55,38 @@ const FIELD_DESCRIPTIONS = {
 	private:
 		'Private agent: its runs and results are private data. Needs a model trusted with private data'
 };
+
+/**
+ * Where a coding agent runs. Everything but the two ids has a default.
+ * Built on call: agentInput imports this module back, through the scheduler.
+ */
+function codingTargetSchema() {
+	const targetFields = agentCodingTargetPatchSchema.shape;
+	return agentCodingTargetPatchSchema
+		.extend({
+			environmentId: targetFields.environmentId.describe(
+				'From list_coding_projects; a wrong id is answered with the valid ones, as for all ids here'
+			),
+			projectId: targetFields.projectId.describe('From list_coding_projects'),
+			model: targetFields.model.describe("Coding model slug; default: the user's"),
+			providerInstanceId: targetFields.providerInstanceId.describe(
+				'Only needed when several accounts offer the model'
+			),
+			effort: targetFields.effort.describe("Reasoning effort level; null: the model's default"),
+			autonomy: targetFields.autonomy.describe(
+				"supervised: asks before commands and edits; auto-edits: asks before commands; auto: asks before risky actions; full-access: never asks, only when the user wants that. Default: the project's"
+			),
+			workspaceMode: targetFields.workspaceMode.describe(
+				'worktree: each run gets its own branch and folder; local: the project checkout'
+			),
+			baseBranch: targetFields.baseBranch.describe('Branch worktrees start from')
+		})
+		.nullable()
+		.optional();
+}
+
+const CODING_TARGET_DESCRIPTION =
+	'Makes it a coding agent: each run is a coding task in this project, with systemPrompt as the task. Only when the user asks for one. Providers, tools, skills, maxSteps and canAsk then have no effect; it cannot be a persona or private';
 
 /** Card instructions, given once (create_agent); get/update_agent point at them. */
 const CARD_HINT = 'Agent card: ```openui `root = Col([Agent(@Tool("create_agent"))])`.';
@@ -107,6 +144,33 @@ function agentResult(db: Db, row: AgentRow) {
 const CONTENT_FIELDS = ['name', 'description', 'systemPrompt', 'triggerConfig'] as const;
 
 /**
+ * Why this caller may not write a coding agent, or null. Its task becomes work
+ * in the user's repositories, so it takes a chat with the user: an unattended
+ * run acts on whatever it reads. Private data can't go to a coding agent.
+ */
+function codingWriteError(ctx: CallerContext, fromPrivate: boolean): string | null {
+	if (ctx.agentRunId) return 'coding agents can only be created or changed in a chat with the user';
+	if (fromPrivate) {
+		return 'a private chat cannot write into a coding agent: it runs outside Chatty and cannot be private';
+	}
+	return null;
+}
+
+/** Checks a coding target against its environment; the failure is for the model to read. */
+async function completeTarget(
+	db: Db,
+	userId: string,
+	patch: AgentCodingTargetPatch,
+	existing: AgentCodingTarget | null
+): Promise<{ target: AgentCodingTarget } | { error: string }> {
+	try {
+		return { target: await completeAgentCodingTarget(userId, patch, existing, db) };
+	} catch (e) {
+		return { error: e instanceof Error ? e.message : 'could not check the coding target' };
+	}
+}
+
+/**
  * A private agent's name, description, prompt and instructions are private
  * data (its name can say what it is about): a caller that may not see private
  * items doesn't learn the agent exists, as for private chats and notes.
@@ -144,6 +208,7 @@ export function createAgentsServer(ctx: CallerContext): McpServer {
 						private: pub.private,
 						builtin: r.user_id === null,
 						coding: r.coding_target !== null,
+						codingProject: pub.codingTarget?.projectTitle,
 						lastRunAt: pub.lastRunAt,
 						nextRunAt: pub.nextRunAt
 					};
@@ -202,21 +267,34 @@ ${hiddenNote()}`
 					MODEL_FIELD_DESCRIPTIONS.providerId
 				),
 				modelId: agentCreateSchema.shape.modelId.describe(MODEL_FIELD_DESCRIPTIONS.modelId),
-				private: agentCreateSchema.shape.private.describe(FIELD_DESCRIPTIONS.private)
+				private: agentCreateSchema.shape.private.describe(FIELD_DESCRIPTIONS.private),
+				codingTarget: codingTargetSchema().describe(CODING_TARGET_DESCRIPTION)
 			}
 		},
 		async (input) => {
 			const db = getDb();
 			// What a private chat writes into an agent is its data: the agent is private too.
 			const fromPrivate = isPrivateContext(db, callerPrivacy(ctx));
+			if (input.codingTarget) {
+				const refused = codingWriteError(ctx, fromPrivate);
+				if (refused) return err(refused);
+			}
 			const prepared = prepareAgentCreate(db, fromPrivate ? { ...input, private: true } : input);
 			if (!prepared.ok) return err(prepared.error);
-			const agent = createAgent(db, ctx.userId, prepared.value);
+			const completed = input.codingTarget
+				? await completeTarget(db, ctx.userId, input.codingTarget, null)
+				: null;
+			if (completed && 'error' in completed) return err(completed.error);
+			const agent = createAgent(db, ctx.userId, {
+				...prepared.value,
+				codingTarget: completed?.target
+			});
 			log.info('create_agent', {
 				userId: ctx.userId,
 				agentId: agent.id,
 				name: input.name,
-				triggerType: input.triggerType
+				triggerType: input.triggerType,
+				coding: !!completed
 			});
 			return agentResult(db, agent);
 		}
@@ -239,7 +317,10 @@ ${hiddenNote()}`
 					FIELD_DESCRIPTIONS.toolAllowlist
 				),
 				canAsk: agentPatchSchema.shape.canAsk.describe(FIELD_DESCRIPTIONS.canAsk),
-				private: agentPatchSchema.shape.private.describe(FIELD_DESCRIPTIONS.private)
+				private: agentPatchSchema.shape.private.describe(FIELD_DESCRIPTIONS.private),
+				codingTarget: codingTargetSchema().describe(
+					`${CODING_TARGET_DESCRIPTION}. Merged into the saved target; null: back to a Chatty model`
+				)
 			}
 		},
 		async ({ agentId, ...patch }) => {
@@ -257,12 +338,6 @@ ${hiddenNote()}`
 				log.warn('update_agent builtin attempt', { userId: ctx.userId, agentId });
 				return err('built-in agents cannot be modified');
 			}
-			// Their prompt becomes work done in the user's repositories, so only
-			// the user changes it (on the Agents page), never a chat model.
-			if (existing.coding_target) {
-				log.warn('update_agent coding agent attempt', { userId: ctx.userId, agentId });
-				return err('coding agents can only be changed by the user on the Agents page');
-			}
 			// Making it public would hand its prompt and future runs to any model:
 			// only the user decides that, on the Agents page.
 			if (existing.private === 1 && patch.private === false) {
@@ -272,18 +347,33 @@ ${hiddenNote()}`
 			// Text a private chat writes into a public agent is its data: the agent
 			// becomes private, as memory notes written there do.
 			const carriesText = CONTENT_FIELDS.some((f) => patch[f] !== undefined);
+			const fromPrivate = isPrivateContext(db, callerPrivacy(ctx));
+			if (existing.coding_target || patch.codingTarget) {
+				const refused = codingWriteError(ctx, fromPrivate && (carriesText || !!patch.codingTarget));
+				if (refused) {
+					log.warn('update_agent coding agent refused', { userId: ctx.userId, agentId });
+					return err(refused);
+				}
+			}
 			const effective =
-				existing.private === 0 && carriesText && isPrivateContext(db, callerPrivacy(ctx))
-					? { ...patch, private: true }
-					: patch;
+				existing.private === 0 && carriesText && fromPrivate ? { ...patch, private: true } : patch;
 			const prepared = prepareAgentUpdate(db, existing, effective, { mergeTriggerConfig: true });
 			if (!prepared.ok) return err(prepared.error);
+			const completed = patch.codingTarget
+				? await completeTarget(db, ctx.userId, patch.codingTarget, parseCodingTarget(existing))
+				: null;
+			if (completed && 'error' in completed) return err(completed.error);
 			// The result holds its (private) prompt and instructions: taint first.
 			// hiddenFrom let only a caller that sees private items get here.
 			if (existing.private === 1) reportPrivate(ctx, 'a private agent');
-			const updated = updateAgent(db, agentId, prepared.value);
+			const updated = updateAgent(db, agentId, {
+				...prepared.value,
+				codingTarget: completed ? completed.target : patch.codingTarget === null ? null : undefined
+			});
+			// Checking the target takes a while; the agent may be gone by now.
+			if (!updated) return err('agent not found');
 			log.info('update_agent', { userId: ctx.userId, agentId, fields: Object.keys(patch) });
-			return agentResult(db, updated!);
+			return agentResult(db, updated);
 		}
 	);
 
@@ -350,8 +440,8 @@ ${hiddenNote()}`
 				return err('built-in agents run on their own schedule and cannot be started here');
 			}
 			const task = instructions?.trim() || undefined;
-			// Free-form instructions would let a chat model direct arbitrary work
-			// in the user's repositories, as for API keys.
+			// Only the saved task runs, which the user can see and edit on the
+			// Agents page, as for API keys.
 			if (agent.coding_target && task) {
 				return err('coding agents run their saved task; instructions are not accepted');
 			}
