@@ -31,6 +31,7 @@ import Links from './components/links.svelte';
 import MapView from './components/map.svelte';
 import Events from './components/events.svelte';
 import Email from './components/email.svelte';
+import Flights from './components/flights.svelte';
 import Todos from './components/todos.svelte';
 import Mealplan from './components/mealplan.svelte';
 import File from './components/file.svelte';
@@ -79,6 +80,7 @@ export const OPENUI_COMPONENTS: Record<string, OpenUIComponent> = {
 	Map: MapView,
 	Events,
 	Email,
+	Flights,
 	Todos,
 	Mealplan,
 	File,

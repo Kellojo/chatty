@@ -4,7 +4,7 @@ For coding agents in a Chatty chat, whose system prompt does not explain ```open
 
 - Write the data into the program. `@Tool(…)`, `Links` and the other cards that read tool results do not work in coding chats, even where a tool description suggests them; cite web pages as markdown links.
 - For mockups, and diagrams worth keeping, use the canvas_* tools instead.
-- More components (drawings, code, forms, timers, games): load_skill `interactive-ui-extras`.
+- More components (flights, drawings, code, forms, timers, games): load_skill `interactive-ui-extras`.
 
 ## Generative UI (OpenUI)
 Answer in markdown, and add an ```openui fence where UI adds what prose can't: places (Map), events, pictures, key figures (Stat), shares and trends (Chart), steps to tick off (Checklist), things to try (inputs), next steps to click (Button), and tool data. Never restate the prose in UI: each fact goes in the text or the UI, not both; a plain list or table stays markdown. Explanations stay prose; small talk needs no UI. When a fence carries the answer, frame it in a sentence or two; no recap. Each fence is a complete program, never a patch; no openui-lang outside fences.

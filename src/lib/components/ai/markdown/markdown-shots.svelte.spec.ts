@@ -4,6 +4,7 @@ import { page as browserPage } from 'vitest/browser';
 import { setMode } from 'mode-watcher';
 import '../../../../routes/layout.css';
 import Markdown from './markdown.svelte';
+import { widgetExamples } from '$lib/openui/examples/widgets.js';
 
 /**
  * Screenshots of every markdown feature and chat widget, rendered through the
@@ -24,6 +25,7 @@ const ARGS: Record<string, [string, (v: Payload) => unknown[]]> = {
 	map: ['Map', (v) => [v.markers, v.title]],
 	events: ['Events', (v) => [v.events, v.title]],
 	email: ['Email', (v) => [v.emails, v.title]],
+	flights: ['Flights', (v) => [v.flights, v.title]],
 	todos: ['Todos', (v) => [v.items, v.title]],
 	mealplan: ['Mealplan', (v) => [v.items, v.from, v.to, v.title]],
 	file: ['File', (v) => [v.name, v.path]],
@@ -470,6 +472,36 @@ const STATES_ERRORS = [
 	'```'
 ].join('\n');
 
+/** The gallery's flight examples, plus long names and many options, which strain the layout. */
+const WIDGETS_FLIGHTS = [
+	...widgetExamples
+		.filter((e) => e.name.startsWith('Flights'))
+		.map((e) => '```openui\n' + e.program + '\n```'),
+	fence('flights', {
+		title: 'Long names and many options',
+		flights: [189, 240, 310, 95, 410, 520].map((price, i) => ({
+			legs: [
+				{
+					from: 'Frankfurt am Main',
+					to: 'Ho Chi Minh City (SGN)',
+					depart: `2026-12-${18 + (i % 2)}T22:15`,
+					arrive: '2026-12-20T18:05',
+					airline: 'Scandinavian Airlines operated by Singapore Airlines',
+					flight: 'SK 4722, SQ 325, SQ 178',
+					duration: `${20 + i}h 50m`,
+					stops: [
+						{ airport: 'Copenhagen (CPH)', layover: '1h 10m' },
+						{ airport: 'Singapore (SIN)', layover: '11h 45m overnight' }
+					]
+				}
+			],
+			price: `€${price} per person`,
+			bags: '1 × 23 kg',
+			url: 'https://example.com/book'
+		}))
+	})
+].join('\n\n');
+
 const SECTIONS: Record<string, string> = {
 	tables: TABLES,
 	basics: BASICS,
@@ -478,6 +510,7 @@ const SECTIONS: Record<string, string> = {
 	'widgets-b': WIDGETS_B,
 	'widgets-c': WIDGETS_C,
 	'widgets-d': WIDGETS_D,
+	'widgets-flights': WIDGETS_FLIGHTS,
 	states: STATES,
 	...STATES_LOADING,
 	'states-errors': STATES_ERRORS

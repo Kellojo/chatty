@@ -58,6 +58,7 @@ export const COMPONENT_SUMMARIES: Record<string, string> = {
 	Chats: 'Earlier chats found by search.',
 	Links: 'The web pages an answer cites.',
 	Email: 'An email drafted for you to send, or messages from your inbox.',
+	Flights: 'A flight, or several to compare by route, stops, duration and price.',
 	Todos: 'Your reminders and tasks.',
 	Mealplan: 'Meals planned across days.',
 	File: 'A file from the workspace, with a preview of documents.',

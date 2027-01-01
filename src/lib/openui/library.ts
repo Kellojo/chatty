@@ -46,6 +46,7 @@ import { liveEntropy, volatileFunctions } from './functions/volatile.js';
 import { drawingMediaComponents, drawingMediaGroups, Image } from './defs/drawing-media.js';
 import { inputsPlayComponents, inputsPlayGroups } from './defs/inputs-play.js';
 import { layoutTextComponents, layoutTextGroups } from './defs/layout-text.js';
+import { travelComponents, travelGroups } from './defs/travel.js';
 import { action, bindable, children, def, gap, option, tone } from './schema.js';
 
 /** The bundled skill that teaches the extras (`server/llm/openui-skill.ts`). */
@@ -465,7 +466,8 @@ const COMPONENT_SETS: ComponentSet[] = [
 	CORE,
 	{ components: layoutTextComponents, groups: layoutTextGroups, reach: 'extra' },
 	{ components: inputsPlayComponents, groups: inputsPlayGroups, reach: 'extra' },
-	{ components: drawingMediaComponents, groups: drawingMediaGroups, reach: 'extra' }
+	{ components: drawingMediaComponents, groups: drawingMediaGroups, reach: 'extra' },
+	{ components: travelComponents, groups: travelGroups, reach: 'extra' }
 ];
 
 const ALL_COMPONENTS = COMPONENT_SETS.flatMap((s) => s.components);

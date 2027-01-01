@@ -56,6 +56,21 @@ describe('OpenUIRenderer', () => {
 		expect(onAssistantMessage).toHaveBeenCalledWith('Tell me more');
 	});
 
+	it('never shows half a round trip at its full price', async () => {
+		const screen = render(OpenUIRenderer, {
+			source: `root = Col([Flights([{legs: [{from: "BER", to: "LIS"}, {from: "LIS"}], price: "€99"}, {legs: [{from: "BER", to: "LIS"}], price: 120}])])`
+		});
+		await expect.element(screen.getByText('120')).toBeInTheDocument();
+		await expect.element(screen.getByText(/^1 option couldn’t be shown/)).toBeInTheDocument();
+		expect(screen.container.textContent).not.toContain('€99');
+	});
+
+	it('says flights it cannot read are broken, not that there are none', async () => {
+		const screen = render(OpenUIRenderer, { source: 'root = Col([Flights([{price: "€10"}])])' });
+		await expect.element(screen.getByText('Could not render flights')).toBeInTheDocument();
+		expect(screen.container.textContent).not.toContain('No flights found');
+	});
+
 	it('renders what has streamed so far', async () => {
 		const screen = render(OpenUIRenderer, {
 			source: 'root = Col([title, body])\ntitle = Title("Hello")\nbody = Text("Wor',

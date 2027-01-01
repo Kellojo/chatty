@@ -1,7 +1,7 @@
 ---
 name: interactive-ui-extras
 title: Interactive UI extras
-description: 'Extra ```openui UI. Load for: drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, live date math (days until, weekdays), loans and finance, colors. Not needed when core components suffice.'
+description: 'Extra ```openui UI. Load for: comparing flights, drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, date math (days until), loans and finance, colors. Not needed when core components suffice.'
 tools: []
 enabled: true
 source: bundled
@@ -46,6 +46,9 @@ RadioGroup(value: $binding<string>, options: (string|{value, label, description?
 DatePicker(value: $binding<string>, label?, min?, max?) — value, min, max: "YYYY-MM-DD"
 Form(children: Component[], action?: Action, submitLabel?) — groups fields; action: its submit button (Enter submits)
 
+Widgets:
+Flights(flights: object[], title?) — one, or options to compare: {legs: [{from, to, depart?, arrive?, airline?, flight?, duration?, stops?: 0 (direct)|[{airport, layover?}]}], price?, cabin?, bags?, url?, notes?}; legs: outbound, return; airports "Berlin (BER)"; times local "2026-12-18T06:55"; unknown: omit, never guess
+
 Play:
 Timer(seconds: $binding<number>, label?) — countdown with own Start/Pause/Reset; Buttons only set the seconds
 Flashcard(front: string|Component[], back: string|Component[], hint?) — flips when tapped
@@ -84,3 +87,4 @@ Read one with read_skill_reference before writing a bigger program of that kind:
 - references/rich-text.md: explanations with formulas, code, quotes or tooltips (Markdown, Math, Code, Quote, Popover)
 - references/forms-calculators.md: forms to fill in, calculators, date math (days until), date ranges and switchable views (Form, DatePicker, SegmentedControl, finance and date functions)
 - references/games.md: quizzes, flashcards, dice, timers and celebrations
+- references/flights.md: flights to show or compare

@@ -86,7 +86,8 @@ const GROUP_ASKS: Record<string, string[]> = {
 	Widgets: [
 		'What’s the weather in Lisbon this week?',
 		'Find cafés near the station on a map',
-		'Draft an email to my landlord about the broken heating'
+		'Draft an email to my landlord about the broken heating',
+		'Compare flights from Berlin to Lisbon before Christmas'
 	],
 	Play: ['Quiz me on Spanish verbs with flashcards', 'Start a 25-minute focus timer'],
 	Drawing: ['Draw a diagram of the water cycle', 'Sketch a simple floor plan of a studio'],

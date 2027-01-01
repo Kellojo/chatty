@@ -61,6 +61,13 @@ describe('markdownToShareText', () => {
 		expect(ui('root = Col([Links(["https://a.example"])])')).toBe(
 			'*Sources*\n1. https://a.example'
 		);
+		expect(
+			ui(
+				'root = Col([Flights([{legs: [{from: "Berlin (BER)", to: "LIS", depart: "2026-12-18T22:10", arrive: "2026-12-18T23:55", airline: "TAP", flight: "TP 543", stops: 0}], price: "€189"}], "Options")])'
+			)
+		).toMatch(
+			/^\*Options\*\n- Berlin \(BER\) → LIS · .*22:10 – 23:55 · TAP TP 543 · Direct\n {2}€189$/
+		);
 		expect(ui('root = Col([Button("Go")])')).toBe('[Interactive content]');
 		expect(ui('((')).toBe('[Interactive content]');
 	});

@@ -27,6 +27,7 @@ import { coreExamples } from '$lib/openui/examples/core.js';
 import { drawingMediaExamples } from '$lib/openui/examples/drawing-media.js';
 import { inputsPlayExamples } from '$lib/openui/examples/inputs-play.js';
 import { layoutTextExamples } from '$lib/openui/examples/layout-text.js';
+import { widgetExamples } from '$lib/openui/examples/widgets.js';
 import { openuiFunctionGroupLines, openuiPrompt, openuiTypeLines } from './openui.js';
 
 export { OPENUI_SKILL_NAME };
@@ -35,7 +36,7 @@ export { OPENUI_SKILL_NAME };
 export const OPENUI_BASICS_REFERENCE = 'references/basics.md';
 
 const DESCRIPTION =
-	'Extra ```openui UI. Load for: drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, live date math (days until, weekdays), loans and finance, colors. Not needed when core components suffice.';
+	'Extra ```openui UI. Load for: comparing flights, drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, date math (days until), loans and finance, colors. Not needed when core components suffice.';
 
 /** A dice game the gallery has no example of: a click draws anew (see `functions/volatile.ts`). */
 const DICE: ExampleProgram = {
@@ -59,6 +60,7 @@ const EXAMPLES: ExampleProgram[] = [
 	...drawingMediaExamples,
 	...layoutTextExamples,
 	...inputsPlayExamples,
+	...widgetExamples,
 	...compositionExamples,
 	DICE
 ];
@@ -102,6 +104,12 @@ const REFERENCES: Reference[] = [
 		title: 'Games and practice',
 		when: 'quizzes, flashcards, dice, timers and celebrations',
 		examples: ['Quiz', 'Dice game', 'Flashcard', 'Timer (short)']
+	},
+	{
+		file: 'flights.md',
+		title: 'Flights',
+		when: 'flights to show or compare',
+		examples: ['Flights (compare)', 'Flights (round trip)']
 	}
 ];
 
@@ -148,7 +156,7 @@ function basicsFile(): string {
 		'',
 		'- Write the data into the program. `@Tool(…)`, `Links` and the other cards that read tool results do not work in coding chats, even where a tool description suggests them; cite web pages as markdown links.',
 		'- For mockups, and diagrams worth keeping, use the canvas_* tools instead.',
-		`- More components (drawings, code, forms, timers, games): load_skill \`${OPENUI_SKILL_NAME}\`.`,
+		`- More components (flights, drawings, code, forms, timers, games): load_skill \`${OPENUI_SKILL_NAME}\`.`,
 		'',
 		openuiPrompt(),
 		'',

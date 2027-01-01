@@ -46,6 +46,7 @@ const WIDGETS = [
 	'Map',
 	'Events',
 	'Email',
+	'Flights',
 	'Todos',
 	'Mealplan',
 	'File'

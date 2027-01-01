@@ -5,6 +5,12 @@
  */
 import { createParser } from '@openuidev/lang-core';
 import { emailText, parseEmails } from '$lib/components/ai/markdown/email-payload.js';
+import {
+	fullAirport,
+	parseFlights,
+	stopsText,
+	type FlightTime
+} from '$lib/components/ai/markdown/flights-payload.js';
 import { OPENUI_ROOT, openuiLibrary } from '$lib/openui/library.js';
 import { normalizeOpenUI } from '$lib/openui/normalize.js';
 import { linkText, tableText, wrap } from './share-format.js';
@@ -97,6 +103,30 @@ export function openuiShareText(source: string, markdown: (text: string) => stri
 						(e) => `- ${withDetails(e.title, dateText(e.start), e.venue, e.city, e.price, e.url)}`
 					)
 			),
+		Flights: (p) =>
+			lines(
+				bold(p.title),
+				...(parseFlights(JSON.stringify(p.flights ?? null))?.options ?? []).map((o) =>
+					lines(
+						...o.legs.map(
+							(l, i) =>
+								`${i === 0 ? '-' : ' '} ${withDetails(
+									`${fullAirport(l.from)} → ${fullAirport(l.to)}`,
+									[timeText(l.depart), timeText(l.arrive, l.depart.date)]
+										.filter(Boolean)
+										.join(' – '),
+									[l.airline, l.flight].filter(Boolean).join(' '),
+									l.duration,
+									stopsText(l)
+								)}`
+						),
+						[o.price, o.cabin, o.bags, o.notes, o.url]
+							.filter(Boolean)
+							.join(' · ')
+							.replace(/^(?=.)/, '  ')
+					)
+				)
+			),
 		Map: (p) =>
 			lines(
 				bold(p.title),
@@ -135,6 +165,12 @@ export function openuiShareText(source: string, markdown: (text: string) => stri
 	} catch {
 		return NOTE;
 	}
+}
+
+/** A flight's departure or arrival; the date is left out when it is `known` already. */
+function timeText({ date, time }: FlightTime, known?: string | null): string {
+	if (!date || date === known) return time ?? '';
+	return dateText(time ? `${date}T${time}` : date);
 }
 
 /** `2026-11-14T20:00` as a date people read. The time is the writer's, so no zone conversion. */

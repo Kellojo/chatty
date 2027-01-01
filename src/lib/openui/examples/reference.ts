@@ -70,6 +70,7 @@ export const OURS_ONLY_COMPONENTS: ReferenceEntry[] = [
 		'Map',
 		'Events',
 		'Email',
+		'Flights',
 		'Todos',
 		'Clock',
 		'Calc',
