@@ -169,6 +169,7 @@
 	import { loadKatexCss, mayContainMath } from './katex-css.js';
 	import type { SourceIndex } from '$lib/source-cards.js';
 	import { setToolResultsContext, type ToolResultScope } from '$lib/openui/tool-results.js';
+	import { withoutAlertSignal } from '$lib/agent-alerts.js';
 	import { fenceStrayLinks } from '$lib/openui/stray-links.js';
 	import { getTrustedImageHosts } from '$lib/state/trusted-image-hosts.svelte.js';
 	import { workspaceFilePath, workspaceFileUrl } from '$lib/workspace-files.js';
@@ -239,7 +240,9 @@
 	// Streamdown would block those (`C:` reads as a URL scheme), so they are
 	// rewritten to Chatty's relay to the T3 server before its URL checks run.
 	// A sources line written as text instead of in a fence becomes its card.
-	const markdown = $derived(fenceStrayLinks(conversationId ? escapeLocalPaths(content) : content));
+	// An agent's alert signal is for Chatty, not for the reader.
+	const shown = $derived(withoutAlertSignal(content));
+	const markdown = $derived(fenceStrayLinks(conversationId ? escapeLocalPaths(shown) : shown));
 	function urlTransform(url: string, key: string): string {
 		// Streamdown takes these for paths on this site: it would load the image unasked, and
 		// open the link without the "Open external link?" dialog.

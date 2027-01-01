@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import type { AgentAlertMode, RunAlert } from './agent-alerts.js';
 import type { AgentCodingTarget, CodingConversationSummary } from './coding-environments.js';
 import type { BoardItem } from './boards/items.js';
 
@@ -338,6 +339,8 @@ export type ServerEvent =
 			status: 'completed' | 'failed' | 'interrupted';
 			branch: string | null;
 			prUrl: string | null;
+			/** Set when this ends an agent's run (its run event notifies instead). */
+			agentRunId?: string;
 	  }
 	| {
 			type: 'memory.changed';
@@ -373,6 +376,12 @@ export type ServerEvent =
 			/** The run's conversation, and whether it is a visible (dispatched) chat. */
 			conversationId?: string;
 			visible?: boolean;
+			/** What the run reported, if its agent decides when to alert. */
+			alert?: RunAlert | null;
+			/** The run needs no notice: nothing new, muted by its agent's setting, or stopped by you. */
+			quiet?: boolean;
+			/** The pull request a coding agent's run opened. */
+			prUrl?: string | null;
 	  }
 	| { type: 'skills.changed' }
 	| { type: 'skill.created'; name: string; scope: 'user' | 'shared' }
@@ -405,6 +414,8 @@ export interface Agent {
 	maxSteps: number | null;
 	/** Whether runs may ask the user questions; anything but 'never' makes runs visible chats. */
 	canAsk: AgentCanAsk;
+	/** Which finished runs alert the owner; failures and questions always do. */
+	alertMode: AgentAlertMode;
 	/** Set for coding agents: each run is a T3 coding task with this target. */
 	codingTarget: AgentCodingTarget | null;
 	enabled: boolean;
@@ -437,6 +448,8 @@ export interface AgentRun {
 	error: string | null;
 	startedAt: number;
 	endedAt: number | null;
+	/** What a run that decides itself when to alert reported; null for other runs. */
+	alert: RunAlert | null;
 }
 
 /** What started a dispatched chat (an agent run), for its "Started by" chip. */

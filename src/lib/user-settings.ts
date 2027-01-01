@@ -56,8 +56,8 @@ export interface NotificationTriggers {
 	codingFinished: boolean;
 	/** A coding task or agent run failed. */
 	failures: boolean;
-	/** A scheduled agent run finished successfully. */
-	agentRuns: boolean;
+	/** An agent run finished that its agent's alert setting lets through. */
+	agentAlerts: boolean;
 }
 
 export const NOTIFICATION_TRIGGER_KEYS = [
@@ -65,7 +65,7 @@ export const NOTIFICATION_TRIGGER_KEYS = [
 	'needsYou',
 	'codingFinished',
 	'failures',
-	'agentRuns'
+	'agentAlerts'
 ] as const satisfies readonly (keyof NotificationTriggers)[];
 
 export const DEFAULT_NOTIFICATION_TRIGGERS: NotificationTriggers = {
@@ -73,7 +73,7 @@ export const DEFAULT_NOTIFICATION_TRIGGERS: NotificationTriggers = {
 	needsYou: true,
 	codingFinished: true,
 	failures: true,
-	agentRuns: false
+	agentAlerts: true
 };
 
 export interface UserSettings {

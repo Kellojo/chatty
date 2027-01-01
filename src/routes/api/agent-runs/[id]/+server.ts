@@ -26,7 +26,11 @@ export const GET: RequestHandler = ({ locals, params, url }) => {
 	// An admin sees that another user's private run happened, never what it read or said.
 	const hidden = run.user_id !== user.id && isAgentRunPrivate(db, run.id);
 	if (!run.conversation_id || hidden) {
-		return json({ run: toPublic(run), messages: [], from: null });
+		return json({
+			run: { ...toPublic(run), ...(hidden ? { alert: null } : {}) },
+			messages: [],
+			from: null
+		});
 	}
 
 	const from = url.searchParams.get('from');

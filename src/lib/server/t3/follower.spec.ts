@@ -1012,6 +1012,74 @@ describe('CodingFollower subagent status', () => {
 	});
 });
 
+describe('CodingFollower agent runs', () => {
+	const snapshot = (status: 'running' | 'completed', text: string) => ({
+		kind: 'snapshot',
+		snapshotSequence: status === 'running' ? 1 : 2,
+		projection: {
+			thread: { id: 't1' },
+			runs: [
+				{
+					id: 'run-1',
+					ordinal: 1,
+					status,
+					userMessageId: null,
+					requestedAt: '2026-11-07T10:00:00.000Z'
+				}
+			],
+			turnItems: [
+				{
+					id: 'a1',
+					runId: 'run-1',
+					ordinal: 1,
+					type: 'assistant_message',
+					status,
+					streaming: status === 'running',
+					text
+				}
+			]
+		}
+	});
+
+	it('names the agent run its thread ends, once the whole reply is saved', async () => {
+		const { publishServerEvent } = await import('../events/bus.js');
+		const { createAgent } = await import('../db/repo/agents.js');
+		const { createAgentRun } = await import('../db/repo/agent-runs.js');
+		const { listMessages } = await import('../db/repo/messages.js');
+		const db = getDb();
+		const agent = createAgent(db, 'u1', { name: 'a', systemPrompt: 'x', triggerType: 'manual' });
+		const run = createAgentRun(db, {
+			agentId: agent.id,
+			userId: 'u1',
+			trigger: 'schedule',
+			conversationId
+		});
+		let savedReply: string | undefined;
+		vi.mocked(publishServerEvent).mockImplementation((_userId, event) => {
+			if (event.type !== 'coding.thread.finished') return;
+			savedReply = listMessages(db, conversationId).find((m) => m.role === 'assistant')?.parts;
+		});
+		failConnect = false;
+		await follower.follow();
+		const stream = lastConnection!.streams[0];
+		stream.onValue(snapshot('running', 'Checking'));
+		await seconds(1);
+		stream.onValue(snapshot('completed', 'Same.\n<!-- chatty-no-alert -->'));
+		await seconds(2);
+
+		expect(publishServerEvent).toHaveBeenCalledWith(
+			'u1',
+			expect.objectContaining({
+				type: 'coding.thread.finished',
+				status: 'completed',
+				agentRunId: run.id
+			})
+		);
+		expect(savedReply).toContain('chatty-no-alert');
+		vi.mocked(publishServerEvent).mockReset();
+	});
+});
+
 describe('CodingFollower user stop', () => {
 	const runningSnapshot = (sequence: number) => ({
 		kind: 'snapshot',

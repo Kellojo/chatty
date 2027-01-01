@@ -51,6 +51,7 @@
 		PrivateDataStatus,
 		ToolInfo
 	} from '$lib/types.js';
+	import { AGENT_ALERT_MODES, type AgentAlertMode } from '$lib/agent-alerts.js';
 	import { AGENT_CAN_ASK_VALUES, AGENT_EVENT_NAMES } from '$lib/types.js';
 
 	let {
@@ -132,6 +133,7 @@
 		maxSteps: (agent?.maxSteps?.toString() ?? '') as string | number,
 		// New agents may ask by default; existing ones keep what they saved.
 		canAsk: (agent?.canAsk ?? 'any') as AgentCanAsk,
+		alertMode: (agent?.alertMode ?? 'decides') as AgentAlertMode,
 		enabled: agent?.enabled ?? true,
 		private: agent?.private ?? false
 	});
@@ -262,6 +264,16 @@
 		any: { label: 'Any time', description: 'Asks whenever it needs your input.' }
 	};
 
+	const ALERT_OPTIONS: Record<AgentAlertMode, { label: string; description: string }> = {
+		every: { label: 'After every run', description: 'You hear about each finished run.' },
+		decides: {
+			label: 'When it matters',
+			description:
+				'The agent decides after each run. Say in its instructions what is worth an alert.'
+		},
+		problems: { label: 'Only problems', description: 'Finished runs stay quiet.' }
+	};
+
 	// Read-only (built-in) values sit on a quiet fill instead of looking like empty inputs.
 	const readonlyField = 'read-only:border-transparent read-only:bg-muted/50 read-only:shadow-none';
 	const readonlySelect =
@@ -269,6 +281,7 @@
 
 	// Coding agents ask inside their coding task, and personas don't run on their own.
 	const showCanAsk = $derived(!coding && form.triggerType !== 'persona');
+	const showAlerts = $derived(form.triggerType !== 'persona');
 
 	const availableToolNames = $derived(new Set(tools?.map((t) => t.name)));
 	const allowedToolCount = $derived(form.allowlist.filter((n) => availableToolNames.has(n)).length);
@@ -311,6 +324,7 @@
 				maxSteps,
 				// Left out when hidden, so the server keeps (or defaults) the value.
 				canAsk: showCanAsk ? form.canAsk : undefined,
+				alertMode: showAlerts ? form.alertMode : undefined,
 				// Existing agents toggle from the header; sending the form copy would undo that.
 				...(agent ? {} : { enabled: form.enabled }),
 				// Only sent while the feature is on; coding agents are never private.
@@ -792,65 +806,87 @@
 		</SettingsSection>
 	{/if}
 
-	{#if !coding}
-		<SettingsSection
-			title="Behaviour"
-			description="How a run talks to you, and how long it may go."
-		>
-			{#snippet icon()}{@render glyph(Settings2Icon)}{/snippet}
-			{#if showCanAsk}
-				<SettingsRow
-					label="Can ask you questions"
-					description="{CAN_ASK_OPTIONS[form.canAsk].description}{form.canAsk === 'never'
-						? ''
-						: ' Runs appear as chats you can reply to.'}"
-					stack
-				>
-					<Select.Root type="single" bind:value={form.canAsk} disabled={readonly}>
-						<Select.Trigger
-							class="w-full sm:w-56 {readonly ? readonlySelect : ''}"
-							aria-label="Can ask you questions"
-						>
-							{CAN_ASK_OPTIONS[form.canAsk].label}
-						</Select.Trigger>
-						<Select.Content>
-							{#each AGENT_CAN_ASK_VALUES as option (option)}
-								<Select.Item value={option}>{CAN_ASK_OPTIONS[option].label}</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</SettingsRow>
-			{/if}
-			{#if !coding}
-				<SettingsRow
-					label="Max steps"
-					for="agent-max-steps"
-					description="Tool calls per run before the agent stops."
-					stack
-				>
-					{#if readonly}
-						<!-- Read-only: the effective value, not a placeholder that looks empty. -->
-						<Input
-							id="agent-max-steps"
-							readonly
-							class="w-full sm:w-36 {readonlyField}"
-							value={form.maxSteps === '' ? '25' : String(form.maxSteps)}
-						/>
-					{:else}
-						<Input
-							id="agent-max-steps"
-							type="number"
-							min={1}
-							max={100}
-							bind:value={form.maxSteps}
-							placeholder="Default (25)"
-							class="w-full sm:w-36"
-						/>
-					{/if}
-				</SettingsRow>
-			{/if}
-		</SettingsSection>
-	{/if}
+	<SettingsSection
+		title="Behaviour"
+		description={coding
+			? 'When a run alerts you.'
+			: 'How a run talks to you, and how long it may go.'}
+	>
+		{#snippet icon()}{@render glyph(Settings2Icon)}{/snippet}
+		{#if showCanAsk}
+			<SettingsRow
+				label="Can ask you questions"
+				description="{CAN_ASK_OPTIONS[form.canAsk].description}{form.canAsk === 'never'
+					? ''
+					: ' Runs appear as chats you can reply to.'}"
+				stack
+			>
+				<Select.Root type="single" bind:value={form.canAsk} disabled={readonly}>
+					<Select.Trigger
+						class="w-full sm:w-56 {readonly ? readonlySelect : ''}"
+						aria-label="Can ask you questions"
+					>
+						{CAN_ASK_OPTIONS[form.canAsk].label}
+					</Select.Trigger>
+					<Select.Content>
+						{#each AGENT_CAN_ASK_VALUES as option (option)}
+							<Select.Item value={option}>{CAN_ASK_OPTIONS[option].label}</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</SettingsRow>
+		{/if}
+		{#if showAlerts}
+			<SettingsRow
+				label="Alert me"
+				description="{ALERT_OPTIONS[form.alertMode]
+					.description} This never mutes failed runs or questions."
+				stack
+			>
+				<Select.Root type="single" bind:value={form.alertMode} disabled={readonly}>
+					<Select.Trigger
+						class="w-full sm:w-56 {readonly ? readonlySelect : ''}"
+						aria-label="Alert me"
+					>
+						{ALERT_OPTIONS[form.alertMode].label}
+					</Select.Trigger>
+					<Select.Content>
+						{#each AGENT_ALERT_MODES as option (option)}
+							<Select.Item value={option}>{ALERT_OPTIONS[option].label}</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</SettingsRow>
+		{/if}
+		{#if !coding}
+			<SettingsRow
+				label="Max steps"
+				for="agent-max-steps"
+				description="Tool calls per run before the agent stops."
+				stack
+			>
+				{#if readonly}
+					<!-- Read-only: the effective value, not a placeholder that looks empty. -->
+					<Input
+						id="agent-max-steps"
+						readonly
+						class="w-full sm:w-36 {readonlyField}"
+						value={form.maxSteps === '' ? '25' : String(form.maxSteps)}
+					/>
+				{:else}
+					<Input
+						id="agent-max-steps"
+						type="number"
+						min={1}
+						max={100}
+						bind:value={form.maxSteps}
+						placeholder="Default (25)"
+						class="w-full sm:w-36"
+					/>
+				{/if}
+			</SettingsRow>
+		{/if}
+	</SettingsSection>
 
 	{#if !readonly}
 		<FormFooter

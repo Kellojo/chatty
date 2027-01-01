@@ -13,6 +13,8 @@ export interface CodingTurnContext {
 	hasCanvas: boolean;
 	/** The canvas items selected when the message was sent. */
 	selected?: readonly BoardItem[];
+	/** What an agent's run has to know beyond its task (when to alert the user). */
+	runNote?: string | null;
 }
 
 /**
@@ -24,7 +26,8 @@ export function codingTurnContext({
 	conversationId,
 	first,
 	hasCanvas,
-	selected = []
+	selected = [],
+	runNote
 }: CodingTurnContext): string {
 	const chat = [`Sent from Chatty, conversation_id "${conversationId}".`];
 	if (first) {
@@ -39,6 +42,7 @@ export function codingTurnContext({
 		);
 	}
 	const lines = [`[${chat.join(' ')}]`];
+	if (runNote) lines.push(`[${runNote}]`);
 	if (selected.length > 0) {
 		const entries = selected.map((item) => {
 			const version = versionNote(item);

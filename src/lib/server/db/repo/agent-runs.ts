@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { AlertText, RunAlert } from '$lib/agent-alerts.js';
 import type { AgentRun, AgentRunStatus, AgentRunTrigger } from '$lib/types.js';
+import { inFlightChatChecks } from '../../privacy/in-flight.js';
 import type { Db } from '../index.js';
 
 export interface AgentRunRow {
@@ -14,6 +16,8 @@ export interface AgentRunRow {
 	ended_at: number | null;
 	/** The API key that started the run over HTTP, if any. */
 	api_key_id: string | null;
+	/** JSON RunAlert: what a run that decides itself when to alert reported. */
+	alert: string | null;
 }
 
 export function toPublic(row: AgentRunRow): AgentRun {
@@ -26,7 +30,8 @@ export function toPublic(row: AgentRunRow): AgentRun {
 		conversationId: row.conversation_id,
 		error: row.error,
 		startedAt: row.started_at,
-		endedAt: row.ended_at
+		endedAt: row.ended_at,
+		alert: row.alert ? (JSON.parse(row.alert) as RunAlert) : null
 	};
 }
 
@@ -60,14 +65,37 @@ export function finishAgentRun(
 	db: Db,
 	id: string,
 	status: 'success' | 'failed' | 'awaiting_input' | 'dismissed',
-	error?: string | null
+	error?: string | null,
+	alert?: RunAlert | null
 ): void {
-	db.prepare('UPDATE agent_runs SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(
-		status,
-		error ?? null,
-		Date.now(),
-		id
-	);
+	db.prepare(
+		'UPDATE agent_runs SET status = ?, error = ?, alert = ?, ended_at = ? WHERE id = ?'
+	).run(status, error ?? null, alert ? JSON.stringify(alert) : null, Date.now(), id);
+}
+
+/**
+ * The newest alert the agent raised for this user, so a run doesn't repeat it.
+ * Alerts of private runs, and of runs still being checked for private data, only
+ * go to private runs. A run whose chat is gone no
+ * longer says whether it was private, so its alert is left out.
+ */
+export function getLastAgentAlert(
+	db: Db,
+	agentId: string,
+	userId: string,
+	opts: { includePrivate: boolean }
+): { text: AlertText; at: number } | null {
+	const row = db
+		.prepare(
+			`SELECT json_extract(r.alert, '$.text') AS text, COALESCE(r.ended_at, r.started_at) AS at
+			 FROM agent_runs r JOIN conversations c ON c.id = r.conversation_id
+			 WHERE r.agent_id = ? AND r.user_id = ? AND json_extract(r.alert, '$.kind') = 'alert'
+			   AND (? OR (c.private = 0 AND c.id NOT IN (SELECT value FROM json_each(?))))
+			 ORDER BY r.started_at DESC LIMIT 1`
+		)
+		.get(agentId, userId, opts.includePrivate ? 1 : 0, JSON.stringify(inFlightChatChecks())) as
+		{ text: string; at: number } | undefined;
+	return row ? { text: JSON.parse(row.text) as AlertText, at: row.at } : null;
 }
 
 /**
@@ -286,6 +314,14 @@ export function getRunningAgentRunByConversation(
 			 ORDER BY started_at DESC LIMIT 1`
 		)
 		.get(conversationId) as AgentRunRow | undefined;
+}
+
+/** Whether the user wrote into a run's chat after the message that started it. */
+export function hasUserReplied(db: Db, conversationId: string): boolean {
+	const { n } = db
+		.prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND role = 'user'`)
+		.get(conversationId) as { n: number };
+	return n > 1;
 }
 
 /** Whether `conversationId` was created by an agent run (of any agent). */

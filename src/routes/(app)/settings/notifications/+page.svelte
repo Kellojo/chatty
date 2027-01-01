@@ -71,15 +71,15 @@
 		},
 		codingFinished: {
 			label: 'Coding task finished',
-			description: 'A coding task completed its run.'
+			description: 'A coding task you started completed its run.'
 		},
 		failures: {
 			label: 'Failures',
 			description: 'A coding task or agent run failed.'
 		},
-		agentRuns: {
-			label: 'Agent runs',
-			description: 'A scheduled or triggered agent run finished successfully.'
+		agentAlerts: {
+			label: 'Agent alerts',
+			description: 'An agent has something for you. Each agent sets which of its runs alert you.'
 		}
 	};
 	const TRIGGER_ORDER = [
@@ -87,7 +87,7 @@
 		'replies',
 		'codingFinished',
 		'failures',
-		'agentRuns'
+		'agentAlerts'
 	] as const satisfies readonly (keyof NotificationTriggers)[];
 
 	/** Each trigger is set per channel: an open tab's alerts, or the server's pushes. */

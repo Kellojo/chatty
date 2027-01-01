@@ -94,6 +94,15 @@ describe('messages repo', () => {
 		expect(toPublic(m).parts).toHaveLength(3);
 	});
 
+	it("keeps an agent's alert signal out of the text used for previews and search", () => {
+		const parts = [{ type: 'text', text: 'No deals.\n<!-- chatty-alert: Low | 1780 -->' }];
+		const created = createMessage(db, { conversationId, role: 'assistant', parts });
+		expect(created.content_text).toBe('No deals.');
+		const updated = updateMessage(db, created.id, { parts: [...parts] });
+		expect(updated?.content_text).toBe('No deals.');
+		expect(updated?.parts).toContain('chatty-alert');
+	});
+
 	it('updateMessage patches parts, status, and error', () => {
 		const m = createMessage(db, { conversationId, role: 'assistant', parts: [] });
 		const updated = updateMessage(db, m.id, {

@@ -33,3 +33,14 @@ describe('AgentEditor trigger choice', () => {
 		expect(shell.scrollHeight).toBe(shell.clientHeight);
 	});
 });
+
+describe('AgentEditor alerts', () => {
+	it('lets a new agent decide when to alert, and has no such choice for a persona', async () => {
+		const screen = render(AgentEditor, {
+			props: { agent: null, groups: [], mappings: [], tools: [] }
+		});
+		await expect.element(screen.getByLabelText('Alert me')).toHaveTextContent('When it matters');
+		screen.container.querySelector<HTMLInputElement>('input[value="persona"]')!.click();
+		await expect.element(screen.getByLabelText('Alert me')).not.toBeInTheDocument();
+	});
+});

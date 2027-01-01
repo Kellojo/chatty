@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import BellIcon from '@lucide/svelte/icons/bell';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import HistoryIcon from '@lucide/svelte/icons/history';
@@ -324,6 +325,21 @@
 											</p>
 										{:else if run.status === 'dismissed' && !error}
 											<p class="text-muted-foreground">Question dismissed without a reply</p>
+										{/if}
+										{#if run.alert?.kind === 'alert' && run.alert.text}
+											{@const { title, message } = run.alert.text}
+											<p class="flex min-w-0 items-start gap-1 text-foreground">
+												<BellIcon class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+												<span class="line-clamp-2"
+													><span class="sr-only">Alerted you: </span>{[title, message]
+														.filter(Boolean)
+														.join(': ')}</span
+												>
+											</p>
+										{:else if run.alert?.kind === 'nothing-new'}
+											<p class="text-muted-foreground">Nothing new</p>
+										{:else if run.alert?.kind === 'unreported'}
+											<p class="text-muted-foreground">Didn't say whether there's anything new</p>
 										{/if}
 										{#if error}
 											<p

@@ -190,4 +190,17 @@ describe('Markdown', () => {
 		const link = screen.container.querySelector('[data-streamdown="link"]')!;
 		expect(link.classList).toContain('wrap-anywhere');
 	});
+
+	it("doesn't show an agent's alert signal, also while it streams in", async () => {
+		for (const [content, streaming] of [
+			['Report done.\n\n<!-- chatty-alert: New low | 1780 EUR -->', false],
+			['Report done. <!-- chatty-no-alert -->', false],
+			['Report done.\n\n<!-- chatty-alert: New low | 17', true]
+		] as const) {
+			const screen = render(Markdown, { content, streaming });
+			await expect.element(screen.getByText('Report done.')).toBeInTheDocument();
+			expect(screen.container.textContent.trim()).toBe('Report done.');
+			screen.unmount();
+		}
+	});
 });

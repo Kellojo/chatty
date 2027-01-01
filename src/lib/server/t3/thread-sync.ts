@@ -16,6 +16,7 @@ import type {
 } from '$lib/coding-environments.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
+import { getRunningAgentRunByConversation } from '../db/repo/agent-runs.js';
 import {
 	countThreadCodingConversations,
 	importCodingConversation,
@@ -366,7 +367,8 @@ function endMissingThreadTask(
 		conversationId: row.conversation_id,
 		status: 'failed',
 		branch: null,
-		prUrl: null
+		prUrl: null,
+		agentRunId: getRunningAgentRunByConversation(db, row.conversation_id)?.id
 	});
 }
 

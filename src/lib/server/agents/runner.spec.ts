@@ -117,7 +117,8 @@ function seed(db: Db, canAsk: AgentCanAsk = 'never') {
 		providerId: 'p1',
 		modelId: 'm1',
 		triggerType: 'manual',
-		canAsk
+		canAsk,
+		alertMode: 'every'
 	});
 }
 

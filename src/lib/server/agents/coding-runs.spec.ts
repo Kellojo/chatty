@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentAlertMode } from '$lib/agent-alerts.js';
 import type { AgentCodingTarget } from '$lib/coding-environments.js';
 
 const launchCodingTask = vi.fn();
@@ -10,6 +11,10 @@ vi.mock('../t3/tasks.js', () => ({
 	resolveCodingTarget: vi.fn()
 }));
 const abortStream = vi.fn();
+const queueThreadStatePush = vi.fn();
+vi.mock('../t3/thread-state.js', () => ({
+	queueThreadStatePush: (...args: unknown[]) => queueThreadStatePush(...args)
+}));
 vi.mock('../chat/streams.js', () => ({ abortStream: (id: string) => abortStream(id) }));
 const published: { userId: string; event: { type: string } }[] = [];
 vi.mock('../events/bus.js', () => ({
@@ -18,9 +23,11 @@ vi.mock('../events/bus.js', () => ({
 
 const { openDatabase } = await import('../db/index.js');
 const { createAgent } = await import('../db/repo/agents.js');
-const { createAgentRun, failRunningAgentRuns, getAgentRun } =
+const { createAgentRun, failRunningAgentRuns, getAgentRun, toPublic } =
 	await import('../db/repo/agent-runs.js');
-const { createConversation } = await import('../db/repo/conversations.js');
+const { createConversation, getConversation, setConversationPinned } =
+	await import('../db/repo/conversations.js');
+const { createMessage } = await import('../db/repo/messages.js');
 const { buildCodingPrompt, settleCodingAgentRun, startCodingAgentRun, stopCodingAgentRun } =
 	await import('./coding-runs.js');
 
@@ -47,16 +54,21 @@ beforeEach(() => {
 	).run();
 	launchCodingTask.mockReset();
 	abortStream.mockReset();
+	queueThreadStatePush.mockReset();
 	interruptCodingTaskRemotely.mockClear();
 	published.length = 0;
 });
 
-function seedCodingAgent(triggerConfig: Record<string, unknown> = {}) {
+function seedCodingAgent(
+	triggerConfig: Record<string, unknown> = {},
+	alertMode: AgentAlertMode = 'every'
+) {
 	return createAgent(db, 'u1', {
 		name: 'deps',
 		systemPrompt: 'Update dependencies.',
 		triggerType: 'manual',
 		triggerConfig,
+		alertMode,
 		codingTarget: target
 	});
 }
@@ -221,6 +233,109 @@ describe('settleCodingAgentRun', () => {
 	});
 });
 
+describe('alerts of coding agent runs', () => {
+	function finished(reply: string, opts: { prUrl?: string; alertMode?: AgentAlertMode } = {}) {
+		const agent = seedCodingAgent({}, opts.alertMode ?? 'decides');
+		const conversationId = seedCodingConversation();
+		const say = (role: 'user' | 'assistant', text: string) =>
+			createMessage(db, {
+				conversationId,
+				role,
+				parts: [{ type: 'text', text }],
+				status: 'complete'
+			});
+		say('user', 'check prices');
+		const run = createAgentRun(db, {
+			agentId: agent.id,
+			userId: 'u1',
+			trigger: 'schedule',
+			conversationId
+		});
+		const settle = () => {
+			say('assistant', reply);
+			settleCodingAgentRun(
+				{
+					type: 'coding.thread.finished',
+					conversationId,
+					status: 'completed',
+					branch: null,
+					prUrl: opts.prUrl ?? null
+				},
+				db
+			);
+			return published.find((p) => p.event.type === 'agent.run.finished')?.event;
+		};
+		const settledAt = () => getConversation(db, 'u1', conversationId)!.settled_at;
+		return { run, conversationId, say, settle, settledAt };
+	}
+
+	it('passes on what the agent wrote and keeps the task in the active list', () => {
+		const t = finished('Report.\n\n<!-- chatty-alert: New low | €1,780 for 2 -->');
+		const alert = { kind: 'alert', text: { title: 'New low', message: '€1,780 for 2' } };
+		expect(t.settle()).toMatchObject({
+			conversationId: t.conversationId,
+			visible: true,
+			alert,
+			quiet: false
+		});
+		expect(toPublic(getAgentRun(db, t.run.id)!).alert).toEqual(alert);
+		expect(t.settledAt()).toBeNull();
+	});
+
+	it('is quiet about a run with nothing new and settles its task', () => {
+		const t = finished('Same prices.\n<!-- chatty-no-alert -->');
+		expect(t.settle()).toMatchObject({ alert: { kind: 'nothing-new' }, quiet: true });
+		expect(t.settledAt()).not.toBeNull();
+		expect(queueThreadStatePush).toHaveBeenCalledWith(db, 'u1', [t.conversationId]);
+	});
+
+	it('keeps an uneventful task you pinned or replied in, or that has a pull request', () => {
+		const quiet = 'Same.\n<!-- chatty-no-alert -->';
+		const pinned = finished(quiet);
+		setConversationPinned(db, 'u1', pinned.conversationId, true);
+		pinned.settle();
+		expect(pinned.settledAt()).toBeNull();
+
+		const replied = finished(quiet);
+		replied.say('user', 'also check ANA');
+		replied.settle();
+		expect(replied.settledAt()).toBeNull();
+
+		const pr = finished(quiet, { prUrl: 'https://x' });
+		pr.settle();
+		expect(pr.settledAt()).toBeNull();
+	});
+
+	it('still alerts when the agent forgot to report', () => {
+		const t = finished('Report without a signal');
+		expect(t.settle()).toMatchObject({ alert: { kind: 'unreported' }, quiet: false });
+		expect(t.settledAt()).toBeNull();
+	});
+
+	it('ignores signals for the other modes', () => {
+		const signal = '<!-- chatty-no-alert -->';
+		expect(finished(signal, { alertMode: 'every' }).settle()).toMatchObject({
+			alert: null,
+			quiet: false
+		});
+		published.length = 0;
+		const muted = finished(signal, { alertMode: 'problems' });
+		expect(muted.settle()).toMatchObject({ alert: null, quiet: true });
+		expect(muted.settledAt()).toBeNull();
+	});
+
+	it('tells the agent how to report, outside the message the chat shows', async () => {
+		launchCodingTask.mockRejectedValue(new Error('stop here'));
+		const agent = seedCodingAgent({}, 'decides');
+		await expect(
+			startCodingAgentRun(agent, { agentId: agent.id, trigger: 'manual', userId: 'u1' }, db)
+		).rejects.toThrow();
+		const [, input, , opts] = launchCodingTask.mock.calls[0];
+		expect(input.prompt).not.toContain('chatty-alert');
+		expect(opts.runNote).toContain('<!-- chatty-alert:');
+	});
+});
+
 describe('stopCodingAgentRun', () => {
 	it('interrupts the task and marks the run stopped', () => {
 		const agent = seedCodingAgent();
@@ -235,6 +350,8 @@ describe('stopCodingAgentRun', () => {
 		expect(stopCodingAgentRun(run.id, db)).toBe(true);
 		expect(abortStream).toHaveBeenCalledWith(conversationId);
 		expect(interruptCodingTaskRemotely).not.toHaveBeenCalled();
+		// You know: you stopped it.
+		expect(published.at(-1)?.event).toMatchObject({ status: 'failed', quiet: true });
 		expect(getAgentRun(db, run.id)).toMatchObject({ status: 'failed', error: 'Stopped by user' });
 	});
 

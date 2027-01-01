@@ -1,6 +1,7 @@
 // Shared validation for creating/updating agents. Used by the REST API
 // (/api/agents) and the `agents` MCP tools so both enforce the same rules.
 import { z } from 'zod';
+import { AGENT_ALERT_MODES } from '$lib/agent-alerts.js';
 import { CODING_AUTONOMY_VALUES } from '$lib/coding-environments.js';
 import {
 	AGENT_CAN_ASK_VALUES,
@@ -41,6 +42,7 @@ export const agentCreateSchema = z.object({
 	triggerConfig: agentTriggerConfigSchema.optional(),
 	maxSteps: z.number().int().min(1).max(100).nullable().optional(),
 	canAsk: z.enum(AGENT_CAN_ASK_VALUES).optional(),
+	alertMode: z.enum(AGENT_ALERT_MODES).optional(),
 	enabled: z.boolean().optional(),
 	/** Private agent: its runs are private data, so it must use a trusted model. */
 	private: z.boolean().optional()

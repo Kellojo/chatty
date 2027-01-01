@@ -120,4 +120,13 @@ describe('speakableUpTo', () => {
 	it('reads list items line by line', () => {
 		expect(speakableUpTo('- first\n- sec', 0, false).text).toBe('first');
 	});
+
+	it("never speaks an agent's alert signal", () => {
+		const reply = 'Done.\n\n<!-- chatty-alert: Price > 1000. Wait, | maybe. -->';
+		expect(speakableText(reply)).toBe('Done.');
+		expect(speakableUpTo(reply, 0, true).text).toBe('Done.');
+		for (let n = 7; n <= reply.length; n++) {
+			expect(['', 'Done.']).toContain(speakableUpTo(reply.slice(0, n), 0, false, 3).text);
+		}
+	});
 });

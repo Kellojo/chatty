@@ -18,7 +18,8 @@ function run(
 		conversationId: null,
 		error,
 		startedAt: 1000,
-		endedAt: took === null ? null : 1000 + took
+		endedAt: took === null ? null : 1000 + took,
+		alert: null
 	};
 }
 

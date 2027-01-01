@@ -137,6 +137,8 @@ const PRIVACY_FLAG_READERS: Record<string, string> = {
 	'lib/server/mcp/servers/memory.ts': 'a tool, inside a turn',
 	'lib/server/db/repo/conversations.ts':
 		'public searches leave out chats whose check is running (inFlightChatChecks)',
+	'lib/server/db/repo/agent-runs.ts':
+		'the last alert leaves out chats whose check is running (inFlightChatChecks)',
 	'lib/server/agents/builtin.ts': 'which memory pass ran last; a late flip only moves the window',
 	'lib/server/memory/legacyPreferences.ts':
 		'counts finished cleanup runs, whose pass chats are private from creation',

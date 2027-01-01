@@ -52,6 +52,8 @@ const FIELD_DESCRIPTIONS = {
 	toolAllowlist: 'Tool names the agent may use; null: all tools',
 	canAsk:
 		'Whether its runs may ask the user: never, approvals (only to approve actions) or any question',
+	alertMode:
+		'Which finished runs notify the user. decides (default): the agent does, so say in systemPrompt when to alert; every: each run; problems: none. Failures and questions always notify',
 	private:
 		'Private agent: its runs and results are private data. Needs a model trusted with private data'
 };
@@ -206,6 +208,7 @@ export function createAgentsServer(ctx: CallerContext): McpServer {
 						triggerConfig: pub.triggerConfig,
 						enabled: pub.enabled,
 						private: pub.private,
+						alertMode: pub.alertMode,
 						builtin: r.user_id === null,
 						coding: r.coding_target !== null,
 						codingProject: pub.codingTarget?.projectTitle,
@@ -263,6 +266,7 @@ ${hiddenNote()}`
 					FIELD_DESCRIPTIONS.toolAllowlist
 				),
 				canAsk: agentCreateSchema.shape.canAsk.describe(FIELD_DESCRIPTIONS.canAsk),
+				alertMode: agentCreateSchema.shape.alertMode.describe(FIELD_DESCRIPTIONS.alertMode),
 				providerId: agentCreateSchema.shape.providerId.describe(
 					MODEL_FIELD_DESCRIPTIONS.providerId
 				),
@@ -317,6 +321,7 @@ ${hiddenNote()}`
 					FIELD_DESCRIPTIONS.toolAllowlist
 				),
 				canAsk: agentPatchSchema.shape.canAsk.describe(FIELD_DESCRIPTIONS.canAsk),
+				alertMode: agentPatchSchema.shape.alertMode.describe(FIELD_DESCRIPTIONS.alertMode),
 				private: agentPatchSchema.shape.private.describe(FIELD_DESCRIPTIONS.private),
 				codingTarget: codingTargetSchema().describe(
 					`${CODING_TARGET_DESCRIPTION}. Merged into the saved target; null: back to a Chatty model`

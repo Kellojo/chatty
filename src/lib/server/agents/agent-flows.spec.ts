@@ -154,14 +154,19 @@ afterEach(() => {
 	model.queue.length = 0;
 });
 
-function seedAgent(canAsk: AgentCanAsk = 'any', name = 'inbox') {
+function seedAgent(
+	canAsk: AgentCanAsk = 'any',
+	name = 'inbox',
+	alertMode: 'every' | 'decides' = 'every'
+) {
 	return createAgent(db, 'u1', {
 		name,
 		systemPrompt: 'You tidy the inbox.',
 		providerId: 'p1',
 		modelId: 'm1',
 		triggerType: 'manual',
-		canAsk
+		canAsk,
+		alertMode
 	});
 }
 
@@ -746,6 +751,63 @@ describe('edit and regenerate in an awaiting run', () => {
 });
 
 // Keep last: shutting down permanently closes this module instance to new runs.
+describe('agent alerts', () => {
+	const finishedEvent = () =>
+		events.find((e) => e.type === 'agent.run.finished') as Extract<
+			ServerEvent,
+			{ type: 'agent.run.finished' }
+		>;
+	const alertReply = 'Done.\n<!-- chatty-alert: New low | €1,780 for 2 -->';
+
+	async function runWith(agentId: string, text: string, isPrivate = false) {
+		events.length = 0;
+		model.queue.push({ kind: 'text', text });
+		const { done } = await startAgentRun({
+			agentId,
+			trigger: 'manual',
+			userId: 'u1',
+			private: isPrivate
+		});
+		return await done;
+	}
+
+	it('keeps an alerting chat active, settles one with nothing new', async () => {
+		const agent = seedAgent('any', 'inbox', 'decides');
+		const alerting = await runWith(agent.id, alertReply);
+		expect(finishedEvent()).toMatchObject({
+			alert: { kind: 'alert', text: { title: 'New low', message: '€1,780 for 2' } },
+			quiet: false
+		});
+		expect(conversationOf(alerting.conversation_id!).settled_at).toBeNull();
+
+		const quiet = await runWith(agent.id, 'Same.\n<!-- chatty-no-alert -->');
+		expect(finishedEvent()).toMatchObject({ alert: { kind: 'nothing-new' }, quiet: true });
+		expect(conversationOf(quiet.conversation_id!).settled_at).not.toBeNull();
+	});
+
+	it('tells the next run about the last alert', async () => {
+		const agent = seedAgent('any', 'inbox', 'decides');
+		await runWith(agent.id, alertReply);
+		expect(model.calls.at(-1)!.system).toContain('chatty-no-alert');
+		expect(model.calls.at(-1)!.system).not.toContain('Your last alert');
+		await runWith(agent.id, 'Same.\n<!-- chatty-no-alert -->');
+		expect(model.calls.at(-1)!.system).toContain('New low: €1,780 for 2');
+	});
+
+	it("keeps a private run's text out of events and out of later public runs", async () => {
+		const agent = seedAgent('any', 'inbox', 'decides');
+		// The model is only trusted with private data once its provider is.
+		db.prepare('UPDATE providers SET allow_private = 1').run();
+		await runWith(agent.id, alertReply, true);
+		expect(finishedEvent().alert).toEqual({ kind: 'alert', text: null });
+		expect(JSON.stringify(events)).not.toContain('1,780');
+		await runWith(agent.id, 'Same.\n<!-- chatty-no-alert -->');
+		expect(model.calls.at(-1)!.system).not.toContain('1,780');
+		await runWith(agent.id, 'Same.\n<!-- chatty-no-alert -->', true);
+		expect(model.calls.at(-1)!.system).toContain('1,780');
+	});
+});
+
 describe('shutdown', () => {
 	it('stopAllAgentRuns fails running turns and refuses new runs', async () => {
 		const agent = seedAgent('any');

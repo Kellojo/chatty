@@ -37,6 +37,8 @@ vi.doMock('./follower.js', () => ({ ensureFollower, getFollower: () => undefined
 vi.doMock('../events/bus.js', () => ({ publishServerEvent: vi.fn() }));
 
 const { openDatabase } = await import('../db/index.js');
+const { createAgent } = await import('../db/repo/agents.js');
+const { createAgentRun } = await import('../db/repo/agent-runs.js');
 const conversations = await import('../db/repo/conversations.js');
 const coding = await import('../db/repo/coding-conversations.js');
 const { createCodingEnvironment, updateCodingEnvironment } =
@@ -225,6 +227,13 @@ describe('periodic pass', () => {
 
 	it('ends a task still marked active whose thread is gone on T3, instead of following it', async () => {
 		const { publishServerEvent } = await import('../events/bus.js');
+		const agent = createAgent(db, 'u1', { name: 'a', systemPrompt: 'x', triggerType: 'manual' });
+		const run = createAgentRun(db, {
+			agentId: agent.id,
+			userId: 'u1',
+			trigger: 'manual',
+			conversationId
+		});
 		coding.updateCodingConversation(db, conversationId, { status: 'running' });
 		t3HttpGet.mockResolvedValueOnce({ projects: [], threads: [], archivedThreads: [] });
 		await syncAllThreads(db);
@@ -236,7 +245,12 @@ describe('periodic pass', () => {
 		});
 		expect(publishServerEvent).toHaveBeenCalledWith(
 			'u1',
-			expect.objectContaining({ type: 'coding.thread.finished', conversationId, status: 'failed' })
+			expect.objectContaining({
+				type: 'coding.thread.finished',
+				conversationId,
+				status: 'failed',
+				agentRunId: run.id
+			})
 		);
 	});
 

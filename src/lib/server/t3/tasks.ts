@@ -681,7 +681,12 @@ export async function launchCodingTask(
 	userId: string,
 	input: CreateCodingTaskInput & { prompt: string; title?: string },
 	db: Db = getDb(),
-	opts: { onCreated?: (conversationId: string) => void; proposal?: CodingTaskProposalRef } = {}
+	opts: {
+		onCreated?: (conversationId: string) => void;
+		proposal?: CodingTaskProposalRef;
+		/** Instructions for the agent that the chat doesn't show. */
+		runNote?: string | null;
+	} = {}
 ) {
 	const prompt = input.prompt.trim();
 	if (!prompt) throw new CodingTaskError(400, 'Message is empty');
@@ -702,7 +707,8 @@ export async function launchCodingTask(
 	const context = codingTurnContext({
 		conversationId: created.conversation.id,
 		first: true,
-		hasCanvas: false
+		hasCanvas: false,
+		runNote: opts.runNote
 	});
 	const text = `${prompt}\n\n${context}`;
 	await sendCodingTurn(userId, created.coding, { id: messageId, text }, db);

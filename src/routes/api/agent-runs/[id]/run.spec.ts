@@ -5,14 +5,14 @@ process.env.DATABASE_PATH = ':memory:';
 process.env.APP_SECRET = 'test-secret-test-secret';
 
 const { closeDb, getDb } = await import('$lib/server/db/index.js');
-const { createAgentRun } = await import('$lib/server/db/repo/agent-runs.js');
+const { createAgentRun, finishAgentRun } = await import('$lib/server/db/repo/agent-runs.js');
 const { createAgent } = await import('$lib/server/db/repo/agents.js');
 const { createConversation } = await import('$lib/server/db/repo/conversations.js');
 const { createMessage } = await import('$lib/server/db/repo/messages.js');
 const { GET } = await import('./+server.js');
 
 interface Body {
-	run: { id: string };
+	run: { id: string; alert: unknown };
 	messages: { id: string; status: string }[];
 	from: string | null;
 }
@@ -87,10 +87,14 @@ describe('GET /api/agent-runs/[id]', () => {
 
 	it('hides what a private run said from an admin, but not from its owner', async () => {
 		const { run, ids } = seedRun();
+		const alert = { kind: 'alert', text: { title: 'Lab results', message: 'In' } } as const;
+		finishAgentRun(getDb(), run.id, 'success', null, alert);
 		getDb().prepare('UPDATE conversations SET private = 1 WHERE id = ?').run(run.conversation_id);
 		expect((await call(admin, run.id)).body.messages).toEqual([]);
 		expect((await call(admin, run.id, `?from=${ids[0]}`)).body.messages).toEqual([]);
+		expect((await call(admin, run.id)).body.run.alert).toBeNull();
 		expect((await call(u1, run.id)).body.messages).toHaveLength(3);
+		expect((await call(u1, run.id)).body.run.alert).toEqual(alert);
 	});
 
 	it('returns the full transcript without a cursor', async () => {

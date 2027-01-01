@@ -14,7 +14,7 @@ import {
 	reopenAgentRun,
 	type AgentRunRow
 } from '../db/repo/agent-runs.js';
-import { parseCanAsk, setAgentRunTimes, type AgentRow } from '../db/repo/agents.js';
+import { getAgent, parseCanAsk, setAgentRunTimes, type AgentRow } from '../db/repo/agents.js';
 import {
 	settleConversation,
 	unsettleConversation,
@@ -23,7 +23,9 @@ import {
 } from '../db/repo/conversations.js';
 import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
+import { inFlightChatChecks, settledChatCheck } from '../privacy/chat-check.js';
 import type { AbortReason } from '../chat/streams.js';
+import { alertForEvent, alertInstructions, announcementFor } from './alerts.js';
 
 const log = createLogger('agents');
 
@@ -79,7 +81,7 @@ export function runsAsChats(agent: Pick<AgentRow, 'can_ask' | 'coding_target'>):
 export function runHeader(
 	agent: Pick<AgentRow, 'name' | 'can_ask'>,
 	trigger: string,
-	opts: { askUser: boolean; resumed: boolean }
+	opts: { askUser: boolean; resumed: boolean; alerts?: string | null }
 ): string {
 	const now = new Date().toLocaleString('en-US', { timeZone: config.TZ });
 	const lines = [
@@ -102,6 +104,7 @@ export function runHeader(
 			'No one is watching live. Do everything you can on your own first. If you are blocked or about to do something irreversible, call ask_user with one concise question and your recommendation, then stop; the reply continues this conversation.'
 		);
 	}
+	if (opts.alerts) lines.push(opts.alerts);
 	return lines.join('\n');
 }
 
@@ -120,7 +123,11 @@ export function runTurnContext(
 		agentId: agent.id,
 		userId: run.user_id,
 		author: agent.user_id === null ? 'system' : `agent:${agent.id}`,
-		header: runHeader(agent, run.trigger, { askUser, resumed: opts.resumed }),
+		header: runHeader(agent, run.trigger, {
+			askUser,
+			resumed: opts.resumed,
+			alerts: alertInstructions(db, agent, run)
+		}),
 		askUser,
 		visible,
 		resumed: opts.resumed,
@@ -184,10 +191,18 @@ function statusFor(ctx: RunTurnContext, outcome: TurnOutcome): EndedRunStatus {
 	return ctx.askUser && outcome.openAskUser ? 'awaiting_input' : 'success';
 }
 
+/** You ended the run yourself, by stopping it or by writing into its chat. */
+function endedByUser(outcome: TurnOutcome): boolean {
+	return (
+		outcome.status === 'aborted' &&
+		(outcome.abortReason === 'stopped' || outcome.abortReason === 'superseded')
+	);
+}
+
 /**
  * Settles the run once its turn ended: records the status, announces it and
- * tidies the sidebar (a routine success needs no attention; only the agent's
- * latest failure stays in the active list). Never throws.
+ * tidies the sidebar (a routine success needs no attention; what the agent
+ * alerts about and its latest failure stay in the active list). Never throws.
  */
 export function completeRunTurn(
 	db: Db,
@@ -206,7 +221,11 @@ export function completeRunTurn(
 			status = 'dismissed';
 			error = 'Dismissed: chat deleted';
 		}
-		finishAgentRun(db, ctx.runId, status, error);
+		const { alert, quiet } =
+			status === 'success'
+				? announcementFor(db, getAgent(db, ctx.agentId), conversation.id)
+				: { alert: null, quiet: endedByUser(outcome) };
+		finishAgentRun(db, ctx.runId, status, error, alert);
 		setAgentRunTimes(db, ctx.agentId, { lastRunAt: Date.now() });
 		if (status === 'awaiting_input' && state?.settled_at != null) {
 			// Settled while the turn ran: a new question needs the user, so the chat
@@ -235,15 +254,33 @@ export function completeRunTurn(
 				question: outcome.openAskUser.question
 			});
 		}
-		if (ctx.visible) tidyDispatchedChats(db, ctx, conversation.id, status);
-		publishServerEvent(ctx.userId, {
-			type: 'agent.run.finished',
-			agentId: ctx.agentId,
-			runId: ctx.runId,
-			status,
-			conversationId: conversation.id,
-			visible: ctx.visible
-		});
+		if (ctx.visible) {
+			tidyDispatchedChats(db, ctx, conversation.id, status, alert !== null && !quiet);
+		}
+		const announce = () =>
+			publishServerEvent(ctx.userId, {
+				type: 'agent.run.finished',
+				agentId: ctx.agentId,
+				runId: ctx.runId,
+				status,
+				conversationId: conversation.id,
+				visible: ctx.visible,
+				alert: alertForEvent(db, ctx.runId, alert),
+				quiet
+			});
+		if (alert?.kind === 'alert' && inFlightChatChecks().includes(conversation.id)) {
+			// The reply may still turn out private: its alert waits for the answer.
+			settledChatCheck(conversation.id)
+				.then(announce)
+				.catch((e: unknown) =>
+					log.error('Failed to announce an agent alert', {
+						runId: ctx.runId,
+						error: e instanceof Error ? e.message : String(e)
+					})
+				);
+		} else {
+			announce();
+		}
 	} catch (e) {
 		log.error('Failed to settle agent run', {
 			runId: ctx.runId,
@@ -286,13 +323,14 @@ function tidyDispatchedChats(
 	db: Db,
 	ctx: RunTurnContext,
 	conversationId: string,
-	status: AgentRunStatus
+	status: AgentRunStatus,
+	alerting: boolean
 ): void {
 	const settled = listStaleFailedDispatchedChats(db, ctx.agentId, ctx.userId, conversationId);
 	// A routine success needs no attention, but once the user has taken part
 	// (answered, edited, regenerated) they are in the conversation: it stays
-	// where they are looking.
-	if (status === 'success' && !ctx.userTurn) settled.push(conversationId);
+	// where they are looking. So does a run that alerts them.
+	if (status === 'success' && !ctx.userTurn && !alerting) settled.push(conversationId);
 	for (const id of settled) settleConversation(db, ctx.userId, id, 'auto');
 	if (settled.length > 0) {
 		publishServerEvent(ctx.userId, {

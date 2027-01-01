@@ -31,7 +31,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	const hidden = run.user_id !== user.id && isAgentRunPrivate(db, run.id);
 	return {
 		agent: agentToPublic(agent),
-		run: runToPublic(run),
+		run: { ...runToPublic(run), ...(hidden ? { alert: null } : {}) },
 		messages:
 			run.conversation_id && !hidden
 				? listMessages(db, run.conversation_id).map(messageToPublic)

@@ -33,7 +33,7 @@ const triggerPatch = z
 		needsYou: z.boolean(),
 		codingFinished: z.boolean(),
 		failures: z.boolean(),
-		agentRuns: z.boolean()
+		agentAlerts: z.boolean()
 	})
 	.partial();
 

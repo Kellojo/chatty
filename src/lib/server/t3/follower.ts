@@ -23,6 +23,7 @@ import {
 } from '../chat/streams.js';
 import { decryptSecret } from '../crypto.js';
 import { getDb, type Db } from '../db/index.js';
+import { getRunningAgentRunByConversation } from '../db/repo/agent-runs.js';
 import {
 	getCodingConversation,
 	getCodingRequestAnswers,
@@ -1493,7 +1494,8 @@ export class CodingFollower {
 								? 'failed'
 								: 'interrupted',
 					branch: summary.branch,
-					prUrl: summary.prUrl
+					prUrl: summary.prUrl,
+					agentRunId: getRunningAgentRunByConversation(this.db, this.conversationId)?.id
 				});
 			}
 		}

@@ -1,3 +1,5 @@
+import { withoutAlertSignal } from './agent-alerts.js';
+
 /**
  * How much of a reply is read aloud. Playback is chunked well under the speech
  * APIs' per-request limit, so this only bounds the number of requests.
@@ -10,7 +12,7 @@ export const MAX_SPEAKABLE_LENGTH = 20_000;
  * fits within `max` characters.
  */
 export function speakableText(markdown: string, max = MAX_SPEAKABLE_LENGTH): string {
-	const text = markdown
+	const text = withoutAlertSignal(markdown)
 		.replace(/```[\s\S]*?(```|$)/g, '\n')
 		.replace(/<[^>\n]+>/g, '')
 		.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
@@ -109,6 +111,7 @@ export function speakableUpTo(
 	 */
 	clauseAfter = Infinity
 ): { text: string; next: number } {
+	markdown = withoutAlertSignal(markdown);
 	let end = markdown.length;
 	if (!final) {
 		end = from;

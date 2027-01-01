@@ -11,7 +11,7 @@ tools:
   - now
 enabled: true
 source: bundled
-version: '1.1.0'
+version: '1.2.0'
 author: ai-chat
 ---
 
@@ -45,6 +45,10 @@ Events: `chat.created`, `chat.message_completed`, `memory.changed`, `skill.creat
 - **`systemPrompt`**: the agent's standing role. It runs with **no access to this chat**, so it must be fully self-contained. Include every fact it needs (names, URLs, file paths, preferences the user gave), the output format, and what "done" looks like.
 - **`triggerConfig.instructions`**: what to do on each run, e.g. "Summarize yesterday's chats and list open questions". The run starts from this message.
 - **`canAsk`**: leave the default (`any`) so each run shows up as a chat the user can read and reply to. Use `approvals` when it should only stop before risky actions such as deleting or sending. Use `never` only for silent housekeeping: those runs are hidden from the chat list.
+- **`alertMode`**: which finished runs notify the user (failures and questions always do).
+  - `decides` (default) for watching and checking: the agent alerts only when something matters. Write in `systemPrompt` what is worth an alert, e.g. "Alert when the price is below €1800 and lower than your last alert". Don't explain how to alert; each run is told that, and what its last alert said.
+  - `every` for reminders, briefings and reports the user expects each time.
+  - `problems` for silent housekeeping.
 - Leave `providerId`/`modelId`, `toolAllowlist` and `maxSteps` unset unless the user asks. Set `skillNames` when an existing skill fits the task (e.g. `research-topic`).
 
 ### Work in a repository

@@ -3,6 +3,7 @@
 // model request log, compaction summaries and subagent transcripts), laid out
 // for an AI (or a person) to analyse when debugging Chatty's behaviour.
 
+import { withoutAlertSignal } from '$lib/agent-alerts.js';
 import type { Db } from '../db/index.js';
 import { getAgent } from '../db/repo/agents.js';
 import type { ConversationRow } from '../db/repo/conversations.js';
@@ -103,7 +104,7 @@ function jsonBlock(value: unknown): string {
 function partLines(part: Record<string, unknown>): string[] {
 	const type = String(part.type ?? 'unknown');
 	if (type === 'step-start') return ['---- step ----'];
-	if (type === 'text') return [String(part.text ?? '')];
+	if (type === 'text') return [withoutAlertSignal(String(part.text ?? ''))];
 	if (type === 'reasoning') {
 		const text = String(part.text ?? '').trim();
 		return text ? ['**Reasoning:**', fence(text)] : [];

@@ -88,7 +88,8 @@ beforeEach(() => {
 			error: null,
 			started_at: Date.now(),
 			ended_at: null,
-			api_key_id: null
+			api_key_id: null,
+			alert: null
 		};
 		return { run, done: Promise.resolve(run) };
 	});

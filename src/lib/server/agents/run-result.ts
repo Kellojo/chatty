@@ -1,3 +1,4 @@
+import { withoutAlertSignal } from '$lib/agent-alerts.js';
 import { openAskUserCall } from '$lib/ask-user.js';
 import type { AgentRun } from '$lib/types.js';
 import type { Db } from '../db/index.js';
@@ -76,7 +77,7 @@ export function describeRunResult(
 	const parts = last ? (JSON.parse(last.parts) as { type: string }[]) : [];
 	const question =
 		row.status === 'awaiting_input' ? (openAskUserCall(parts)?.question ?? null) : null;
-	const reply = row.status === 'running' ? '' : extractText(parts).trim();
+	const reply = row.status === 'running' ? '' : withoutAlertSignal(extractText(parts)).trim();
 	const truncated = reply.length > RUN_RESULT_MAX_CHARS;
 	const chatPath = opts.visible && row.conversation_id ? `/chat/${row.conversation_id}` : null;
 	return {

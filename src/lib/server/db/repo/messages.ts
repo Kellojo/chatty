@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withoutAlertSignal } from '$lib/agent-alerts.js';
 import type { Db } from '../index.js';
 import { detachBoardAttachments, relinkSharedAttachments } from './attachments.js';
 import type { MessageMetadata } from '$lib/types.js';
@@ -92,6 +93,11 @@ export function extractText(parts: unknown[]): string {
 		)
 		.map((p) => p.text)
 		.join('\n');
+}
+
+/** What `content_text` holds, for previews and search: the text the chat shows. */
+function storedText(parts: unknown[]): string {
+	return withoutAlertSignal(extractText(parts));
 }
 
 // ── message tree ─────────────────────────────────────────────────────────────
@@ -586,7 +592,7 @@ function insertMessageRow(
 		conversation_id: input.conversationId,
 		role: input.role,
 		parts: JSON.stringify(input.parts),
-		content_text: extractText(input.parts),
+		content_text: storedText(input.parts),
 		status: input.status ?? 'complete',
 		error: input.error ?? null,
 		usage_json: input.usage ? JSON.stringify(input.usage) : null,
@@ -655,7 +661,7 @@ export function updateMessage(
 	// text is written once it settles, and only when it actually changed.
 	const settledParts =
 		status === 'partial' ? null : (patch.parts ?? (JSON.parse(existing.parts) as unknown[]));
-	const text = settledParts ? extractText(settledParts) : existing.content_text;
+	const text = settledParts ? storedText(settledParts) : existing.content_text;
 	const { changes } =
 		text !== existing.content_text
 			? db
@@ -748,7 +754,7 @@ export function finalizeInterruptedMessages(db: Db): number {
 		);
 		for (const row of rows) {
 			const parts = JSON.parse(row.parts) as unknown[];
-			const text = extractText(parts);
+			const text = storedText(parts);
 			if (text === row.content_text) settle.run(row.id);
 			else settleWithText.run(text, row.id);
 			if (row.role === 'assistant') recordWidgetUsage(db, row.id, parts);

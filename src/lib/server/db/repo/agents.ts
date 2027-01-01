@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentCodingTarget } from '$lib/coding-environments.js';
+import type { AgentAlertMode } from '$lib/agent-alerts.js';
 import type { Agent, AgentCanAsk, AgentTriggerConfig, AgentTriggerType } from '$lib/types.js';
 import type { Db } from '../index.js';
 
@@ -18,6 +19,8 @@ export interface AgentRow {
 	max_steps: number | null;
 	/** 'never' | 'approvals' | 'any': whether runs may ask the user (and so run as visible chats). */
 	can_ask: string;
+	/** 'every' | 'decides' | 'problems': which finished runs alert the owner. */
+	alert_mode: string;
 	/** JSON AgentCodingTarget; set for coding agents. */
 	coding_target: string | null;
 	enabled: number;
@@ -44,6 +47,7 @@ export function toPublic(row: AgentRow): Agent {
 		triggerConfig: JSON.parse(row.trigger_config) as AgentTriggerConfig,
 		maxSteps: row.max_steps,
 		canAsk: parseCanAsk(row),
+		alertMode: parseAlertMode(row),
 		codingTarget: parseCodingTarget(row),
 		enabled: row.enabled === 1,
 		private: row.private === 1,
@@ -56,6 +60,10 @@ export function toPublic(row: AgentRow): Agent {
 
 export function parseCanAsk(row: Pick<AgentRow, 'can_ask'>): AgentCanAsk {
 	return row.can_ask === 'any' || row.can_ask === 'approvals' ? row.can_ask : 'never';
+}
+
+export function parseAlertMode(row: Pick<AgentRow, 'alert_mode'>): AgentAlertMode {
+	return row.alert_mode === 'every' || row.alert_mode === 'decides' ? row.alert_mode : 'problems';
 }
 
 /** The agent's coding target, or null for a model agent. */
@@ -81,6 +89,8 @@ export interface CreateAgentInput {
 	maxSteps?: number | null;
 	/** Defaults to 'any' for user agents and 'never' for built-ins. */
 	canAsk?: AgentCanAsk;
+	/** Defaults to 'decides' for user agents and 'problems' for built-ins. */
+	alertMode?: AgentAlertMode;
 	codingTarget?: AgentCodingTarget | null;
 	enabled?: boolean;
 	/** Private agent: its runs and their chats are private data. Callers check its model is trusted. */
@@ -93,9 +103,9 @@ export function createAgent(db: Db, userId: string | null, input: CreateAgentInp
 	const now = Date.now();
 	db.prepare(
 		`INSERT INTO agents (id, user_id, name, description, system_prompt, provider_id, model_id,
-		 skill_names, tool_allowlist, trigger_type, trigger_config, max_steps, can_ask, coding_target,
+		 skill_names, tool_allowlist, trigger_type, trigger_config, max_steps, can_ask, alert_mode, coding_target,
 		 enabled, private, next_run_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	).run(
 		id,
 		userId,
@@ -110,6 +120,7 @@ export function createAgent(db: Db, userId: string | null, input: CreateAgentInp
 		JSON.stringify(input.triggerConfig ?? {}),
 		input.maxSteps ?? null,
 		input.canAsk ?? (userId === null ? 'never' : 'any'),
+		input.alertMode ?? (userId === null ? 'problems' : 'decides'),
 		input.codingTarget ? JSON.stringify(input.codingTarget) : null,
 		input.enabled === false ? 0 : 1,
 		input.private ? 1 : 0,
@@ -259,6 +270,7 @@ export interface UpdateAgentInput {
 	triggerConfig?: AgentTriggerConfig;
 	maxSteps?: number | null;
 	canAsk?: AgentCanAsk;
+	alertMode?: AgentAlertMode;
 	codingTarget?: AgentCodingTarget | null;
 	enabled?: boolean;
 	private?: boolean;
@@ -272,7 +284,7 @@ export function updateAgent(db: Db, id: string, patch: UpdateAgentInput): AgentR
 	db.prepare(
 		`UPDATE agents SET name = ?, description = ?, system_prompt = ?, provider_id = ?, model_id = ?,
 		 skill_names = ?, tool_allowlist = ?, trigger_type = ?, trigger_config = ?, max_steps = ?,
-		 can_ask = ?, coding_target = ?, enabled = ?, private = ?, next_run_at = ?, last_run_at = ?,
+		 can_ask = ?, alert_mode = ?, coding_target = ?, enabled = ?, private = ?, next_run_at = ?, last_run_at = ?,
 		 updated_at = ?
 		 WHERE id = ?`
 	).run(
@@ -293,6 +305,7 @@ export function updateAgent(db: Db, id: string, patch: UpdateAgentInput): AgentR
 			: existing.trigger_config,
 		patch.maxSteps !== undefined ? patch.maxSteps : existing.max_steps,
 		patch.canAsk ?? existing.can_ask,
+		patch.alertMode ?? existing.alert_mode,
 		patch.codingTarget !== undefined
 			? patch.codingTarget
 				? JSON.stringify(patch.codingTarget)

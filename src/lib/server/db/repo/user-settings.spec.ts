@@ -36,14 +36,14 @@ describe('user-settings repo', () => {
 				needsYou: true,
 				codingFinished: true,
 				failures: true,
-				agentRuns: false
+				agentAlerts: true
 			},
 			pushTriggers: {
 				replies: true,
 				needsYou: true,
 				codingFinished: true,
 				failures: true,
-				agentRuns: false
+				agentAlerts: true
 			},
 			speechVolume: 1,
 			strictMemoryPrivacy: false,
@@ -78,7 +78,7 @@ describe('user-settings repo', () => {
 		repo.setUserSetting(db, 'u1', 'timeFormat', 'nope');
 		repo.setUserSetting(db, 'u1', 'sidebarOpen', false);
 		repo.setUserSetting(db, 'u1', 'favoriteModels', ['p/m', 'p/m', 'bad', 1]);
-		repo.setUserSetting(db, 'u1', 'notificationTriggers', { replies: false, agentRuns: true });
+		repo.setUserSetting(db, 'u1', 'notificationTriggers', { replies: false, agentAlerts: false });
 		repo.setUserSetting(db, 'u1', 'pushTriggers', { needsYou: false });
 		repo.setUserSetting(db, 'u1', 'speechVolume', 0.4);
 		repo.setUserSetting(db, 'u1', 'strictMemoryPrivacy', true);
@@ -115,7 +115,7 @@ describe('user-settings repo', () => {
 			timeFormat: 'auto',
 			sidebarOpen: false,
 			favoriteModels: ['p/m'],
-			pushTriggers: { replies: false, needsYou: false, agentRuns: true }
+			pushTriggers: { replies: false, needsYou: false, agentAlerts: false }
 		});
 	});
 
@@ -123,22 +123,22 @@ describe('user-settings repo', () => {
 		repo.setUserSetting(db, 'u1', 'notificationTriggers', {
 			replies: false,
 			bogus: 1,
-			agentRuns: 'x'
+			agentAlerts: 'x'
 		});
 		expect(repo.getNotificationTriggers(db, 'u1')).toEqual({
 			replies: false,
 			needsYou: true,
 			codingFinished: true,
 			failures: true,
-			agentRuns: false
+			agentAlerts: true
 		});
 	});
 
 	it('push triggers follow the tab triggers until set themselves', () => {
-		repo.setUserSetting(db, 'u1', 'notificationTriggers', { replies: false, agentRuns: true });
-		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: false, agentRuns: true });
+		repo.setUserSetting(db, 'u1', 'notificationTriggers', { replies: false, agentAlerts: false });
+		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: false, agentAlerts: false });
 		repo.setUserSetting(db, 'u1', 'pushTriggers', { replies: true });
-		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: true, agentRuns: true });
+		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: true, agentAlerts: false });
 		expect(repo.getNotificationTriggers(db, 'u1').replies).toBe(false);
 	});
 
@@ -146,9 +146,9 @@ describe('user-settings repo', () => {
 		repo.updateNotificationTriggers(db, 'u1', { replies: false });
 		expect(repo.getNotificationTriggers(db, 'u1').replies).toBe(false);
 		expect(repo.getPushTriggers(db, 'u1').replies).toBe(true);
-		repo.updatePushTriggers(db, 'u1', { agentRuns: true });
-		repo.updateNotificationTriggers(db, 'u1', { agentRuns: false, replies: true });
-		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: true, agentRuns: true });
+		repo.updatePushTriggers(db, 'u1', { agentAlerts: false });
+		repo.updateNotificationTriggers(db, 'u1', { agentAlerts: true, replies: true });
+		expect(repo.getPushTriggers(db, 'u1')).toMatchObject({ replies: true, agentAlerts: false });
 	});
 
 	it('falls back to full speech volume for out-of-range stored values', () => {

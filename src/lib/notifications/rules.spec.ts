@@ -122,17 +122,81 @@ describe('noticeForEvent', () => {
 		).toBeNull();
 	});
 
-	it('only reports successful agent runs when opted in, failures by default', () => {
+	it('reports finished and failed agent runs, each by its own trigger', () => {
 		const event = (status: 'success' | 'failed') =>
 			({ type: 'agent.run.finished', agentId: 'ag', runId: 'r1', status }) as const;
-		expect(noticeForEvent(event('success'), ctx([]))).toBeNull();
-		expect(noticeForEvent(event('success'), ctx([], { agentRuns: true }))).toMatchObject({
+		expect(noticeForEvent(event('success'), ctx([]))).toMatchObject({
 			kind: 'finished',
 			url: '/agents/ag/runs/r1',
 			agentId: 'ag'
 		});
-		expect(noticeForEvent(event('failed'), ctx([]))?.kind).toBe('failed');
+		expect(noticeForEvent(event('success'), ctx([], { agentAlerts: false }))).toBeNull();
+		expect(noticeForEvent(event('failed'), ctx([], { agentAlerts: false }))?.kind).toBe('failed');
 		expect(noticeForEvent(event('failed'), ctx([], { failures: false }))).toBeNull();
+	});
+
+	it('says what an agent reported, and nothing for a quiet run', () => {
+		const base = {
+			type: 'agent.run.finished',
+			agentId: 'ag',
+			runId: 'r1',
+			status: 'success'
+		} as const;
+		const text = { title: 'New low', message: '€1,780 for 2' };
+		expect(
+			noticeForEvent({ ...base, alert: { kind: 'alert', text }, quiet: false }, ctx([]))
+		).toMatchObject({ kind: 'alert', body: 'New low\n€1,780 for 2' });
+		expect(noticeForEvent({ ...base, alert: { kind: 'alert', text: null } }, ctx([]))?.body).toBe(
+			'An agent has something for you'
+		);
+		expect(noticeForEvent({ ...base, alert: { kind: 'unreported' } }, ctx([]))?.body).toContain(
+			"didn't say"
+		);
+		expect(
+			noticeForEvent({ ...base, alert: { kind: 'nothing-new' }, quiet: true }, ctx([]))
+		).toBeNull();
+		expect(noticeForEvent({ ...base, status: 'failed', quiet: true }, ctx([]))).toBeNull();
+		expect(
+			noticeForEvent({ ...base, alert: { kind: 'unreported' }, prUrl: 'https://x' }, ctx([]))?.body
+		).toContain('Pull request ready');
+		expect(noticeForEvent({ ...base, prUrl: 'https://x' }, ctx([]))?.body).toContain(
+			'pull request'
+		);
+	});
+
+	it("leaves the end of an agent's coding task to the run event", () => {
+		for (const status of ['completed', 'failed'] as const) {
+			expect(
+				noticeForEvent(
+					{
+						type: 'coding.thread.finished',
+						conversationId: 'c',
+						branch: null,
+						prUrl: null,
+						status,
+						agentRunId: 'r1'
+					},
+					ctx([coding('c', 'idle')])
+				)
+			).toBeNull();
+		}
+	});
+
+	it("drops an alert's text for a private chat", () => {
+		const notice = noticeForEvent(
+			{
+				type: 'agent.run.finished',
+				agentId: 'ag',
+				runId: 'r1',
+				status: 'success',
+				conversationId: 'p',
+				visible: true,
+				alert: { kind: 'alert', text: { title: 'Divorce', message: 'papers' } }
+			},
+			ctx([conv('p', { private: true })])
+		);
+		expect(notice).toMatchObject({ kind: 'alert', title: PRIVATE_NOTICE_TITLE });
+		expect(JSON.stringify(notice)).not.toContain('Divorce');
 	});
 
 	it('leaves replies from agent run turns to the run events', () => {
@@ -174,7 +238,7 @@ describe('noticeForEvent', () => {
 				conversationId: 'd',
 				visible: true
 			} as const;
-			expect(noticeForEvent(event, ctx([], { agentRuns: true }))).toBeNull();
+			expect(noticeForEvent(event, ctx([], { agentAlerts: true }))).toBeNull();
 		}
 	});
 
@@ -183,7 +247,7 @@ describe('noticeForEvent', () => {
 		expect(
 			noticeForEvent(
 				{ ...base, status: 'success', conversationId: 'd', visible: true },
-				ctx([], { agentRuns: true })
+				ctx([], { agentAlerts: true })
 			)
 		).toMatchObject({ kind: 'finished', url: '/chat/d', tag: 'chat:d', conversationId: 'd' });
 		expect(
@@ -193,7 +257,7 @@ describe('noticeForEvent', () => {
 		expect(
 			noticeForEvent(
 				{ ...base, status: 'success', conversationId: 'h', visible: false },
-				ctx([], { agentRuns: true })
+				ctx([], { agentAlerts: true })
 			)
 		).toMatchObject({ url: '/agents/ag/runs/r1', tag: 'agent-run:r1', conversationId: null });
 	});

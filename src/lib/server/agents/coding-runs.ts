@@ -12,11 +12,13 @@ import {
 	finishAgentRun,
 	getAgentRun,
 	getRunningAgentRunByConversation,
+	hasUserReplied,
 	setAgentRunConversation,
 	type AgentRunRow
 } from '../db/repo/agent-runs.js';
-import { parseCodingTarget, setAgentRunTimes, type AgentRow } from '../db/repo/agents.js';
+import { getAgent, parseCodingTarget, setAgentRunTimes, type AgentRow } from '../db/repo/agents.js';
 import { getCodingConversation } from '../db/repo/coding-conversations.js';
+import { getConversation, settleConversation } from '../db/repo/conversations.js';
 import { abortStream } from '../chat/streams.js';
 import { publishServerEvent } from '../events/bus.js';
 import { createLogger } from '../logger.js';
@@ -26,6 +28,8 @@ import {
 	MAX_LAUNCH_PROMPT,
 	resolveCodingTarget
 } from '../t3/tasks.js';
+import { queueThreadStatePush } from '../t3/thread-state.js';
+import { alertForEvent, alertInstructions, announcementFor } from './alerts.js';
 import type { StartAgentRunInput, StartedAgentRun } from './runner.js';
 
 const log = createLogger('agents');
@@ -71,15 +75,46 @@ function finish(
 	agent: Pick<AgentRow, 'id'>,
 	run: AgentRunRow,
 	status: 'success' | 'failed',
-	error: string | null
+	error: string | null,
+	opts: { prUrl?: string | null; endedByUser?: boolean } = {}
 ): void {
-	finishAgentRun(db, run.id, status, error);
+	const conversationId = run.conversation_id;
+	const { alert, quiet } =
+		status === 'success' && conversationId
+			? announcementFor(db, getAgent(db, agent.id), conversationId)
+			: { alert: null, quiet: opts.endedByUser === true };
+	finishAgentRun(db, run.id, status, error, alert);
 	setAgentRunTimes(db, agent.id, { lastRunAt: Date.now() });
 	publishServerEvent(run.user_id, {
 		type: 'agent.run.finished',
 		agentId: agent.id,
 		runId: run.id,
-		status
+		status,
+		// A coding agent's run is always a chat you can open.
+		...(conversationId ? { conversationId, visible: true } : {}),
+		alert: alertForEvent(db, run.id, alert),
+		quiet,
+		prUrl: opts.prUrl ?? null
+	});
+	if (conversationId && alert?.kind === 'nothing-new' && !opts.prUrl) {
+		settleUneventfulTask(db, run.user_id, conversationId);
+	}
+}
+
+/**
+ * Takes the task of a run with nothing new out of the active list, as other
+ * agents' routine runs are, unless you pinned it or took part in it.
+ */
+function settleUneventfulTask(db: Db, userId: string, conversationId: string): void {
+	const conversation = getConversation(db, userId, conversationId);
+	if (!conversation || conversation.settled_at !== null || conversation.pinned === 1) return;
+	if (hasUserReplied(db, conversationId)) return;
+	settleConversation(db, userId, conversationId, 'auto');
+	queueThreadStatePush(db, userId, [conversationId]);
+	publishServerEvent(userId, {
+		type: 'conversation.settle_changed',
+		conversationIds: [conversationId],
+		settled: true
 	});
 }
 
@@ -123,7 +158,10 @@ export async function startCodingAgentRun(
 				title: `${agent.name} · ${input.trigger} run`
 			},
 			db,
-			{ onCreated: (conversationId) => setAgentRunConversation(db, run.id, conversationId) }
+			{
+				onCreated: (conversationId) => setAgentRunConversation(db, run.id, conversationId),
+				runNote: alertInstructions(db, agent, run)
+			}
 		);
 	} catch (e) {
 		const message = e instanceof Error ? e.message : String(e);
@@ -159,7 +197,9 @@ export function settleCodingAgentRun(
 				: event.status === 'interrupted'
 					? 'The coding agent was interrupted'
 					: (coding?.last_error ?? 'The coding agent failed');
-		finish(db, { id: run.agent_id }, run, status, error);
+		finish(db, { id: run.agent_id }, run, status, error, {
+			prUrl: event.prUrl ?? coding?.pr_url
+		});
 	} catch (e) {
 		log.error('Failed to settle coding agent run', {
 			conversationId: event.conversationId,
@@ -192,6 +232,6 @@ export function stopCodingAgentRun(runId: string, db: Db = getDb()): boolean {
 	if (!abortStream(run.conversation_id)) {
 		void interruptCodingTaskRemotely(run.user_id, run.conversation_id, db);
 	}
-	finish(db, { id: run.agent_id }, run, 'failed', 'Stopped by user');
+	finish(db, { id: run.agent_id }, run, 'failed', 'Stopped by user', { endedByUser: true });
 	return true;
 }

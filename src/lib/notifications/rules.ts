@@ -1,11 +1,12 @@
 // Pure decisions behind Chatty's attention signals: which server events are worth
 // alerting about, how many conversations want attention, and how the tab title
 // and favicon show it. Kept free of DOM and Svelte so it can be unit tested.
+import type { RunAlert } from '$lib/agent-alerts.js';
 import type { CodingTaskStatus } from '$lib/coding-environments.js';
 import type { Conversation, ServerEvent } from '$lib/types.js';
 import type { NotificationTriggers } from '$lib/user-settings.js';
 
-export type NoticeKind = 'reply' | 'needs-you' | 'finished' | 'failed';
+export type NoticeKind = 'reply' | 'needs-you' | 'alert' | 'finished' | 'failed';
 
 export interface Notice {
 	kind: NoticeKind;
@@ -29,6 +30,7 @@ export interface NoticeContext {
 export const NOTICE_LABEL: Record<NoticeKind, string> = {
 	reply: 'New reply',
 	'needs-you': 'Needs you',
+	alert: 'Agent alert',
 	finished: 'Task finished',
 	failed: 'Failed'
 };
@@ -40,6 +42,7 @@ export const PRIVATE_NOTICE_TITLE = 'Private chat';
 export const PRIVATE_NOTICE_BODY: Record<NoticeKind, string> = {
 	reply: 'New reply',
 	'needs-you': 'Waiting for your input',
+	alert: 'An agent has something for you',
 	finished: 'Finished',
 	failed: 'Something failed'
 };
@@ -103,6 +106,8 @@ function rawNoticeForEvent(event: ServerEvent, ctx: NoticeContext): Notice | nul
 			};
 		}
 		case 'coding.thread.finished': {
+			// An agent's run: its agent.run.finished speaks for it.
+			if (event.agentRunId) return null;
 			if (event.status === 'interrupted') return null;
 			const failed = event.status === 'failed';
 			if (failed ? !triggers.failures : !triggers.codingFinished) return null;
@@ -139,18 +144,19 @@ function rawNoticeForEvent(event: ServerEvent, ctx: NoticeContext): Notice | nul
 			if (
 				event.status === 'running' ||
 				event.status === 'awaiting_input' ||
-				event.status === 'dismissed'
+				event.status === 'dismissed' ||
+				event.quiet
 			) {
 				return null;
 			}
 			const failed = event.status === 'failed';
-			if (failed ? !triggers.failures : !triggers.agentRuns) return null;
+			if (failed ? !triggers.failures : !triggers.agentAlerts) return null;
 			const chatId = event.visible && event.conversationId ? event.conversationId : null;
 			return {
-				kind: failed ? 'failed' : 'finished',
+				kind: failed ? 'failed' : event.alert?.kind === 'alert' ? 'alert' : 'finished',
 				tag: chatId ? `chat:${chatId}` : `agent-run:${event.runId}`,
 				title: 'Agent',
-				body: failed ? 'Agent run failed' : 'Agent run finished',
+				body: failed ? 'Agent run failed' : finishedRunBody(event.alert, event.prUrl),
 				url: chatId ? `/chat/${chatId}` : `/agents/${event.agentId}/runs/${event.runId}`,
 				conversationId: chatId,
 				agentId: event.agentId
@@ -158,6 +164,23 @@ function rawNoticeForEvent(event: ServerEvent, ctx: NoticeContext): Notice | nul
 		}
 		default:
 			return null;
+	}
+}
+
+/** An alert says what the agent wrote, as the user asked it to; the rest is fixed text. */
+function finishedRunBody(alert: RunAlert | null | undefined, prUrl?: string | null): string {
+	switch (alert?.kind) {
+		case 'alert':
+			return (
+				[alert.text?.title, alert.text?.message].filter(Boolean).join('\n') ||
+				PRIVATE_NOTICE_BODY.alert
+			);
+		case 'unreported':
+			return prUrl
+				? "Pull request ready, but the agent didn't say whether it matters"
+				: "Run finished, but the agent didn't say whether there's anything new";
+		default:
+			return prUrl ? 'Agent run finished, pull request ready' : 'Agent run finished';
 	}
 }
 

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ServerEvent } from '$lib/types.js';
 import { openDatabase, type Db } from '../db/index.js';
 import { createAgent, type AgentRow } from '../db/repo/agents.js';
 import { createAgentRun, finishAgentRun, getAgentRun } from '../db/repo/agent-runs.js';
@@ -9,6 +10,7 @@ import {
 	softDeleteConversation
 } from '../db/repo/conversations.js';
 import { createMessage } from '../db/repo/messages.js';
+import { subscribeServerEvents } from '../events/bus.js';
 import {
 	completeRunTurn,
 	dismissRunQuestion,
@@ -19,6 +21,13 @@ import {
 	SETTLED_DISMISS_REASON
 } from './run-lifecycle.js';
 
+/** A chat's automatic privacy check: by default none is running. */
+const check = vi.hoisted(() => ({ chat: null as string | null, done: Promise.resolve() }));
+vi.mock('../privacy/chat-check.js', () => ({
+	inFlightChatChecks: () => (check.chat ? [check.chat] : []),
+	settledChatCheck: () => check.done
+}));
+
 let db: Db;
 let agent: AgentRow;
 
@@ -28,7 +37,12 @@ beforeEach(() => {
 		`INSERT INTO "user" (id, email, name, "emailVerified", "createdAt", "updatedAt", role) VALUES
 		 ('u1', 'a@b.c', 'A', 0, 0, 0, 'user'), ('u2', 'd@e.f', 'D', 0, 0, 0, 'user')`
 	).run();
-	agent = createAgent(db, 'u1', { name: 'inbox', systemPrompt: 'x', triggerType: 'manual' });
+	agent = createAgent(db, 'u1', {
+		name: 'inbox',
+		systemPrompt: 'x',
+		triggerType: 'manual',
+		alertMode: 'every'
+	});
 });
 
 function dispatched() {
@@ -111,6 +125,46 @@ describe('completeRunTurn', () => {
 			complete
 		);
 		expect(getConversation(db, 'u1', answered.conversation.id)!.settled_at).toBeNull();
+	});
+
+	it('holds an alert until a running privacy check has decided about its text', async () => {
+		const deciding = createAgent(db, 'u1', {
+			name: 'watch',
+			systemPrompt: 'x',
+			triggerType: 'manual'
+		});
+		const { conversation, run } = dispatched();
+		createMessage(db, {
+			conversationId: conversation.id,
+			role: 'assistant',
+			parts: [{ type: 'text', text: 'Done.\n<!-- chatty-alert: Lab results | In -->' }],
+			status: 'complete'
+		});
+		const finished: ServerEvent[] = [];
+		const stop = subscribeServerEvents('u1', (_userId, event) => {
+			if (event.type === 'agent.run.finished') finished.push(event);
+		});
+		let decide = () => {};
+		check.chat = conversation.id;
+		check.done = new Promise<void>((resolve) => (decide = resolve));
+		try {
+			completeRunTurn(
+				db,
+				runTurnContext(db, deciding, run, { resumed: false }),
+				conversation,
+				complete
+			);
+			expect(getAgentRun(db, run.id)!.status).toBe('success');
+			expect(finished).toEqual([]);
+			db.prepare('UPDATE conversations SET private = 1 WHERE id = ?').run(conversation.id);
+			decide();
+			await vi.waitFor(() => expect(finished).toHaveLength(1));
+			expect(finished[0]).toMatchObject({ alert: { kind: 'alert', text: null } });
+		} finally {
+			check.chat = null;
+			check.done = Promise.resolve();
+			stop();
+		}
 	});
 
 	it('dismisses a question asked after the chat went to the trash', () => {

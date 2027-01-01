@@ -2,6 +2,7 @@
 // nearly every pair of them, buries the answer. The notes and steps before a
 // reply's last text become one log row; anything longer stays a normal message.
 
+import { withoutAlertSignal } from '$lib/agent-alerts.js';
 import { messageText } from '$lib/chat-history.js';
 import {
 	groupParts,
@@ -113,7 +114,7 @@ export function replyText(message: { role?: string; parts: readonly PartLike[] }
 	if (message.role !== 'assistant') return messageText(message as never);
 	return foldNotes([...message.parts])
 		.flatMap((b) => (b.type === 'content' && b.item.part.type === 'text' ? [b.item.part] : []))
-		.map(textOf)
+		.map((part) => withoutAlertSignal(textOf(part)))
 		.filter(Boolean)
 		.join('\n\n');
 }
