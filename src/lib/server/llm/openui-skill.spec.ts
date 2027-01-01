@@ -11,7 +11,8 @@ import {
 import { OPENUI_ROOT, openuiComponentReach, openuiLibrary } from '$lib/openui/library.js';
 import { parseFrontmatter } from '../frontmatter.js';
 import { parseSkillFrontmatter } from '../skills/scanner.js';
-import { OPENUI_SKILL_NAME, openuiSkillFiles } from './openui-skill.js';
+import { openuiPrompt } from './openui.js';
+import { OPENUI_BASICS_REFERENCE, OPENUI_SKILL_NAME, openuiSkillFiles } from './openui-skill.js';
 
 const DIR = path.resolve('skills/defaults', OPENUI_SKILL_NAME);
 const files = openuiSkillFiles();
@@ -66,7 +67,11 @@ describe('interactive-ui-extras skill', () => {
 		expect(skill).not.toContain('@Range(');
 		const refs = Object.keys(files).filter((f) => f.startsWith('references/'));
 		expect(refs.length).toBeGreaterThan(0);
-		for (const ref of refs) expect(skill).toContain(`- ${ref}: `);
+		for (const ref of refs) expect(skill).toContain(ref);
+	});
+
+	it('teaches the core syntax and components to models without the prompt section', () => {
+		expect(files[OPENUI_BASICS_REFERENCE]).toContain(openuiPrompt());
 	});
 
 	it('keeps skill.md compact', () => {

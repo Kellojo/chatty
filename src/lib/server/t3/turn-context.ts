@@ -2,6 +2,7 @@
 // Chatty's tools in general is in the MCP gateway's instructions (../mcp/gatewayInstructions.ts),
 // which the agent gets once per session.
 import { itemLabel, type BoardItem } from '$lib/boards/items.js';
+import { OPENUI_BASICS_REFERENCE, OPENUI_SKILL_NAME } from '../llm/openui-skill.js';
 import { versionNote } from '../boards/prompt.js';
 
 export interface CodingTurnContext {
@@ -17,7 +18,7 @@ export interface CodingTurnContext {
 /**
  * The lines sent after the user's text. The conversation id goes with every turn, since the canvas
  * tools need it and a compacted session may have lost it; the reminder to prefer Chatty's tools
- * only with the first.
+ * and the hint that replies can hold widgets only with the first.
  */
 export function codingTurnContext({
 	conversationId,
@@ -28,7 +29,8 @@ export function codingTurnContext({
 	const chat = [`Sent from Chatty, conversation_id "${conversationId}".`];
 	if (first) {
 		chat.push(
-			"If you have the Chatty MCP server's tools, prefer them to built-in ones that do the same job (skills, web search, memory, visual work on the canvas); your own file, shell and web fetch tools are fine."
+			"If you have the Chatty MCP server's tools, prefer them to built-in ones that do the same job (skills, web search, memory, visual work on the canvas); your own file, shell and web fetch tools are fine.",
+			`This chat renders \`\`\`openui fences in your replies as interactive widgets (charts, key figures, checklists, sliders, buttons). Where one shows more than prose can, first call read_skill_reference with name "${OPENUI_SKILL_NAME}" and path "${OPENUI_BASICS_REFERENCE}" for the syntax.`
 		);
 	}
 	if (hasCanvas) {

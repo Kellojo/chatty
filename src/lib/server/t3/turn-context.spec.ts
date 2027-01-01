@@ -12,6 +12,16 @@ describe('codingTurnContext', () => {
 		);
 	});
 
+	it('points to the widget syntax with the first message only', () => {
+		const first = codingTurnContext({ conversationId: 'c1', first: true, hasCanvas: false });
+		expect(first).toContain('```openui');
+		expect(first).toContain('name "interactive-ui-extras" and path "references/basics.md"');
+		expect(first.split('\n')).toHaveLength(1);
+		expect(
+			codingTurnContext({ conversationId: 'c1', first: false, hasCanvas: true })
+		).not.toContain('openui');
+	});
+
 	it('mentions the canvas once the chat has one', () => {
 		const text = codingTurnContext({ conversationId: 'c1', first: false, hasCanvas: true });
 		expect(text).toContain('This chat has a canvas');

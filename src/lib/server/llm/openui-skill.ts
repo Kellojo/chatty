@@ -1,7 +1,9 @@
 /**
  * The bundled `interactive-ui-extras` skill: the OpenUI components and
  * functions the system prompt leaves out (`openui.ts`), as a skill the model
- * loads on demand, so the prompt stays small for local models.
+ * loads on demand, so the prompt stays small for local models. Coding agents
+ * don't get that prompt: `references/basics.md` gives them its content, and the
+ * first message of a coding chat points there (`../t3/turn-context.ts`).
  *
  * Generated from the library and the gallery's example programs, so it can't
  * drift: `openuiSkillFiles()` returns every file of the skill, and
@@ -21,12 +23,16 @@ import {
 import { signatureLine } from '$lib/openui/signature.js';
 import type { ExampleProgram } from '$lib/openui/gallery.js';
 import { compositionExamples } from '$lib/openui/examples/compositions.js';
+import { coreExamples } from '$lib/openui/examples/core.js';
 import { drawingMediaExamples } from '$lib/openui/examples/drawing-media.js';
 import { inputsPlayExamples } from '$lib/openui/examples/inputs-play.js';
 import { layoutTextExamples } from '$lib/openui/examples/layout-text.js';
-import { openuiFunctionGroupLines, openuiTypeLines } from './openui.js';
+import { openuiFunctionGroupLines, openuiPrompt, openuiTypeLines } from './openui.js';
 
 export { OPENUI_SKILL_NAME };
+
+/** The core components and syntax, for models without the system prompt section. */
+export const OPENUI_BASICS_REFERENCE = 'references/basics.md';
 
 const DESCRIPTION =
 	'Extra ```openui UI. Load for: drawings and diagrams, live HTML/CSS demos, videos to watch (embedded YouTube), code and math blocks, timers, games and quizzes, dice, forms and date pickers, live date math (days until, weekdays), loans and finance, colors. Not needed when core components suffice.';
@@ -49,6 +55,7 @@ again = Button("Play again", @Reset($a, $b, $score), "outline")`
 };
 
 const EXAMPLES: ExampleProgram[] = [
+	...coreExamples,
 	...drawingMediaExamples,
 	...layoutTextExamples,
 	...inputsPlayExamples,
@@ -128,6 +135,30 @@ function referenceFile(ref: Reference): string {
 	].join('\n');
 }
 
+/**
+ * The system prompt's section for coding agents. Without tool names, so it lists no tool-fed
+ * widget: a coding chat's messages don't keep the tools' results, which `@Tool` and Links read.
+ */
+function basicsFile(): string {
+	const chart = example('Chart (bar)');
+	return [
+		'# Basics',
+		'',
+		'For coding agents in a Chatty chat, whose system prompt does not explain ```openui fences. Chatty renders a fence in your reply as live UI; everywhere else (files, commits, pull requests) it is plain code, so write it only in chat replies.',
+		'',
+		'- Write the data into the program. `@Tool(…)`, `Links` and the other cards that read tool results do not work in coding chats, even where a tool description suggests them; cite web pages as markdown links.',
+		'- For mockups, and diagrams worth keeping, use the canvas_* tools instead.',
+		`- More components (drawings, code, forms, timers, games): load_skill \`${OPENUI_SKILL_NAME}\`.`,
+		'',
+		openuiPrompt(),
+		'',
+		'```openui',
+		chart.program,
+		'```',
+		''
+	].join('\n');
+}
+
 /** The components the essential prompt leaves out, as signature lines under their groups. */
 function componentSections(): string[] {
 	const spec = openuiLibrary.toSpec();
@@ -155,6 +186,7 @@ function skillFile(): string {
 	const body = [
 		'**Say each thing once.** The fence carries the content: one framing sentence before it, nothing after it that repeats it, and no markdown table or list beside swatches, stats or steps it shows. A direct answer ("about 3 hours by train") stays in the text; the UI adds only what is new (the route on a map, not the same figure again). Every card earns its place: no tips or notes card the user didn’t ask for, no decorative mock-up.',
 		`These extend the openui components and functions in your system prompt: use them in the same \`\`\`openui fences, mixed freely with the core ones, under the same syntax rules (\`root = ${OPENUI_ROOT}([...])\`, positional arguments, lists in [ ]). Define every name you use; never leave a placeholder.`,
+		`No openui section in your system prompt (coding agents)? Read ${OPENUI_BASICS_REFERENCE} first: the syntax and the core components.`,
 		'Only the listed components exist: you cannot define new ones. Write exactly one ```openui fence per reply; draft and check it in your thinking, then write it once; never show a draft and then a fix (the app repairs small slips). Define only names the root reaches; every control changes what shows (a SegmentedControl switches views: `$view == "Grid" ? grid : flex`).',
 		'Headings are `Title(text, level)`; `Text(text, tone?)` takes no level. Action steps run in order, and later steps see earlier @Set values; `Action([steps])` takes only that list, and each `Button(label, action, variant?)` closes before the next.',
 		'HtmlView is only for live HTML/CSS demos: one HTML string holding all its CSS in its own `<style>` (classes without one render blank); never nest one CSS rule inside another.',
@@ -195,12 +227,13 @@ function skillFile(): string {
 }
 
 /**
- * Every file of the skill by path relative to its folder: `skill.md` and
- * `references/<theme>.md`.
+ * Every file of the skill by path relative to its folder: `skill.md`,
+ * `references/basics.md` and `references/<theme>.md`.
  */
 export function openuiSkillFiles(): Record<string, string> {
 	return {
 		'skill.md': skillFile(),
+		[OPENUI_BASICS_REFERENCE]: basicsFile(),
 		...Object.fromEntries(REFERENCES.map((r) => [`references/${r.file}`, referenceFile(r)]))
 	};
 }
