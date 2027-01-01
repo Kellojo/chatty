@@ -8,6 +8,7 @@ import { getDb } from '$lib/server/db/index.js';
 import { getConversation } from '$lib/server/db/repo/conversations.js';
 import { createAttachment } from '$lib/server/db/repo/attachments.js';
 import { getSetting } from '$lib/server/db/repo/settings.js';
+import { stripImageMetadata } from '$lib/server/image-metadata.js';
 import { ensureAttachmentsDir, sanitizeFilename } from '$lib/server/workspaces.js';
 import type { RequestHandler } from './$types';
 
@@ -30,7 +31,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!(file instanceof File)) error(400, { message: 'Missing file field "file"' });
 	if (file.size > maxBytes) tooLarge();
 
-	const bytes = Buffer.from(await file.arrayBuffer());
+	// Photos from a phone often carry the place they were taken; that is never stored.
+	const bytes = await stripImageMetadata(Buffer.from(await file.arrayBuffer())).catch(() =>
+		error(422, { message: `Could not remove the location data from ${file.name}` })
+	);
 	const sha256 = createHash('sha256').update(bytes).digest('hex');
 	const storedName = `${randomUUID()}-${sanitizeFilename(file.name)}`;
 	const dir = await ensureAttachmentsDir(params.id);

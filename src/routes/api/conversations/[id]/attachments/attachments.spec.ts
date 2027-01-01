@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { isHttpError } from '@sveltejs/kit';
 
@@ -61,6 +62,25 @@ describe('POST /api/conversations/[id]/attachments', () => {
 		);
 		const stored = await fs.readdir(path.join(workspaces, conversationId, 'attachments'));
 		expect(stored.some((name) => name.endsWith('note.txt'))).toBe(true);
+	});
+
+	it('stores photos without their location', async () => {
+		const photo = await sharp({
+			create: { width: 30, height: 20, channels: 3, background: 'teal' }
+		})
+			.withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '48/1 12/1 30/1' } })
+			.jpeg()
+			.toBuffer();
+		expect((await sharp(photo).metadata()).exif).toBeDefined();
+		const form = new FormData();
+		form.append('file', new File([new Uint8Array(photo)], 'gps.jpg', { type: 'image/jpeg' }));
+		const res = await upload(new Request(url(), { method: 'POST', body: form }));
+		expect(res.status).toBe(201);
+		const dir = path.join(workspaces, conversationId, 'attachments');
+		const [stored] = await fs.readdir(dir);
+		expect(
+			(await sharp(await fs.readFile(path.join(dir, stored))).metadata()).exif
+		).toBeUndefined();
 	});
 
 	it('rejects an oversized content-length before reading the body', async () => {
