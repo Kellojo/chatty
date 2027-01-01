@@ -13,7 +13,8 @@
 	import SettingsListItem from '$lib/components/app/settings/SettingsListItem.svelte';
 	import PaperlessIcon from '$lib/components/app/PaperlessIcon.svelte';
 	import PaperlessDialog from '$lib/components/app/settings/connections/PaperlessDialog.svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import McpServerIcon from '$lib/components/app/settings/McpServerIcon.svelte';
+	import { startMcpSignIn } from '$lib/components/app/settings/mcp-sign-in.js';
 	import type { McpConnectionInfo } from '$lib/types.js';
 	import type { PageData } from './$types';
 
@@ -22,15 +23,6 @@
 	let paperlessOpen = $state(false);
 	/** The server whose sign-in or sign-out is running. */
 	let busyId = $state<string | null>(null);
-	/** Servers whose favicon didn't load; they keep the plug icon. */
-	const missingIcons = new SvelteSet<string>();
-
-	/** An icon that already failed during SSR, before `onerror` was attached, falls back too. */
-	function checkIcon(serverId: string) {
-		return (img: HTMLImageElement) => {
-			if (img.complete && img.naturalWidth === 0) missingIcons.add(serverId);
-		};
-	}
 
 	function host(url: string): string {
 		try {
@@ -43,17 +35,11 @@
 	async function connect(server: McpConnectionInfo) {
 		busyId = server.id;
 		try {
-			const res = await fetch(`/api/mcp-servers/${server.id}/oauth`, { method: 'POST' });
-			const body = await res.json().catch(() => null);
-			if (!res.ok) throw new Error(body?.message ?? `Couldn’t connect ${server.name}`);
-			if (body.connected) {
-				toast.success(`Connected to ${server.name}`);
-				await invalidateAll();
-				busyId = null;
-				return;
-			}
-			// Off to the authorization server; it sends the browser back to the callback.
-			window.location.assign(body.authorizeUrl);
+			// Stays busy while the browser leaves for the authorization server.
+			if ((await startMcpSignIn(server)) === 'redirecting') return;
+			toast.success(`Connected to ${server.name}`);
+			await invalidateAll();
+			busyId = null;
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : String(e));
 			busyId = null;
@@ -124,21 +110,7 @@
 		</SettingsListItem>
 		{#each data.connections as server (server.id)}
 			<SettingsListItem title={server.name}>
-				{#snippet leading()}
-					{#if missingIcons.has(server.id)}
-						<PlugIcon class="size-4" />
-					{:else}
-						<img
-							src={`/api/mcp-servers/${server.id}/icon`}
-							alt=""
-							class="size-4 rounded-[4px] object-contain"
-							loading="lazy"
-							decoding="async"
-							onerror={() => missingIcons.add(server.id)}
-							{@attach checkIcon(server.id)}
-						/>
-					{/if}
-				{/snippet}
+				{#snippet leading()}<McpServerIcon {server} fallback={PlugIcon} />{/snippet}
 				{#snippet badges()}
 					{#if server.connected}
 						<Badge variant="secondary" class="text-success-foreground">Connected</Badge>

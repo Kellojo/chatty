@@ -225,6 +225,10 @@ Admins can add `stdio` MCP servers, which run the configured command inside the 
 
 **What replies can load.** A reply can't make your browser contact another site by itself, since the address could carry chat data. Remote images go through Chatty, also after you click to load one, so SVGs and images on your local network don't show. The only direct loads are OpenStreetMap tiles, your own profile picture, and YouTube videos you play. Pages the assistant or a coding agent writes (canvas pages, HTML previews) have no network access: scripts, styles and images have to be inside the page, and pages that use a CDN or web fonts lose those parts.
 
+### Suggested MCP servers
+
+Settings → MCP servers lists services known to work with Chatty, such as Notion, Kiwi.com and Zapier. The list and its icons ship with Chatty (`src/lib/mcp-suggestions.ts`), so showing it contacts nobody; adding one creates an ordinary server. They are run by third parties, who can change or block them at any time.
+
 ### MCP servers with OAuth sign-in
 
 Remote (HTTP/SSE) MCP servers can use OAuth instead of a fixed token: set **Authentication → OAuth** on the server under Settings → MCP servers. Every user then connects their own account under **Settings → Connected apps**, and the assistant uses the server's tools as that user. Tokens are stored per user, encrypted with the app secret, and refreshed automatically.

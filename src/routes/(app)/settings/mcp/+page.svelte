@@ -21,6 +21,9 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import EmptyState from '$lib/components/app/EmptyState.svelte';
+	import McpServerIcon from '$lib/components/app/settings/McpServerIcon.svelte';
+	import McpSuggestions from '$lib/components/app/settings/McpSuggestions.svelte';
+	import { searchMcpSuggestions, suggestionForUrl } from '$lib/mcp-suggestions.js';
 	import McpServerDialog from '$lib/components/app/settings/McpServerDialog.svelte';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import { BUILTIN_ICON, BUILTIN_PURPOSE } from '$lib/components/app/settings/mcp-builtins.js';
@@ -302,9 +305,12 @@
 	const needle = $derived(query.trim().toLowerCase());
 	const matches = (server: McpServerInfo) =>
 		!needle ||
-		[server.name, BUILTIN_PURPOSE[server.name] ?? '', connectionLabel(server)].some((text) =>
-			text.toLowerCase().includes(needle)
-		);
+		[
+			server.name,
+			BUILTIN_PURPOSE[server.name] ?? '',
+			suggestionForUrl(server.url)?.title ?? '',
+			connectionLabel(server)
+		].some((text) => text.toLowerCase().includes(needle));
 	const shownCustom = $derived(customServers.filter(matches));
 	const shownBuiltin = $derived(builtinServers.filter(matches));
 
@@ -412,8 +418,12 @@
 		onclick={server.builtin ? undefined : () => openForm(server)}
 	>
 		{#snippet leading()}
-			{@const Icon = (server.builtin && BUILTIN_ICON[server.name]) || BlocksIcon}
-			<Icon class="size-4" />
+			{#if server.builtin}
+				{@const Icon = BUILTIN_ICON[server.name] ?? BlocksIcon}
+				<Icon class="size-4" />
+			{:else}
+				<McpServerIcon {server} fallback={BlocksIcon} />
+			{/if}
 		{/snippet}
 		{#snippet badges()}
 			<!-- Only what departs from the norm; tool count and usage live in the columns. -->
@@ -601,7 +611,7 @@
 {/snippet}
 
 {#snippet serverList()}
-	{#if needle && shownCustom.length === 0 && shownBuiltin.length === 0}
+	{#if needle && shownCustom.length === 0 && shownBuiltin.length === 0 && searchMcpSuggestions(needle).length === 0}
 		<p class="px-1 py-6 text-center text-sm text-muted-foreground">
 			No servers match “{query.trim()}”.
 		</p>
@@ -636,6 +646,8 @@
 			{/if}
 		</SettingsSection>
 	{/if}
+
+	<McpSuggestions servers={data.servers} {query} isAdmin={data.isAdmin} onAdded={runTest} />
 
 	{#if shownBuiltin.length > 0}
 		<SettingsSection
