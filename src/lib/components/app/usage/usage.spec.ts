@@ -5,6 +5,7 @@ import {
 	constrainingWindow,
 	distinctUsageAccounts,
 	groupUsageAccounts,
+	mainWindow,
 	mostUsedWindow,
 	remainingPercent,
 	resetLabel,
@@ -202,6 +203,18 @@ describe('plan limit accounts', () => {
 			new Map()
 		);
 		expect(constrainingWindow(stale, now)?.windowId).toBe('b');
+	});
+
+	it('takes the account-wide limit as the main one, whatever order the windows come in', () => {
+		const windows = [
+			win({ windowId: 'seven_day_fable', windowLabel: 'Fable', usedPercent: 0 }),
+			win({ windowId: 'seven_day', usedPercent: 57 }),
+			win({ windowId: 'five_hour', windowKind: 'session', usedPercent: 90 })
+		];
+		for (const order of [windows, windows.toReversed()]) {
+			const [account] = groupUsageAccounts(order, new Map());
+			expect(mainWindow(account).windowId).toBe('seven_day');
+		}
 	});
 
 	it('shows a login seen through several environments once, keeping the latest', () => {

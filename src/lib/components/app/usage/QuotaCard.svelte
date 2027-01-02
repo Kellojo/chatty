@@ -4,7 +4,6 @@
 	import * as Card from '$lib/components/ui/card/index.js';
 	import AnimatedNumber from '../AnimatedNumber.svelte';
 	import { providerLabel } from '$lib/coding-environments.js';
-	import type { CodingUsageLimitWindow } from '$lib/coding-environments.js';
 	import { formatTimeAgo } from '$lib/datetime.js';
 	import QuotaChart from './QuotaChart.svelte';
 	import {
@@ -15,7 +14,7 @@
 		type LimitHistorySample
 	} from './burndown.js';
 	import { buildQuotaPool, upcomingResets } from './quota.js';
-	import { subscriptionColor, type UsageAccount } from './usage.js';
+	import { mainWindow, subscriptionColor, type UsageAccount } from './usage.js';
 
 	// One provider's plan limits across its accounts: what is left of the main (longest)
 	// limit, where today's burn rate leads through future resets, any extra resets on hand,
@@ -37,11 +36,6 @@
 	} = $props();
 
 	const DAY = 86_400_000;
-	const KIND_RANK = { session: 0, other: 1, weekly: 2, monthly: 3 } as const;
-	const mainWindow = (a: UsageAccount): CodingUsageLimitWindow =>
-		a.windows.reduce((best, w) =>
-			KIND_RANK[w.windowKind] > KIND_RANK[best.windowKind] ? w : best
-		);
 
 	const color = $derived(subscriptionColor(provider));
 	const multi = $derived(accounts.length > 1);

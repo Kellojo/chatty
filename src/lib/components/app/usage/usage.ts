@@ -390,6 +390,21 @@ export function groupUsageAccounts(
 	return [...accounts.values()];
 }
 
+const WINDOW_KIND_RANK = { session: 0, other: 1, weekly: 2, monthly: 3 } as const;
+
+/**
+ * One account's main plan limit: the longest window, and of several equally long ones the
+ * account-wide limit rather than one model's. A model's limit extends the id of the limit it
+ * sits under (`seven_day_fable` under `seven_day`); labels and order are up to the provider.
+ */
+export function mainWindow(account: UsageAccount): CodingUsageLimitWindow {
+	return account.windows.reduce((best, w) => {
+		const longer = WINDOW_KIND_RANK[w.windowKind] - WINDOW_KIND_RANK[best.windowKind];
+		if (longer !== 0) return longer > 0 ? w : best;
+		return best.windowId.startsWith(`${w.windowId}_`) ? w : best;
+	});
+}
+
 /**
  * One account's window that matters most: the live one closest to its cap, or,
  * when every window is past its reset (stale until the next sync), the most used.
